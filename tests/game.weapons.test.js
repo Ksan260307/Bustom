@@ -1482,33 +1482,80 @@ describe('the guns do not all speak with one voice', () => {
      * missile salvo AND the grenade launcher. More recordings would be the
      * real answer and recordings are assets, fetched rather than written.
      *
-     * What a code change CAN do is shape the two synthesised layers that
-     * every report is also made of, and those were keyed on damage alone —
-     * so any two guns that hit about as hard sounded identical whatever
-     * they were. Sharing a recording is allowed. Sharing a whole voice is
-     * not.
+     * What a code change CAN do is build the report out of synthesised
+     * layers, and those were keyed on damage alone — so any two guns that
+     * hit about as hard sounded identical whatever they were. Sharing a
+     * recording is allowed. Sharing a whole voice is not.
      */
     const seen = new Map();
     for (const [type, v] of Object.entries(WEAPON_VOICE)) {
-      const shape = `${v.sample}|${v.snap}|${v.body}|${v.room}`;
+      const shape = `${v.sample}|${JSON.stringify(v.layers)}`;
       expect(seen.has(shape), `${type} sounds exactly like ${seen.get(shape)}`).toBe(false);
       seen.set(shape, type);
     }
   });
 
-  it('every voice is a shape, with every part of it filled in', () => {
+  it('and no two of them are even built the same way', () => {
+    /*
+     * Stronger than "not identical", and the point of the whole exercise.
+     *
+     * Eleven weapons shaped out of one noise burst and one sine are eleven
+     * sizes of the same sound, however different the numbers are — loudness
+     * and brightness are the two things a player is least able to name, and
+     * both vanish the moment music is playing. What separates a chaingun
+     * from a launcher is which KINDS of layer it is made of.
+     */
+    const recipes = new Map();
     for (const [type, v] of Object.entries(WEAPON_VOICE)) {
-      for (const k of ['snap', 'body', 'room']) {
-        expect(typeof v[k], `${type}.${k}`).toBe('number');
-        expect(v[k], `${type}.${k} is a sensible multiplier`).toBeGreaterThan(0);
-        expect(v[k], `${type}.${k} is a sensible multiplier`).toBeLessThan(3);
+      const kinds = (v.layers ?? []).map((l) => l.kind).sort().join('+');
+      if (!recipes.has(kinds)) recipes.set(kinds, []);
+      recipes.get(kinds).push(type);
+    }
+    // Some overlap is honest — a magnum and a sniper round really are both
+    // a crack over a thump. Most of the roster should not be.
+    expect(recipes.size, `only ${recipes.size} distinct builds across 11 weapons`)
+      .toBeGreaterThanOrEqual(6);
+    const biggest = Math.max(...[...recipes.values()].map((g) => g.length));
+    expect(biggest, 'too many weapons built the same way').toBeLessThanOrEqual(3);
+  });
+
+  it('every voice is layers, and every layer is playable', () => {
+    const KINDS = new Set(['burst', 'thump', 'zap', 'click', 'ring', 'air']);
+    for (const [type, v] of Object.entries(WEAPON_VOICE)) {
+      expect(Array.isArray(v.layers), `${type} has no layers`).toBe(true);
+      expect(v.layers.length, `${type} is silent`).toBeGreaterThan(0);
+      for (const [i, l] of v.layers.entries()) {
+        expect(KINDS.has(l.kind), `${type}.layers[${i}].kind = ${l.kind}`).toBe(true);
+        expect(typeof l.gain, `${type}.layers[${i}].gain`).toBe('number');
+        expect(l.gain, `${type}.layers[${i}] is audible`).toBeGreaterThan(0);
+        // Above 1 through the event bus is asking the limiter to do the
+        // mixing, which it is not there for.
+        expect(l.gain, `${type}.layers[${i}] would clip`).toBeLessThanOrEqual(1);
+        expect(l.at ?? 0, `${type}.layers[${i}].at`).toBeLessThan(0.5);
       }
     }
+  });
+
+  it('says how much of a hole in the music it is worth', () => {
+    // A gatling round fires ten times a second. If it asked for the same
+    // dip as a sniper round the music would never come back up.
+    for (const [type, v] of Object.entries(WEAPON_VOICE)) {
+      expect(typeof v.duck, `${type}.duck`).toBe('number');
+      expect(v.duck, `${type}.duck`).toBeGreaterThan(0);
+      expect(v.duck, `${type}.duck`).toBeLessThanOrEqual(1);
+    }
+    expect(WEAPON_VOICE[EQUIP.GATLING].duck)
+      .toBeLessThan(WEAPON_VOICE[EQUIP.SNIPER].duck);
   });
 
   it('and every recording it names is a sound the game actually ships', () => {
     const shipped = new Set(KIT_SFX.map(sfxName));
     for (const [t, voice] of Object.entries(WEAPON_VOICE)) {
+      // An explicit null means "no recording in the library is this", which
+      // the blade says: nothing is fired, so no report belongs under it.
+      // That is a decision, and it is spelled differently from forgetting —
+      // `undefined` still falls back to the light report.
+      if (voice.sample === null) continue;
       expect(shipped.has(voice.sample),
         `${t} wants ${voice.sample}, which is not in the kit`).toBe(true);
     }

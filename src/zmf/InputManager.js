@@ -380,7 +380,19 @@ export class InputManager {
   }
 
   requestPointerLock() {
-    if (this.dom.requestPointerLock) this.dom.requestPointerLock();
+    if (!this.dom.requestPointerLock) return;
+    /*
+     * Chromium hands back a promise, and refuses for reasons that are not
+     * faults: the window was not in focus, the player pressed Escape a
+     * moment ago and the browser is holding the lock shut, the document is
+     * not allowed it at all. Unhandled, the rejection reaches the crash
+     * dialog and tells somebody the game broke when it did not — the fight
+     * carries on perfectly well with the mouse uncaptured.
+     */
+    try {
+      const asked = this.dom.requestPointerLock();
+      if (asked?.catch) asked.catch(() => {});
+    } catch { /* older shape: throws instead of rejecting */ }
   }
 
   exitPointerLock() {

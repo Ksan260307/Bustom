@@ -23,6 +23,19 @@ import { kitURL } from './Kit.js';
 const FADE = 1.1;
 
 /**
+ * How far the music stands down under gunfire, how fast it gets there, and
+ * how long it takes to come back.
+ *
+ * A third is enough to hear a shot through and not enough to notice the
+ * music moving. The attack is short because a dip that arrives after the
+ * bang has opened a hole for nothing; the recovery is long enough that
+ * sustained fire holds the music down smoothly rather than pumping it.
+ */
+const DUCK_DEPTH = 0.34;
+const DUCK_ATTACK = 0.05;
+const DUCK_RECOVER = 0.55;
+
+/**
  * What plays where. Everything is CC0 — see LICENSES.md.
  *
  * A value may be a LIST, in which case the caller says which one it wants.
@@ -60,6 +73,8 @@ export class Music {
     this.wantFile = null;
     this.volume = volume;
     this.muted = false;
+    /** 0..1, decaying: how far out of the way the music currently is. */
+    this.ducked = 0;
     this.available = typeof Audio !== 'undefined';
   }
 
@@ -135,16 +150,48 @@ export class Music {
    */
   update(dt) {
     if (!this.available) return this;
+    // The dip recovers on the real clock too, and quickly: this is meant to
+    // open a hole for a gunshot, not to fade the music out and back.
+    if (this.ducked > 0) this.ducked = Math.max(0, this.ducked - dt / DUCK_RECOVER);
     const step = dt / FADE;
+    const level = this.volume * (1 - this.ducked * DUCK_DEPTH);
     for (const [, el] of this.tracks) {
       if (!el) continue;
-      const target = (el === this.current && !this.muted) ? this.volume : 0;
+      const playing = el === this.current && !this.muted;
+      const target = playing ? level : 0;
       const v = el.volume;
+      /*
+       * Ducking is quick; changing scene is not.
+       *
+       * A dip has to arrive with the shot that asked for it, so going down
+       * into one takes a twentieth of a second. Everything else keeps the
+       * long cross-fade — including a track on its way OUT, which is a
+       * change of scene and reads as a mistake if it snaps off.
+       */
+      const ducking = playing && target < v;
+      const rate = ducking ? Math.max(step, dt / DUCK_ATTACK) : step;
       el.volume = Math.max(0, Math.min(1,
-        v + Math.sign(target - v) * Math.min(step, Math.abs(target - v))));
+        v + Math.sign(target - v) * Math.min(rate, Math.abs(target - v))));
       // Only stopped once it is actually silent, so a fade is a fade.
       if (el.volume <= 0.001 && el !== this.current && !el.paused) el.pause();
     }
+    return this;
+  }
+
+  /**
+   * Get out of the way of something loud.
+   *
+   * The music is a mastered recording and the weapons are built out of
+   * oscillators, so the music wins every time they overlap — which is why
+   * a shot could be at a sensible level on its own and still be inaudible
+   * in a fight. Raising the guns alone only makes both loud. Standing the
+   * music down for a fifth of a second is what actually makes room.
+   *
+   * @param {number} amount 0..1 — how much of the full dip this is worth.
+   *   A gatling round asks for a little, a sniper round for all of it.
+   */
+  duck(amount = 1) {
+    this.ducked = Math.max(this.ducked, Math.max(0, Math.min(1, amount)));
     return this;
   }
 
