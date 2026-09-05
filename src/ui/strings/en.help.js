@@ -330,11 +330,6 @@ export const HELP = {
   難易度: 'Difficulty',
   'タイトルの「ソロプレイ」で ': 'Change it with ',
   ' を押すと変わります。': ' on the Solo row of the title screen.',
-  '5段階の違いは主に': 'The five settings mostly differ in ',
-  '上がり方の速さ': 'how fast it climbs',
-  'です — ': ' — ',
-  '最初の強さはどれも似ていて、終盤がまったく違います。':
-    'they all start about the same and end nothing alike.',
   '敵の強さは1つの数字で、ウェーブとともに上がります（HUDに ×n.n で出ます）。':
     'Opponent strength is one number that rises with the waves — the HUD shows it as ×n.n.',
   '残機{0} ・ W1で ×{1}': '{0} lives ・ ×{1} at W1',
