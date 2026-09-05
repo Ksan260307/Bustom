@@ -222,6 +222,23 @@ describe('what a machine document is allowed to be', () => {
     }
   });
 
+  it('refuses parts linked in a circle', () => {
+    /*
+     * Found by a test written against the machine portrait, which walks up
+     * the parent chain to place each box and hung for ever on a part whose
+     * parent was itself: no error, no frame, the interface thread simply
+     * gone. A share code could carry one.
+     */
+    expect(assemblyFault({ root: 'c', parts: [core(), { id: 'a', kind: 'block', parent: 'a' }] }))
+      .toBeTruthy();
+    expect(assemblyFault({
+      root: 'c',
+      parts: [core(), { id: 'a', kind: 'block', parent: 'b' }, { id: 'b', kind: 'block', parent: 'a' }],
+    })).toBeTruthy();
+    // And an ordinary chain of parents is not a circle.
+    expect(assemblyFault(PRESETS.leviathan.build().toJSON())).toBe(null);
+  });
+
   it('refuses a sculpting resolution that is not one of the four', () => {
     expect(assemblyFault(doc({ voxRes: 64 }))).toBeTruthy();
     expect(assemblyFault(doc({ voxRes: 32 }))).toBe(null);

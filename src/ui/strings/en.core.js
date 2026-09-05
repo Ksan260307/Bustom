@@ -263,4 +263,5 @@ export const CORE = {
   'パッドのボタンを押してください': 'Press a button on the controller',
   'パッドの入力がありませんでした': 'Nothing was pressed',
   '押しながらパッドのボタンを押すと割り当て直します': 'Click, then press a controller button to move it',
+  'パーツの繋がりが輪になっています': 'The parts are linked in a circle',
 };

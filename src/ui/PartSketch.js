@@ -19,7 +19,21 @@ function boxes(json) {
     let x = 0;
     let y = 0;
     let z = 0;
-    for (let p = part; p; p = byId.get(p.parent)) {
+    /*
+     * Guarded, because this walk can be given a circle.
+     *
+     * A part whose parent is itself — or two parts that name each other —
+     * sends this round for ever, and it takes the interface thread with
+     * it: no error, no frame, nothing to report. This is handed raw JSON,
+     * including a document that arrived through a share code, BEFORE
+     * anything has agreed it is a machine, so it is the one drawing path
+     * that has to survive a document nobody has checked.
+     *
+     * Found by a test written for exactly that case, which hung.
+     */
+    const walked = new Set();
+    for (let p = part; p && !walked.has(p.id); p = byId.get(p.parent)) {
+      walked.add(p.id);
       const m = p.mount?.pos;
       if (!m) break;
       x += m[0]; y += m[1]; z += m[2];

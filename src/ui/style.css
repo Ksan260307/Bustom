@@ -1806,6 +1806,14 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
    of rules taking turns, and this one was quietly widening the other. */
 .sortiestatshead {
   grid-column: 1 / -1;
+  /* Stays put while the list scrolls. It sat at the top of a grid of
+     seventy-two-pixel tiles, so the three numbers on each tile lost their
+     heading the moment anybody scrolled — and three unlabelled numbers on
+     a tile are three numbers. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-solid);
   display: flex; align-items: baseline; gap: 8px;
   font-size: 8px; letter-spacing: 0.1em; color: var(--dim);
   padding: 2px 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08);

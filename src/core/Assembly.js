@@ -276,6 +276,24 @@ export function assemblyFault(data) {
         [t(BUDGET_LABEL[k]), count[k], BUDGET[k]]);
     }
   }
+  /*
+   * A part cannot be its own ancestor.
+   *
+   * Found by a test written against the machine PORTRAIT, which walks up
+   * the parent chain to place a box and hung for ever on a part whose
+   * parent was itself — no error, no frame, the interface thread simply
+   * gone. The portrait guards its own walk now, and so does this: a circle
+   * is not a machine, and it should be refused at the door rather than
+   * survived by every reader in turn.
+   */
+  const parentOf = new Map(data.parts.map((o) => [o.id, o.parent]));
+  for (const o of data.parts) {
+    const walked = new Set();
+    for (let id = o.id; id != null && !walked.has(id); id = parentOf.get(id)) walked.add(id);
+    const last = [...walked].pop();
+    if (walked.has(parentOf.get(last))) return t('パーツの繋がりが輪になっています');
+  }
+
   if (data.voxRes !== undefined && !VOX_LEVELS.includes(data.voxRes)) {
     return t('細かさの値が正しくありません（{0}）', [String(data.voxRes)]);
   }
