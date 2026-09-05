@@ -39,9 +39,48 @@ function findApp() {
   return null;
 }
 
+/**
+ * Is what is in `release/` older than what is in `src/`?
+ *
+ * The package in a working copy is whatever `npm run pack` last produced,
+ * and this drives whatever it finds — so a stale build passes, and passes
+ * loudly, while saying nothing about the code somebody just changed. CI is
+ * fine, because it packs every time; it is the machine in front of you
+ * that gets told a comforting thing about a two-week-old executable.
+ *
+ * @returns {string|null} what to say about it, or null if it is current
+ */
+function staleness(app) {
+  const built = fs.statSync(app).mtimeMs;
+  let newest = 0;
+  let culprit = '';
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(f); continue; }
+      const t = fs.statSync(f).mtimeMs;
+      if (t > newest) { newest = t; culprit = path.relative(ROOT, f); }
+    }
+  };
+  for (const dir of ['src', 'electron']) {
+    const d = path.join(ROOT, dir);
+    if (fs.existsSync(d)) walk(d);
+  }
+  if (newest <= built) return null;
+  const days = (newest - built) / 86400000;
+  return `${culprit} is ${days < 1 ? 'newer' : `${days.toFixed(1)} days newer`} than the package`;
+}
+
 const app = findApp();
 if (!app) {
   console.error('No packaged build found. Run `npm run pack` first.');
+  process.exit(1);
+}
+
+const old = staleness(app);
+if (old && !process.env.BLOSTOM_SMOKE_ANY) {
+  console.error(`The packaged build is out of date: ${old}`);
+  console.error('Run `npm run pack` first, or set BLOSTOM_SMOKE_ANY=1 to drive it anyway.');
   process.exit(1);
 }
 

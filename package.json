@@ -28,7 +28,8 @@
     "pack:win": "npm run build:release && electron-builder --win",
     "pack:linux": "npm run build:release && electron-builder --linux",
     "bake:icon": "python tools/bake-icon.py",
-    "smoke:packaged": "node tools/smoke-packaged.mjs"
+    "smoke:packaged": "node tools/smoke-packaged.mjs",
+    "ci:local": "npm run check && npm run smoke && npx vite build --mode stage && python tools/fetch-assets.py --check && python tools/bake-icon.py && git diff --exit-code -- build/icon.png build/icon.ico public/icon.png"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
