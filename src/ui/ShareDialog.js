@@ -240,9 +240,29 @@ export class ShareDialog {
   _importText() { return this._import(this.importEl.value); }
 
   async _import(text) {
+    /*
+     * `code`, not `t`.
+     *
+     * These two lines read `t` — the TRANSLATOR — instead of the string
+     * that had just been put in `code`. `t` is a function, so it is always
+     * truthy and `isShareCode(t)` is always false: every valid share code
+     * anybody pasted was answered with "that is not a BLOSTOM share code",
+     * and every QR image dropped on the window was too, because the image
+     * path resolves the code and then hands it to this same method.
+     *
+     * So the whole of RECEIVING a machine was dead in the shipped build,
+     * while sending one — encode, draw, save the PNG, copy the code —
+     * worked perfectly. Nothing tells you: the person who sent it sees
+     * every step succeed, and only the person on the other end finds out.
+     *
+     * The residue of renaming eleven local `t` variables that were
+     * shadowing the translator. Two uses were left pointing at the thing
+     * that had just been introduced instead of the thing that had just been
+     * renamed. A round trip through this method is a smoke check now.
+     */
     const code = String(text ?? '').trim();
-    if (!t) { this._note(t('コードが空です')); return; }
-    if (!isShareCode(t)) { this._note(t('BLOSTOM の共有コードではありません')); return; }
+    if (!code) { this._note(t('コードが空です')); return; }
+    if (!isShareCode(code)) { this._note(t('BLOSTOM の共有コードではありません')); return; }
     try {
       const assembly = await decodeShare(code);
       const where = this.app.adoptShared(assembly);

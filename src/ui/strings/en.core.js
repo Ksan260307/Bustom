@@ -240,4 +240,14 @@ export const CORE = {
   // not. It reads as one item with punctuation in it otherwise.
   '・': ' / ',
   ' ＋ 強化個体': ' + one elite',
+
+  // ---- what is wrong with a machine document somebody sent you
+  '機体データではありません': 'That is not a machine',
+  '機体データが壊れています': 'This machine document is damaged',
+  'パーツがありません': 'There are no parts in it',
+  'コアがありません': 'It has no core',
+  '新しいバージョンで作られた機体です（{0} > {1}）':
+    'Made by a newer build than this one ({0} > {1})',
+  '{0}が多すぎます（{1} / 上限 {2}）': 'Too many {0}: {1}, and the limit is {2}',
+  '細かさの値が正しくありません（{0}）': 'That is not a sculpting resolution ({0})',
 };
