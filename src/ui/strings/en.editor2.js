@@ -279,4 +279,61 @@ export const EDITOR2 = {
   'ブラシがブロックより大きくなっています': 'The brush is larger than the block',
   '残り {0}%': '{0}% left',
 
+
+  // ---- what each button actually does, for the ones whose label is
+  //      four characters and was the whole of the explanation
+  '案内を閉じて編集をはじめる':
+    'Close this and start building',
+  '使い方の画面を開く':
+    'Open the help screen',
+  '保存せずに閉じたときの続きから再開する':
+    'Pick up where you were when it was last closed',
+  'この案内をいまは閉じる。作業を始めると自動で消える':
+    'Put this away for now; it goes on its own once you start working',
+  '前回の作業を捨てて、まっさらから始める':
+    'Throw the unsaved work away and start clean',
+  '機体を組む画面':
+    'The screen where a machine is built',
+  '腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る':
+    'Build one limb at a time; what you make goes to the parts shelf',
+  '組んだ機体をそのまま動かして確かめる':
+    'Fly what you have built, as it is',
+  '編集中の機体を上書き保存（Ctrl+S）':
+    'Save over the working copy (Ctrl+S)',
+  '名前を付けて別枠に保存する。8枠まで':
+    'Save under a name, in one of eight slots',
+  '最後に上書き保存した機体を開く':
+    'Open the last thing you saved over',
+  '保存せずに閉じたときの続きから開く':
+    'Open where you were when it was last closed',
+  '機体を .json ファイルとして保存する':
+    'Write the machine out as a .json file',
+  '.json ファイルから機体を開く':
+    'Open a machine from a .json file',
+  '機体をQRコードにして渡す、または受け取る':
+    'Hand a machine over as a QR code, or take one',
+  '選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする':
+    'Put the selection on the parts shelf, to graft onto other machines',
+  '空のパーツから作りはじめる':
+    'Start from an empty part',
+  'パーツ編集をやめて機体の編集に戻る':
+    'Leave the part and go back to the machine',
+  'ギズモで位置を動かす':
+    'Drag the handles to move it',
+  'ギズモで向きを変える':
+    'Drag the handles to turn it',
+  '機体を出発地点に戻す':
+    'Put the machine back where it started',
+  '一時停止を解除して戦闘に戻る':
+    'Unpause and go back to the fight',
+  '言語・音量・画質・操作':
+    'Language, volume, quality, controls',
+  'キーの割り当てを変える':
+    'Change what the keys do',
+  '操作と仕組みの説明':
+    'How it is played, and how it works',
+  '戦闘をやめて機体の編集に戻る':
+    'Leave the fight and go back to building',
+  'タイトル画面に戻る':
+    'Back to the title screen',
 };

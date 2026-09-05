@@ -1302,15 +1302,16 @@ export function computeStats(assembly, rig = null) {
      *   2. The core term was not weak. It was CONSTANT. Every one of the
      *      twenty presets ships a 1x1x1 core, so `coreScale ** 1.4 * 60`
      *      evaluated to exactly 60 on all of them — an axis the roster
-     *      never once demonstrates. Raising it to 90 makes it 15–52% of a
-     *      machine's toughness instead of 4–50%, and the presets now vary
-     *      the core so the axis can at least be SEEN. A number nothing
-     *      exercises is a number nobody knows about.
+     *      never once demonstrates. Raising it to 90 makes it 16–58% of a
+     *      machine's toughness instead of 4–50%, and three of the presets
+     *      now vary the core so the axis can at least be SEEN. A number
+     *      nothing exercises is a number nobody knows about.
      *
-     * The span is now 3.4x against a cost of 3.1x, which is the same trade
-     * read from either end. A bare maximum core still lands near where it
-     * used to (864 against 778), so the slider has not been handed back its
-     * old power on the way past.
+     * Across the roster it is now 5.1x of toughness against 4.2x of
+     * mobility — the same trade read from either end, where it used to be
+     * 12.5 against 3.1. A bare maximum core still lands near where it used
+     * to (864 against 778), so the slider was not handed back its old power
+     * on the way past.
      */
     durability: Math.round(40 + coreScale ** 1.4 * 90 + mass ** 0.55 * 20),
     /**

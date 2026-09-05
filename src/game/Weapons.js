@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE } from '../core/constants.js';
+import {
+  EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE,
+} from '../core/constants.js';
 import { clamp01 } from '../zmf/math.js';
 
 // ============================================================
@@ -1003,7 +1005,7 @@ export class WeaponSystem {
     // How big it sounds is how hard it hits, not how big the plate is —
     // and WHICH gun it sounds like is what kind of weapon it is.
     feedback?.fire?.(heft / 1.4, this.robot.isPlayer,
-      WEAPON_VOICE[slot.type] ?? 'fire-light');
+      WEAPON_VOICE[slot.type] ?? DEFAULT_VOICE);
 
     // Local frame of the shot: right, then up. Used for both the deliberate
     // fan of a shotgun and the random scatter of a gatling.

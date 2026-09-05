@@ -276,6 +276,18 @@ export function turn4y(spec) {
 //  ground, and the two airless places at either end of everything — and
 //  tests/game.arenas.test.js holds both that they differ and that every
 //  machine in the roster can still stand up and fly at both extremes.
+//
+//  WHICH place gets the light end is not arbitrary either. It was the salt
+//  flat, and that broke two of the smoke checks — the two that measure how
+//  a leg meets the ground, both of which pick the salt flat on purpose,
+//  because it is the flattest and emptiest ground in the game and a stride
+//  measured on a cluttered map is a stride measured against a machine that
+//  has run into a wall. A gait test wants ordinary gravity; the flattest
+//  place is where a gait test goes; so the flattest place keeps ordinary
+//  gravity, and the derelict works takes the light end instead. It is the
+//  smallest and most cluttered arena, nothing measures a stride there, and
+//  "old industry on a light world" was already what the note beside it
+//  said.
 
 export const ARENAS = {
   // ---- the one everything else is measured against
@@ -395,7 +407,7 @@ export const ARENAS = {
   works: {
     label: '廃工場',
     blurb: '低い遮蔽が一面に散る。しゃがんで撃ち、すぐ移る場所。',
-    gravity: 19,
+    gravity: 15,
     radius: 88,
     ambient: 0.55,
     key: 1.7,
@@ -502,7 +514,7 @@ export const ARENAS = {
   flats: {
     label: '塩湖',
     blurb: '遮蔽がほぼない。撃たれたら避けるしかない、機動力の試験場。',
-    gravity: 15,
+    gravity: 23,
     radius: 150,
     ambient: 0.62,
     key: 3.6,

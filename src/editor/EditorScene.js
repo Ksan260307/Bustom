@@ -94,6 +94,15 @@ function dominantFace(n) {
   return axis * 2 + (positive ? 0 : 1);
 }
 
+/**
+ * How many parts a Delete has to be taking before it asks.
+ *
+ * Under this it is a keystroke you meant; at or above it, it is a limb.
+ * A confirmation on every single-block delete is one people learn to
+ * dismiss without reading, which is worse than not having one.
+ */
+const DELETE_ASKS_ABOVE = 8;
+
 export class EditorScene {
   constructor({ renderer, canvas, post = null }) {
     this.renderer = renderer;
@@ -1271,10 +1280,34 @@ export class EditorScene {
     return doomed.size;
   }
 
-  deleteSelected() {
+  /**
+   * @param {object} [opts]
+   * @param {boolean} [opts.ask] put the question up first when the deletion
+   *   is large. Off by default so every internal caller keeps working the
+   *   way it did; the Delete KEY turns it on.
+   */
+  deleteSelected({ ask = false } = {}) {
     const doomed = [...this.selection].filter((id) => id !== this.assembly.rootId);
     if (!doomed.length) return false;
     const n = this.doomedCount();
+    /*
+     * A big deletion gets asked about.
+     *
+     * Selecting a limb "with everything under it" and pressing Delete took
+     * thirty parts with no question. Undo covers it — but undo on a large
+     * machine was measured at 62ms, which is a visible stall, and more to
+     * the point the LOAD paths all confirm and this did not: the editor
+     * asked before replacing your work and not before destroying it.
+     *
+     * Only when it is large. A confirmation on every single-block delete is
+     * a confirmation people learn to dismiss without reading, which is
+     * worse than not having one.
+     */
+    if (ask && n >= DELETE_ASKS_ABOVE && typeof window !== 'undefined'
+      && typeof window.confirm === 'function'
+      && !window.confirm(t('{0}個のパーツを削除します。よろしいですか？', [n]))) {
+      return false;
+    }
     this.onBeforeChange(n > doomed.length ? t('削除 ({0})', [n]) : t('削除'));
     for (const id of doomed) this.assembly.remove(id);
     this.selection.clear();
@@ -3168,7 +3201,10 @@ export class EditorScene {
     this._key = (e) => {
       if (!this.active) return;
       if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
-      if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); this.deleteSelected(); }
+      if (e.code === 'Delete' || e.code === 'Backspace') {
+        e.preventDefault();
+        this.deleteSelected({ ask: true });
+      }
       if (e.code === 'Escape' && this._awaitParent) { e.preventDefault(); this.cancelReparent(); }
       // The brackets size the brush while carving and the selection the rest
       // of the time — resizing a part was a trip to a numeric field, which is

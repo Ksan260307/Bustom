@@ -298,12 +298,27 @@ export const snapEquipSize = (v) => Math.min(
  * SYSTEM plates already spanned 0.35 to 1.6, so the two halves of one table
  * were playing by different rules.
  *
- * Now 0.4 (a blade is a lit edge) to 2.6 (a laser needs a plant to run it),
- * which is 6.5x, and a full rack of the heavy end costs twelve tonnes more
- * than a full rack of the light end. On a MITE that is three times the
- * machine. On a COLOSSUS it is still nothing — and that is the right
- * answer rather than a failure of the change: the reason to build heavy is
- * that you stop having to choose.
+ * Now 0.3 (a blade is a lit edge) to 1.6 (a laser needs a plant to run it),
+ * which is 5.3x. A full rack of the heavy end costs 3.3 tonnes more than a
+ * full rack of the light end: most of a MITE, and nothing at all on a
+ * COLOSSUS — which is the right answer rather than a failure of the
+ * change, because the reason to build heavy is that you stop having to
+ * choose.
+ *
+ * ---- the first attempt at this was wrong, and the smoke checks said so
+ *
+ * It went to 0.4-2.6, which is a wider spread and also DOUBLE THE AVERAGE.
+ * The spread was the finding; the average was a side effect nobody asked
+ * for, and it quietly re-weighted every machine that ships — the STRIDER
+ * gained 18%, and two behavioural checks failed on it: a boosted machine
+ * stopped skating, because it no longer got far enough past what its legs
+ * could cover, and a walking TITAN dropped a footfall over eight strides.
+ *
+ * Both of those were the checks being right. The presets were authored
+ * against light plates and there was no reason to make all of them
+ * heavier. So: same ordering, same spread, and an average within a tenth
+ * of where it was (0.81 -> 0.87). What was asked for is that WHICH plates
+ * you pick should matter. It was not "every machine is now heavier".
  */
 export const EQUIP_META = {
   [EQUIP.BEAM]: {
@@ -330,7 +345,7 @@ export const EQUIP_META = {
     // to hurt. The number did not change; the argument under it was
     // replaced with one that holds.
     ammo: 5, reload: 1.4, interval: 0.55, auto: false,
-    shots: 1, spread: 0, speed: 112, damage: 26, life: 1.1, radius: 0.14, mass: 0.9,
+    shots: 1, spread: 0, speed: 112, damage: 26, life: 1.1, radius: 0.14, mass: 0.55,
     lead: 0.95,   // aimed, and fast enough that the dodge is tight
     shape: 'beam', streak: 6,
     blurb: '長く細い一線を撃つビームライフル。連射は効かない',
@@ -348,7 +363,7 @@ export const EQUIP_META = {
     // for it. A gun whose whole idea is holding the trigger down should not
     // be the worst gun for holding the trigger down.
     ammo: 30, reload: 2.6, interval: 0.07, auto: true,
-    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 1.6,
+    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 0.95,
     /*
      * Small rounds, and they do not carry.
      *
@@ -373,7 +388,7 @@ export const EQUIP_META = {
     // the cone came in and the pellets got heavier. Three aimed slugs at
     // middle distance, against nine thrown ones up close.
     ammo: 6, reload: 3.0, interval: 0.42, auto: false,
-    shots: 3, spread: 0.10, speed: 62, damage: 11, life: 1.9, radius: 0.2, mass: 1.1,
+    shots: 3, spread: 0.10, speed: 62, damage: 11, life: 1.9, radius: 0.2, mass: 0.65,
     /*
      * Slugs, so they fall off — gently, and over a distance the cone is
      * still tight enough to land all three across.
@@ -391,7 +406,7 @@ export const EQUIP_META = {
     label: 'ブレード', en: 'BLADE', category: 'weapon', plate: 0x2b3a49, accent: 0xff5c7a,
     colorable: false, bullet: 0xff5c7a,
     ammo: 0, reload: 0, interval: 0, auto: true,
-    dps: 42, reach: 1.35, mass: 0.4,
+    dps: 42, reach: 1.35, mass: 0.3,
     /**
      * What holding it lit costs, as a fraction of the tank per second.
      *
@@ -411,7 +426,7 @@ export const EQUIP_META = {
     // Five small ones thrown wide, each homing back in: the spread is what
     // makes a salvo read as a salvo rather than one fat round.
     ammo: 2, reload: 3.4, interval: 0.5, auto: false,
-    shots: 5, spread: 0.34, speed: 30, damage: 9, life: 6, radius: 0.17, mass: 2.0,
+    shots: 5, spread: 0.34, speed: 30, damage: 9, life: 6, radius: 0.17, mass: 1.25,
     lead: 0.85,   // it homes; being roughly right is enough
     turn: 2.6,                     // homing authority, rad/s
     shape: 'missile', trail: 0xffffff, scatter: 0.55,
@@ -488,7 +503,7 @@ export const EQUIP_META = {
      * reach. The rule has not been dropped; it has been moved to where it
      * matters, which is where the shot hurts.
      */
-    shots: 1, spread: 0, speed: 900, damage: 70, life: 0.5, radius: 0.14, mass: 1.8,
+    shots: 1, spread: 0, speed: 900, damage: 70, life: 0.5, radius: 0.14, mass: 1.05,
     /**
      * Damage by how far the round flew.
      *
@@ -518,7 +533,7 @@ export const EQUIP_META = {
     // No magazine: it burns a charge while held, and needs to cool down.
     ammo: 0, reload: 2.2, interval: 0, auto: true,
     beam: { dps: 46, range: 90, width: 0.55, drain: 0.42 },
-    speed: 0, mass: 2.6,
+    speed: 0, mass: 1.6,
     blurb: '押している間、太いレーザーを撃ち続ける。撃ち続けると過熱する',
   },
   [EQUIP.SPREAD]: {
@@ -528,7 +543,7 @@ export const EQUIP_META = {
     // range: the pellets stop existing at fifty metres. Walk in or do
     // nothing.
     ammo: 8, reload: 2.4, interval: 0.5, auto: false,
-    shots: 9, spread: 0.30, speed: 54, damage: 5, life: 0.9, radius: 0.16, mass: 1.0,
+    shots: 9, spread: 0.30, speed: 54, damage: 5, life: 0.9, radius: 0.16, mass: 0.6,
     lead: 0.95,   // nine pellets, and they all want the same answer
     streak: 1.1,                   // pellets, not tracers
     blurb: '9発を大きく拡散。至近距離なら全弾当たるが、遠くには届かない',
@@ -538,7 +553,7 @@ export const EQUIP_META = {
     colorable: true, bullet: 0xff8a3d,
     // Short life is the range limit: the round simply stops existing.
     ammo: 4, reload: 2.0, interval: 0.7, auto: false,
-    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 1.4,
+    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 0.85,
     lead: 0.95,   // one heavy round, and it should land
     streak: 1.6,                   // a fat slug
     blurb: '至近距離用の一撃。射程は短いが非常に重い',
@@ -547,7 +562,7 @@ export const EQUIP_META = {
     label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x8effc9,
     colorable: true, bullet: 0x8effc9,
     ammo: 3, reload: 2.8, interval: 0.8, auto: false,
-    shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 1.5,
+    shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 0.9,
     lead: 0.88,   // a seven-metre blast forgives the rest
     shape: 'grenade', gravity: 14, blast: { radius: 7, damage: 34 },
     blurb: '山なりに飛ぶ爆弾。着弾点で小爆発を起こす',
@@ -556,7 +571,7 @@ export const EQUIP_META = {
     label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6fb7ff,
     colorable: true, bullet: 0x6fb7ff,
     ammo: 2, reload: 5.0, interval: 1.2, auto: false,
-    speed: 0, mass: 2.2,
+    speed: 0, mass: 1.4,
     shield: { hp: 90, seconds: 7, ram: 26, reach: 1.1 },
     blurb: '機体を覆うバリアを張る。体当たりでダメージ、時間で消える',
   },
@@ -1155,23 +1170,69 @@ export const LOOK_SCALE = 16384;
  * Anything not named here falls back to the light one, so adding a weapon
  * cannot silence it.
  */
+/**
+ * What each weapon sounds like.
+ *
+ * ---- the problem, stated honestly
+ *
+ * There are five field recordings and eleven weapons, and three of the
+ * five were doing double and triple duty: `fire-heavy` was the magnum, the
+ * missile salvo AND the grenade launcher — a slug, a rack of rockets and a
+ * lobbed bomb, all the same report. You could not tell what somebody was
+ * shooting at you with.
+ *
+ * The obvious fix is not available and should not be taken. There is a
+ * note further down in KineticFeedback saying the pitch shifting was
+ * removed because "a rifle played fast is a rifle played fast — it does
+ * not become a different gun", and that was right. More recordings would
+ * be the real answer, and recordings are assets: they are fetched by
+ * tools/fetch-assets.py, they are not in this repository, and inventing a
+ * source for one is not something a code change gets to do.
+ *
+ * ---- what IS available
+ *
+ * `fire()` builds every report out of THREE layers: a filtered noise burst
+ * that puts the shot in this room, a low thump under the heavy ones, and
+ * the recording on top. Only the recording was per-weapon. The other two
+ * were shaped by `weight` alone — damage times pellets — so any two guns
+ * that hit about as hard sounded identical whatever they were.
+ *
+ * So the shape is per-weapon now, and the shape is most of the sound:
+ *
+ *   snap   how bright and how short the crack is. High is a rifle, low is
+ *          a thud
+ *   body   how much low end sits under it. A launcher is nearly all body;
+ *          a gatling round is nearly none
+ *   room   how long the burst rings. A beam weapon has almost no tail
+ *
+ * The magnum, the missile and the grenade still share a recording, and
+ * they no longer share a sound. That is the honest version of this fix,
+ * and it stops short of pretending the recordings are there.
+ */
 export const WEAPON_VOICE = {
-  [EQUIP.GATLING]: 'fire-light',
+  [EQUIP.GATLING]: { sample: 'fire-light', snap: 1.15, body: 0.15, room: 0.7 },
   // A beam has no field recording anywhere, so it borrows the driest
   // report in the library and lets the synthesised zap on top do the rest.
-  [EQUIP.BEAM]: 'fire-pistol',
-  [EQUIP.SHOT]: 'fire-shot',
-  [EQUIP.SPREAD]: 'fire-shot',
-  [EQUIP.SNIPER]: 'fire-sniper',
-  [EQUIP.MAGNUM]: 'fire-heavy',
-  [EQUIP.MISSILE]: 'fire-heavy',
-  [EQUIP.GRENADE]: 'fire-heavy',
+  [EQUIP.BEAM]: { sample: 'fire-pistol', snap: 1.25, body: 0.3, room: 0.6 },
+  [EQUIP.SHOT]: { sample: 'fire-shot', snap: 0.9, body: 0.75, room: 1.0 },
+  // The same recording as SHOT, and it should be: nine pellets and three
+  // slugs come out of the same kind of barrel. Wider and softer, because
+  // that is the difference between them.
+  [EQUIP.SPREAD]: { sample: 'fire-shot', snap: 0.7, body: 0.6, room: 1.35 },
+  [EQUIP.SNIPER]: { sample: 'fire-sniper', snap: 1.4, body: 0.9, room: 1.5 },
+  // The three that used to be one sound.
+  [EQUIP.MAGNUM]: { sample: 'fire-heavy', snap: 1.1, body: 1.0, room: 0.9 },
+  [EQUIP.MISSILE]: { sample: 'fire-heavy', snap: 0.5, body: 0.55, room: 1.6 },
+  [EQUIP.GRENADE]: { sample: 'fire-heavy', snap: 0.75, body: 1.3, room: 1.1 },
   // A held beam and a deployed shield are not reports either, but both do
   // something on the frame they start, and silence there reads as the
   // button not working.
-  [EQUIP.LASER]: 'fire-pistol',
-  [EQUIP.SHIELD]: 'swap',
+  [EQUIP.LASER]: { sample: 'fire-pistol', snap: 1.5, body: 0.2, room: 0.45 },
+  [EQUIP.SHIELD]: { sample: 'swap', snap: 0.6, body: 0.7, room: 1.2 },
 };
+
+/** What a weapon with nothing written down sounds like. */
+export const DEFAULT_VOICE = { sample: 'fire-light', snap: 1, body: 0.6, room: 1 };
 
 export const WEAPON_TYPES = EQUIP_TYPES.filter((t) => EQUIP_META[t].category === 'weapon');
 export const SYSTEM_TYPES = EQUIP_TYPES.filter((t) => EQUIP_META[t].category === 'system');

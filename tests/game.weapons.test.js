@@ -1467,16 +1467,48 @@ describe('the guns do not all speak with one voice', () => {
     // alike: a shotgun, a sniper rifle and a magnum all came out of one
     // file at slightly different pitches, which the ear reads as one gun
     // with a knob on it.
-    expect(WEAPON_VOICE[EQUIP.SHOT]).not.toBe(WEAPON_VOICE[EQUIP.SNIPER]);
-    expect(WEAPON_VOICE[EQUIP.GATLING]).not.toBe(WEAPON_VOICE[EQUIP.MAGNUM]);
-    expect(new Set(Object.values(WEAPON_VOICE)).size,
+    expect(WEAPON_VOICE[EQUIP.SHOT].sample).not.toBe(WEAPON_VOICE[EQUIP.SNIPER].sample);
+    expect(WEAPON_VOICE[EQUIP.GATLING].sample).not.toBe(WEAPON_VOICE[EQUIP.MAGNUM].sample);
+    expect(new Set(Object.values(WEAPON_VOICE).map((v) => v.sample)).size,
       'more than two distinct firearms').toBeGreaterThan(2);
   });
 
-  it('and every voice it names is a sound the game actually ships', () => {
+  it('and no two of them make the same noise, recording or not', () => {
+    /*
+     * There are five recordings and eleven weapons, so three of the five
+     * were doing double and triple duty — `fire-heavy` was the magnum, the
+     * missile salvo AND the grenade launcher. More recordings would be the
+     * real answer and recordings are assets, fetched rather than written.
+     *
+     * What a code change CAN do is shape the two synthesised layers that
+     * every report is also made of, and those were keyed on damage alone —
+     * so any two guns that hit about as hard sounded identical whatever
+     * they were. Sharing a recording is allowed. Sharing a whole voice is
+     * not.
+     */
+    const seen = new Map();
+    for (const [type, v] of Object.entries(WEAPON_VOICE)) {
+      const shape = `${v.sample}|${v.snap}|${v.body}|${v.room}`;
+      expect(seen.has(shape), `${type} sounds exactly like ${seen.get(shape)}`).toBe(false);
+      seen.set(shape, type);
+    }
+  });
+
+  it('every voice is a shape, with every part of it filled in', () => {
+    for (const [type, v] of Object.entries(WEAPON_VOICE)) {
+      for (const k of ['snap', 'body', 'room']) {
+        expect(typeof v[k], `${type}.${k}`).toBe('number');
+        expect(v[k], `${type}.${k} is a sensible multiplier`).toBeGreaterThan(0);
+        expect(v[k], `${type}.${k} is a sensible multiplier`).toBeLessThan(3);
+      }
+    }
+  });
+
+  it('and every recording it names is a sound the game actually ships', () => {
     const shipped = new Set(KIT_SFX.map(sfxName));
     for (const [t, voice] of Object.entries(WEAPON_VOICE)) {
-      expect(shipped.has(voice), `${t} wants ${voice}, which is not in the kit`).toBe(true);
+      expect(shipped.has(voice.sample),
+        `${t} wants ${voice.sample}, which is not in the kit`).toBe(true);
     }
   });
 });
