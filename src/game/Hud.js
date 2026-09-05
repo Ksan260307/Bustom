@@ -336,6 +336,29 @@ export class Hud {
       ctx.fillRect(at[0] - w / 2, at[1] - w / 2, w, w);
     }
     // What is in the air is drawn hollow, so it is not mistaken for a wall.
+    /*
+     * The decks, and then the ones that travel.
+     *
+     * Neither was on the map. Platforms have been missing since there were
+     * platforms; the movers arrived with nothing drawing them, which made
+     * the one piece of cover whose position you cannot predict the one
+     * piece the map did not show.
+     *
+     * Drawn under the standing cover so a pillar on top of a deck still
+     * reads as a pillar, and the movers get the accent because "that one
+     * will not be there in a moment" is worth saying.
+     */
+    ctx.fillStyle = css(arena.grid, 0.28);
+    for (const [x, , z, r] of s.decks ?? []) {
+      ctx.fillRect(at[0] + (x - r) * scale, at[1] + (z - r) * scale,
+        r * 2 * scale, r * 2 * scale);
+    }
+    ctx.fillStyle = css(arena.accent, 0.45);
+    for (const [x, z, r] of s.moving ?? []) {
+      ctx.fillRect(at[0] + (x - r) * scale, at[1] + (z - r) * scale,
+        r * 2 * scale, r * 2 * scale);
+    }
+
     ctx.strokeStyle = css(arena.grid, 0.5);
     ctx.lineWidth = 1;
     for (const [x, , z, r] of arena.floaters ?? []) {

@@ -1768,13 +1768,18 @@ export class App {
       /*
        * Which of the three fight tracks.
        *
-       * Chosen by the STAGE, so a solo run walks through them as it walks
-       * through the arenas — which is the case that needed it: a ladder of
-       * seven places took far longer than one 2.5-minute piece. Not random:
-       * the same stage always sounds the same, and re-entering a fight does
-       * not restart the music on something else.
+       * It was `director?.stage ?? 0`, and only a solo run has a director
+       * — so free play and versus took track 0, every time, and two of the
+       * three pieces could not be heard outside a run at all. Worse, since
+       * the road became a draw, a "stage" is a rung rather than a place,
+       * so the same number now means a different arena each run.
+       *
+       * The ARENA picks it. There are seven places and three tracks, so
+       * each place always sounds like itself, in every mode, and the same
+       * fight does not restart the music on something else.
        */
-      this.music.play('fight', this.field?.director?.stage ?? 0);
+      const where = ARENA_ORDER.indexOf(this.field?.world?.arenaId ?? '');
+      this.music.play('fight', where < 0 ? 0 : where);
     } else {
       this.music.play(mode === 'title' ? 'title' : 'garage');
     }

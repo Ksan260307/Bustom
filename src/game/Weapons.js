@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE,
+  EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE, PROJECTILE_POOL,
 } from '../core/constants.js';
 import { clamp01 } from '../zmf/math.js';
 
@@ -230,7 +230,7 @@ export class Projectiles {
    * @param {THREE.Scene} scene
    * @param {import('./World.js').World} world
    */
-  constructor(scene, world, { max = 220 } = {}) {
+  constructor(scene, world, { max = PROJECTILE_POOL } = {}) {
     this.scene = scene;
     this.world = world;
     this.group = new THREE.Group();
@@ -260,6 +260,13 @@ export class Projectiles {
     this.pool = [];
     for (let i = 0; i < max; i++) this.pool.push(this._makeSlot());
     this._cursor = 0;
+    /**
+     * How many times a round was taken from a slot still in flight.
+     *
+     * Zero for anything the weapon table allows. Anything else means the
+     * pool is now the thing deciding whether a shot lands.
+     */
+    this.starved = 0;
     /** Hits accumulated this frame, for the caller to turn into feedback. */
     this.hits = [];
   }
@@ -382,6 +389,17 @@ export class Projectiles {
       const s = this.pool[(this._cursor + i) % this.pool.length];
       if (s.life <= 0) { this._cursor = (this._cursor + i + 1) % this.pool.length; return s; }
     }
+    /*
+     * Every slot is live, so something has to give.
+     *
+     * The oldest round gets taken, which deletes it mid-flight — and since
+     * the hit test lives on the round, a shot stops existing on its way to
+     * something. `PROJECTILE_POOL` is sized so this cannot be reached by
+     * any legal loadout; it stays as the answer for the illegal ones,
+     * counted so a build that gets here says so instead of losing rounds
+     * quietly for the rest of the fight.
+     */
+    this.starved++;
     const s = this.pool[this._cursor];
     this._cursor = (this._cursor + 1) % this.pool.length;
     return s;

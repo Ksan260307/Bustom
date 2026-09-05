@@ -544,6 +544,19 @@ export class Robot {
   }
 
   /**
+   * Forget what has been hurting it.
+   *
+   * A run's worth, not a session's: this accumulates across the three
+   * lives on purpose — being shot down twice by the same thing is the
+   * finding — and across two runs by accident, which showed the first
+   * run's damage inside the second run's result.
+   */
+  clearHurtLog() {
+    this.hurtLog?.clear();
+    return this;
+  }
+
+  /**
    * What hurt this machine, worst first.
    *
    * @returns {{type: string, damage: number, hits: number, range: number}[]}

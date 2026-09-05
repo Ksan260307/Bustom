@@ -1840,6 +1840,21 @@ export class FieldScene {
       // The place itself, for the dial in the corner. Read-only, like
       // everything else on this object.
       arena: this.world.arena,
+      /*
+       * Where the travelling cover is RIGHT NOW.
+       *
+       * The map draws the arena's pillars and floaters from the data,
+       * which works because those never move. Platforms were never drawn
+       * at all, and the movers cannot be drawn from the data at any price:
+       * their written position is the middle of a swing. So the live boxes
+       * go with the rest of the read-out, as three numbers each.
+       */
+      moving: this.world.movers.map((m) => [
+        (m.box.min.x + m.box.max.x) / 2,
+        (m.box.min.z + m.box.max.z) / 2,
+        m.half,
+      ]),
+      decks: this.world.arena.platforms ?? [],
       telemetry: p.body.telemetry(),
       gait: p.stats.gait,
       legs: p.stats.legs,

@@ -30,46 +30,98 @@
  * first waves are drones, the last are siege frames. Numbers alone make a
  * fight longer; a thing twice your height makes it different.
  */
+/**
+ * How far an opponent wants to be, in metres.
+ *
+ * Four distances, not twenty. The arenas are built from four widths of
+ * cover on a stated principle — "a place built from four sizes reads as
+ * somewhere that was built; one where every piece is its own width reads
+ * as rubble" — and the opposition was carrying eighteen different numbers
+ * across twenty machines, which is rubble by the project's own measure.
+ *
+ * These are the four distances the weapon table actually has opinions
+ * about, so an opponent's range now says which kind of fight it wants
+ * rather than being a number somebody picked.
+ */
+export const REACH = {
+  /** Inside a blade or a magnum. It has to touch you. */
+  contact: 12,
+  /** Shotgun distance: close enough that a spread still lands whole. */
+  close: 26,
+  /** Where a rifle is the better gun and the falloff weapons are not. */
+  mid: 46,
+  /** Out where only the long guns reach, and the sniper is worth carrying. */
+  far: 90,
+};
+
+/*
+ * ---- who turns up
+ *
+ * This listed twenty machines while the roster held twenty-three. QUILL,
+ * ANVIL and MYRIAPOD were added to show what the core slider and the build
+ * budget actually mean, and then never appeared in the one place a player
+ * would meet them — so the two machines built to demonstrate an axis could
+ * only be looked at, never fought.
+ *
+ * Also: `style` was ten orbiters out of twenty. Half the opposition moved
+ * the same way while every one of them had a different machine and a
+ * different distance, which is variety spent on the axis nobody reads and
+ * withheld from the one everybody does.
+ */
 export const OPPONENTS = [
   // ---- tiny: fast, fragile, and they arrive in numbers
-  { preset: 'gnat', size: 'tiny', style: 'flyer', range: 22, habit: 'steady', label: 'GNAT' },
-  { preset: 'mite', size: 'tiny', style: 'orbit', range: 16, habit: 'steady', label: 'MITE' },
-  { preset: 'spark', size: 'tiny', style: 'flyer', range: 26, habit: 'salvo', label: 'SPARK' },
-  { preset: 'tick', size: 'tiny', style: 'rusher', range: 7, habit: 'closer', label: 'TICK' },
+  { preset: 'gnat', size: 'tiny', style: 'flyer', range: REACH.close, habit: 'steady', label: 'GNAT' },
+  { preset: 'mite', size: 'tiny', style: 'orbit', range: REACH.close, habit: 'steady', label: 'MITE' },
+  { preset: 'spark', size: 'tiny', style: 'flyer', range: REACH.close, habit: 'salvo', label: 'SPARK' },
+  { preset: 'tick', size: 'tiny', style: 'rusher', range: REACH.contact, habit: 'closer', label: 'TICK' },
+  {
+    preset: 'quill', size: 'tiny', style: 'rusher', range: REACH.close, habit: 'peak',
+    label: 'QUILL',
+  },
 
   // ---- small
-  { preset: 'hopper', size: 'small', style: 'flyer', range: 30, habit: 'peak', label: 'POGO' },
-  { preset: 'dart', size: 'small', style: 'flyer', range: 34, habit: 'steady', label: 'DART' },
-  { preset: 'scarab', size: 'small', style: 'orbit', range: 18, habit: 'steady', label: 'SCARAB' },
-  { preset: 'pip', size: 'small', style: 'orbit', range: 46, habit: 'salvo', label: 'PIP' },
+  { preset: 'hopper', size: 'small', style: 'flyer', range: REACH.mid, habit: 'peak', label: 'POGO' },
+  { preset: 'dart', size: 'small', style: 'flyer', range: REACH.mid, habit: 'steady', label: 'DART' },
+  { preset: 'scarab', size: 'small', style: 'orbit', range: REACH.close, habit: 'steady', label: 'SCARAB' },
+  { preset: 'pip', size: 'small', style: 'orbit', range: REACH.far, habit: 'salvo', label: 'PIP' },
+
+  // ---- large
+  {
+    preset: 'anvil', size: 'large', style: 'rusher', range: REACH.close, habit: 'steady',
+    label: 'ANVIL',
+  },
+  {
+    preset: 'myriapod', size: 'large', style: 'orbit', range: REACH.far, habit: 'salvo',
+    label: 'MYRIAPOD',
+  },
 
   // ---- medium: the scale everything else is read against
-  { preset: 'biped', size: 'medium', style: 'orbit', range: 24, habit: 'steady', label: 'STRIDER' },
+  { preset: 'biped', size: 'medium', style: 'orbit', range: REACH.close, habit: 'steady', label: 'STRIDER' },
   {
-    preset: 'multileg', size: 'medium', style: 'rusher', range: 11, habit: 'closer',
+    preset: 'multileg', size: 'medium', style: 'rusher', range: REACH.contact, habit: 'closer',
     label: 'CRAWLER',
   },
-  { preset: 'bits', size: 'medium', style: 'flyer', range: 40, habit: 'salvo', label: 'FUNNEL' },
-  { preset: 'lance', size: 'medium', style: 'orbit', range: 52, habit: 'salvo', label: 'LANCE' },
-  { preset: 'turtle', size: 'medium', style: 'orbit', range: 15, habit: 'steady', label: 'TURTLE' },
+  { preset: 'bits', size: 'medium', style: 'flyer', range: REACH.mid, habit: 'salvo', label: 'FUNNEL' },
+  { preset: 'lance', size: 'medium', style: 'orbit', range: REACH.mid, habit: 'salvo', label: 'LANCE' },
+  { preset: 'turtle', size: 'medium', style: 'rusher', range: REACH.close, habit: 'steady', label: 'TURTLE' },
 
   // ---- large: it looks down at you
-  { preset: 'titan', size: 'large', style: 'orbit', range: 26, habit: 'steady', label: 'TITAN' },
-  { preset: 'spider', size: 'large', style: 'rusher', range: 14, habit: 'closer', label: 'SPIDER' },
-  { preset: 'hauler', size: 'large', style: 'orbit', range: 44, habit: 'salvo', label: 'HAULER' },
-  { preset: 'wyvern', size: 'large', style: 'flyer', range: 32, habit: 'peak', label: 'WYVERN' },
+  { preset: 'titan', size: 'large', style: 'rusher', range: REACH.close, habit: 'steady', label: 'TITAN' },
+  { preset: 'spider', size: 'large', style: 'rusher', range: REACH.contact, habit: 'closer', label: 'SPIDER' },
+  { preset: 'hauler', size: 'large', style: 'flyer', range: REACH.far, habit: 'salvo', label: 'HAULER' },
+  { preset: 'wyvern', size: 'large', style: 'flyer', range: REACH.mid, habit: 'peak', label: 'WYVERN' },
 
   // ---- huge: one of these IS the wave
   {
-    preset: 'colossus', size: 'huge', style: 'orbit', range: 28, habit: 'salvo',
+    preset: 'colossus', size: 'huge', style: 'orbit', range: REACH.close, habit: 'salvo',
     label: 'COLOSSUS',
   },
   {
-    preset: 'leviathan', size: 'huge', style: 'rusher', range: 18, habit: 'closer',
+    preset: 'leviathan', size: 'huge', style: 'rusher', range: REACH.mid, habit: 'closer',
     label: 'LEVIATHAN',
   },
   {
-    preset: 'fortress', size: 'huge', style: 'orbit', range: 50, habit: 'salvo',
+    preset: 'fortress', size: 'huge', style: 'orbit', range: REACH.far, habit: 'salvo',
     label: 'FORTRESS',
   },
 ];
@@ -421,6 +473,11 @@ export class SoloRun {
   begin() {
     this.reset();
     this.field.retireEnemies();
+    // What took the machine apart LAST time is not part of this run.
+    // `revive()` clears the blow list between lives and this is not on it,
+    // so a second run in the same session showed the first one's damage
+    // added into its own.
+    this.field.player?.clearHurtLog?.();
     // The first rung. Set explicitly rather than assumed, so restarting a
     // run from the last stage puts you back at the bottom of the ladder.
     this.field.setArena?.(this.ladder[0].arena);
