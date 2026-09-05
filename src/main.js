@@ -7,7 +7,7 @@ import { EditorScene, TOOL, PART_TOOLS } from './editor/EditorScene.js';
 import { History } from './editor/History.js';
 import { PartLibrary } from './editor/PartLibrary.js';
 import { FieldScene } from './game/FieldScene.js';
-import { ARENAS, ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
+import { ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
 import { loadKit, kitStatus, KIT_SFX, KIT_FX, KIT_LOOPS, sfxName } from './game/Kit.js';
 import { Music } from './game/Music.js';
 import {
@@ -25,6 +25,10 @@ import { Settings } from './core/Settings.js';
 import { packDoc, unpackDoc, isPacked } from './core/Codec.js';
 import { Replay, saveReplay } from './game/Replay.js';
 import { recordMatch } from './game/Standing.js';
+import {
+  KEYS, readRaw, readFirst, writeRaw, removeRaw,
+  readArray, writeJSON, readChoice, readFlag, writeFlag,
+} from './core/Store.js';
 import { hashFight } from './net/StateHash.js';
 import { Options } from './ui/Options.js';
 import { CrashReporter } from './ui/Crash.js';
@@ -53,9 +57,14 @@ export const MAX_CATCH_UP = 4;
 //  placement, sculpting, colours, connections — works on a part too.
 // ============================================================
 
-const SAVE_KEY = 'blostom.assembly.v1';
-/** What it was called before the rename. Read as a fallback, never written. */
-const SAVE_KEY_WAS = 'brostom.assembly.v1';
+/*
+ * The keys live in src/core/Store.js, along with every read that has to
+ * survive a disk holding something other than what was written. What is
+ * left here is when to write and what to do when a read comes back empty,
+ * which is this file's business; which string the bytes sit under is not.
+ */
+const SAVE_KEY = KEYS.save;
+const SAVE_KEY_WAS = KEYS.saveWas;
 
 /**
  * Where the machine is kept between one session and the next, without
@@ -66,7 +75,7 @@ const SAVE_KEY_WAS = 'brostom.assembly.v1';
  * is a safety net, not the save button — it is written over constantly and
  * is only ever offered back when the deliberate save is older than it.
  */
-const DRAFT_KEY = 'blostom.draft.v1';
+const DRAFT_KEY = KEYS.draft;
 /** How long the editor has to be quiet before the draft is written. */
 const DRAFT_AFTER = 1.5;
 /**
@@ -85,12 +94,12 @@ const DRAFT_AFTER = 1.5;
 const DRAFT_BACKOFF = 20;
 
 /** Named slots, so more than one machine can be kept. */
-const SLOTS_KEY = 'blostom.slots.v1';
+const SLOTS_KEY = KEYS.slots;
 /** Where the player last chose to fight, and whether the guns were cold. */
-const ARENA_KEY = 'blostom.arena.v1';
+const ARENA_KEY = KEYS.arena;
 /** Which setting a run is fought at. */
-const DIFFICULTY_KEY = 'blostom.difficulty.v1';
-const FIRE_KEY = 'blostom.enemyfire.v1';
+const DIFFICULTY_KEY = KEYS.difficulty;
+const FIRE_KEY = KEYS.fire;
 export const SLOT_LIMIT = 8;
 
 /**
@@ -133,13 +142,14 @@ const KEY_SAVE_WAS = 'brostom.keys.v1';
 
 /** Only the rows the player changed are stored, so new defaults still land. */
 function loadBindings() {
+  const raw = readFirst(KEY_SAVE, KEY_SAVE_WAS);
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(KEY_SAVE) ?? localStorage.getItem(KEY_SAVE_WAS);
-    if (raw) return { ...DEFAULT_BINDINGS, ...JSON.parse(raw) };
+    return { ...DEFAULT_BINDINGS, ...JSON.parse(raw) };
   } catch (e) {
     console.warn('key bindings could not be read, using the defaults', e);
+    return null;
   }
-  return null;
 }
 
 /**
@@ -208,7 +218,7 @@ export class App {
     /** How hard a run is. Chosen on the title, and remembered. */
     this.difficulty = (() => {
       try {
-        const id = localStorage.getItem(DIFFICULTY_KEY);
+        const id = readRaw(DIFFICULTY_KEY);
         return DIFFICULTIES[id] ? id : DEFAULT_DIFFICULTY;
       } catch { return DEFAULT_DIFFICULTY; }
     })();
@@ -700,10 +710,7 @@ export class App {
    * everything on the Moon should not have to say so every time.
    */
   _savedArena() {
-    try {
-      const id = localStorage.getItem(ARENA_KEY);
-      return ARENAS[id] ? id : DEFAULT_ARENA;
-    } catch { return DEFAULT_ARENA; }
+    return readChoice(ARENA_KEY, ARENA_ORDER, DEFAULT_ARENA);
   }
 
   /**
@@ -715,7 +722,7 @@ export class App {
    * play is where the fighting is, and it ignores this entirely.
    */
   _savedFire() {
-    try { return localStorage.getItem(FIRE_KEY) === '1'; } catch { return false; }
+    return readFlag(FIRE_KEY);
   }
 
   /**
@@ -760,7 +767,7 @@ export class App {
 
   setArena(arenaId) {
     this.field.setArena(arenaId);
-    try { localStorage.setItem(ARENA_KEY, arenaId); } catch { /* private mode */ }
+    writeRaw(ARENA_KEY, arenaId);
     this.ui.syncArena(arenaId, this.field.enemyFire, !this.field.director);
     this.ui.toastMsg(t('{0} に移動しました', [getArena(arenaId).label]));
     return this;
@@ -780,7 +787,7 @@ export class App {
       return this;
     }
     this.field.setEnemyFire(on);
-    try { localStorage.setItem(FIRE_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+    writeFlag(FIRE_KEY, on);
     this.ui.syncArena(this.field.world.arenaId, this.field.enemyFire, !this.field.director);
     this.ui.toastMsg(on ? t('敵が撃ってきます') : t('敵は撃ってきません'));
     return this;
@@ -839,7 +846,7 @@ export class App {
    */
   _loadInitial() {
     try {
-      const raw = localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(SAVE_KEY_WAS);
+      const raw = readFirst(SAVE_KEY, SAVE_KEY_WAS);
       if (!raw) return PRESETS.biped.build();
       if (!isPacked(raw)) return Assembly.fromJSON(JSON.parse(raw));
       this._packedSave = raw;
@@ -928,7 +935,7 @@ export class App {
        * "could not save" into a crash dialog.
        */
       packed = await packDoc(this.mainAssembly.toJSON());
-      localStorage.setItem(SAVE_KEY, packed);
+      if (!writeRaw(SAVE_KEY, packed)) throw new Error('the store refused the write');
     } catch (e) {
       this.ui.toastMsg(t('保存できませんでした（容量不足）'));
       console.warn('save failed', e);
@@ -1012,14 +1019,14 @@ export class App {
 
   async _writeDraft() {
     const packed = await packDoc(this.mainAssembly.toJSON());
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), doc: packed }));
+    writeJSON(DRAFT_KEY, { at: Date.now(), doc: packed });
     return this;
   }
 
   /** The unsaved draft, if there is one newer than the last real save. */
   draft() {
     try {
-      const raw = localStorage.getItem(DRAFT_KEY);
+      const raw = readRaw(DRAFT_KEY);
       if (!raw) return null;
       const d = JSON.parse(raw);
       return d?.json ? d : null;
@@ -1049,22 +1056,14 @@ export class App {
 
   /** Throw the draft away, once its offer has been declined. */
   forgetDraft() {
-    try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* nothing to do */ }
+    removeRaw(DRAFT_KEY);
     return this;
   }
 
   // ---------------------------------------------------------- named slots
 
   /** Every named save, newest first. */
-  slots() {
-    try {
-      const raw = localStorage.getItem(SLOTS_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      return Array.isArray(list) ? list : [];
-    } catch (e) {
-      return [];
-    }
-  }
+  slots() { return readArray(SLOTS_KEY); }
 
   /** @param {string} packed a document already through the codec */
   _writeSlot(slot, packed) {
@@ -1072,11 +1071,9 @@ export class App {
     list.unshift({
       id: slot, name: this.mainAssembly.name, at: Date.now(), doc: packed,
     });
-    try {
-      localStorage.setItem(SLOTS_KEY, JSON.stringify(list.slice(0, SLOT_LIMIT)));
-    } catch (e) {
+    if (!writeJSON(SLOTS_KEY, list.slice(0, SLOT_LIMIT))) {
       this.ui.toastMsg(t('保存できませんでした（容量不足）'));
-      console.warn('slot write failed', e);
+      console.warn('slot write failed');
     }
     return this;
   }
@@ -1114,13 +1111,11 @@ export class App {
   /** Forget one of the named saves. */
   deleteSlot(id) {
     const list = this.slots().filter((x) => x.id !== id);
-    try {
-      localStorage.setItem(SLOTS_KEY, JSON.stringify(list));
-    } catch (e) {
+    if (!writeJSON(SLOTS_KEY, list)) {
       // Removing something cannot make the store fuller, so this is a real
       // failure rather than a full disk — and worth saying so.
       this.ui.toastMsg(t('保存できませんでした（容量不足）'));
-      console.warn('slot delete failed', e);
+      console.warn('slot delete failed');
     }
     this.ui.renderSlots?.();
     return this;
@@ -1141,7 +1136,7 @@ export class App {
   }
 
   load() {
-    const raw = localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(SAVE_KEY_WAS);
+    const raw = readFirst(SAVE_KEY, SAVE_KEY_WAS);
     if (!raw) { this.ui.toastMsg(t('保存データがありません')); return; }
     this._adopt(Assembly.fromJSON(JSON.parse(raw)));
     this.ui.toastMsg(t('読み込みました'));
@@ -1372,13 +1367,9 @@ export class App {
 
   /** Persist the key scheme. Called by the key-config screen on every edit. */
   saveBindings() {
-    try {
-      localStorage.setItem(KEY_SAVE, JSON.stringify(this.input.bindingsToJSON()));
-      return true;
-    } catch (e) {
-      console.warn('key bindings could not be saved', e);
-      return false;
-    }
+    const ok = writeJSON(KEY_SAVE, this.input.bindingsToJSON());
+    if (!ok) console.warn('key bindings could not be saved');
+    return ok;
   }
 
   setGizmoMode(mode) {
@@ -1747,7 +1738,7 @@ export class App {
   setDifficulty(id) {
     if (!DIFFICULTIES[id]) return this;
     this.difficulty = id;
-    try { localStorage.setItem(DIFFICULTY_KEY, id); } catch { /* private mode */ }
+    writeRaw(DIFFICULTY_KEY, id);
     return this;
   }
 
