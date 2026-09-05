@@ -7,13 +7,14 @@ import {
   CIRCLE_RADIUS_DEFAULT, snapCircleRadius,
   SPIN_RPM_MIN, SPIN_RPM_MAX, CUSTOM_DEFAULT, SIZE_STEP, WEAPON_SLOTS,
   WEAPON_SAME_MAX,
-  BUDGET,
+  BUDGET, BUDGET_LABEL, VOX_LEVELS,
   BONE_GAIN_MAX, BONE_LAG_MAX, BONE_MOTION_DEFAULT,
   WEAPON_BONE_DEFAULT, BONE_FOLLOW_DEFAULT, CHAIN_FALLOFF_DEFAULT,
 } from './constants.js';
 import { VoxelBlock } from './VoxelBlock.js';
 import { SHAPE, SHAPE_DEFAULT, isShape, surfaceAlong } from './Shapes.js';
 import { Palette } from './Palette.js';
+import { t } from '../ui/i18n.js';
 
 // ============================================================
 //  Assembly : the pure-data description of a robot.
@@ -181,8 +182,8 @@ export function faceAnchor(parentPart, face, childSize = [0, 0, 0], at = null, g
   return out;
 }
 
-/** Where a child sits when threaded onto a bone, `t` units along the shaft. */
-export const boneAnchor = (t) => [0, t, 0];
+/** Where a child sits when threaded onto a bone, `along` units up the shaft. */
+export const boneAnchor = (along) => [0, along, 0];
 
 /**
  * The tag a saved machine carries, and what it used to carry.
@@ -195,6 +196,91 @@ export const ASSEMBLY_FORMAT_WAS = 'brostom.assembly';
 /** Is this the tag of a machine document of ours, old name or new? */
 export const isAssemblyFormat = (tag) =>
   tag === ASSEMBLY_FORMAT || tag === ASSEMBLY_FORMAT_WAS;
+
+/**
+ * What `toJSON` writes, and the highest `fromJSON` knows how to read.
+ *
+ * It was the bare literal `4` in `toJSON` and nothing anywhere read it
+ * back — a version stamp with no reader, which is a version stamp that
+ * does nothing except look like there is a plan. There is one now: a
+ * document from a LATER build is refused rather than read as though it
+ * were this one, because the fields that changed would be misread in
+ * silence and the machine would come out subtly wrong.
+ *
+ * Older is fine and always has been. Every migration in `fromJSON` works
+ * by asking whether a field is there, so a v1 document simply arrives
+ * without the things v1 did not have.
+ */
+export const ASSEMBLY_VERSION = 4;
+
+/**
+ * Everything a document is allowed to be, before any of it is believed.
+ *
+ * ---- why this is here at all
+ *
+ * `fromJSON` read whatever it was given. It is reached from four places
+ * and one of them — a pasted share code, or a QR image somebody sent —
+ * is THE LEAST TRUSTED INPUT IN THE GAME, and it had no validation of
+ * any kind. Measured, before this:
+ *
+ *     parts: 'nope'      loaded. A string is iterable, so it walked the
+ *                        characters and produced a one-part machine
+ *     root: 'zzz'        loaded, with no such part: a machine with no core
+ *     400 blocks         loaded, against a documented limit of 80
+ *     voxRes: 64         loaded, against a list of 16 / 32 / 50 / 100
+ *     null               threw `Cannot read properties of null`
+ *
+ * The last one matters as much as the rest: the caller catches it and
+ * shows the message, so a person who was sent a broken code was told
+ * "Cannot read properties of null (reading 'name')".
+ *
+ * The budgets are the interesting ones. Their own note says the limits
+ * exist because "left open, one build could make the fight stutter for
+ * everybody in it" — and a share code is precisely how somebody else's
+ * build arrives. The editor has enforced them since they were written;
+ * the door they were written for did not.
+ *
+ * @param {*} data
+ * @returns {string|null} what is wrong with it, in the player's language
+ */
+export function assemblyFault(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return t('機体データではありません');
+  }
+  if (data.format !== undefined && !isAssemblyFormat(data.format)) {
+    return t('機体データではありません');
+  }
+  // A document from a build that knows something this one does not.
+  const v = data.version;
+  if (v !== undefined && (typeof v !== 'number' || v > ASSEMBLY_VERSION)) {
+    return t('新しいバージョンで作られた機体です（{0} > {1}）', [String(v), ASSEMBLY_VERSION]);
+  }
+  // `Array.isArray`, not truthiness: a string is iterable and got through.
+  if (!Array.isArray(data.parts)) return t('機体データが壊れています');
+  if (!data.parts.length) return t('パーツがありません');
+  if (typeof data.root !== 'string') return t('機体データが壊れています');
+  if (!data.parts.some((o) => o && o.id === data.root)) return t('コアがありません');
+
+  const count = { block: 0, bone: 0, equip: 0 };
+  for (const o of data.parts) {
+    if (!o || typeof o !== 'object' || typeof o.id !== 'string') {
+      return t('機体データが壊れています');
+    }
+    if (o.kind === 'bone') count.bone++;
+    else if (o.kind === 'equip') count.equip++;
+    else count.block++;
+  }
+  for (const k of ['block', 'bone', 'equip']) {
+    if (count[k] > BUDGET[k]) {
+      return t('{0}が多すぎます（{1} / 上限 {2}）',
+        [t(BUDGET_LABEL[k]), count[k], BUDGET[k]]);
+    }
+  }
+  if (data.voxRes !== undefined && !VOX_LEVELS.includes(data.voxRes)) {
+    return t('細かさの値が正しくありません（{0}）', [String(data.voxRes)]);
+  }
+  return null;
+}
 
 export class Assembly {
   constructor(name = 'NEW ROBO') {
@@ -580,9 +666,9 @@ export class Assembly {
     }, boneType, opts);
   }
 
-  /** Thread a block onto a bone, `t` units along the shaft. */
-  addBlockOnBone(boneId, t, colorIndex = 2, opts = {}) {
-    return this.addBlock(boneId, { pos: boneAnchor(t) }, colorIndex, opts);
+  /** Thread a block onto a bone, `along` units up the shaft. */
+  addBlockOnBone(boneId, along, colorIndex = 2, opts = {}) {
+    return this.addBlock(boneId, { pos: boneAnchor(along) }, colorIndex, opts);
   }
 
   /** Chain a bone off the far tip of another bone. */
@@ -1002,7 +1088,7 @@ export class Assembly {
     });
     return {
       format: ASSEMBLY_FORMAT,
-      version: 4,
+      version: ASSEMBLY_VERSION,
       name: this.name,
       root: this.rootId,
       voxRes: this.voxRes,
@@ -1011,7 +1097,16 @@ export class Assembly {
     };
   }
 
+  /**
+   * Read a document back into a machine.
+   *
+   * Refuses anything `assemblyFault` objects to, with a message a person
+   * can act on rather than a TypeError about our internals. Everything
+   * past this line may assume the shape it was promised.
+   */
   static fromJSON(data) {
+    const fault = assemblyFault(data);
+    if (fault) throw new Error(fault);
     const a = new Assembly(data.name ?? 'ROBO');
     a.parts.clear();
     a.rootId = data.root;
@@ -1100,16 +1195,19 @@ function upgradeMount(o, raw) {
 
   if (parent?.kind === 'bone') {
     const L = parent.length ?? 3;
-    let t;
-    if (m.slot === 'tip') t = L;
+    // How far up the shaft, in the bone's own units. Named rather than `t`
+    // because this file translates now, and `t` is the translator — the
+    // same shadowing that cost eleven renames the last time it happened.
+    let along;
+    if (m.slot === 'tip') along = L;
     else {
       const slots = Math.max(1, Math.round(L));
-      t = ((m.slot + 0.5) * L) / slots;
+      along = ((m.slot + 0.5) * L) / slots;
     }
     const rot = m.slot === 'tip'
       ? alignYToFace(m.face ?? 2, m.roll ?? 0)
       : (m.roll ? new THREE.Quaternion().setFromAxisAngle(UP, (m.roll * Math.PI) / 2).toArray() : [0, 0, 0, 1]);
-    return defaultMount({ pos: [offset[0], t + offset[1], offset[2]], rot });
+    return defaultMount({ pos: [offset[0], along + offset[1], offset[2]], rot });
   }
 
   const face = m.face ?? 2;

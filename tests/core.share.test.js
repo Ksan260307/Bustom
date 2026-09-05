@@ -3,8 +3,10 @@ import {
   encodeShare, decodeShare, isShareCode, measureShare,
   SHARE_PREFIX, SHARE_PREFIX_RAW, QR_BYTE_LIMIT,
 } from '../src/core/Share.js';
-import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
-import { EQUIP } from '../src/core/constants.js';
+import {
+  Assembly, PRESETS, computeStats, _resetIds, assemblyFault, ASSEMBLY_VERSION,
+} from '../src/core/Assembly.js';
+import { EQUIP, BUDGET } from '../src/core/constants.js';
 
 // Node has no btoa/atob on older majors; the browser always does.
 globalThis.btoa ??= (s) => Buffer.from(s, 'binary').toString('base64');
@@ -162,5 +164,153 @@ describe('the rename does not orphan anything', () => {
     const notOurs = 'BLO0:' + btoa(JSON.stringify({ format: 'something.else' }))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     await expect(decodeShare(notOurs)).rejects.toThrow('BLOSTOM のデータではありません');
+  });
+});
+
+/** The smallest thing that counts as a machine, and a way to bend one field. */
+const core = (id = 'c') => ({ id, kind: 'core', size: [1, 1, 1], children: [] });
+const doc = (over = {}) => ({ root: 'c', parts: [core()], ...over });
+
+describe('what a machine document is allowed to be', () => {
+  it('lets a real one through', () => {
+    expect(assemblyFault(PRESETS.biped.build().toJSON())).toBe(null);
+  });
+
+  it('refuses what is not an object at all', () => {
+    for (const v of [null, undefined, 42, 'x', [], true]) {
+      expect(assemblyFault(v), String(v)).toBeTruthy();
+    }
+  });
+
+  it('refuses a parts list that is not a list', () => {
+    // The one that mattered. A string is iterable, so `for (const o of
+    // data.parts)` walked the characters and built a one-part machine.
+    expect(assemblyFault(doc({ parts: 'nope' }))).toBeTruthy();
+    expect(assemblyFault(doc({ parts: {} }))).toBeTruthy();
+    expect(assemblyFault(doc({ parts: [] }))).toBeTruthy();
+  });
+
+  it('refuses a root that names nothing', () => {
+    // It loaded, with zero parts and a dangling root: a machine with no
+    // core, in a game whose preset rules open with "no bare core".
+    expect(assemblyFault({ root: 'zzz', parts: [core('a')] })).toBeTruthy();
+    expect(assemblyFault({ root: 42, parts: [core()] })).toBeTruthy();
+  });
+
+  it('refuses a part that is not a part', () => {
+    expect(assemblyFault(doc({ parts: [core(), null] }))).toBeTruthy();
+    expect(assemblyFault(doc({ parts: [core(), { kind: 'block' }] }))).toBeTruthy();
+  });
+
+  it('refuses more of anything than the budget allows', () => {
+    const parts = [core()];
+    for (let i = 0; i < BUDGET.block + 1; i++) {
+      parts.push({ id: `b${i}`, kind: 'block', parent: 'c', size: [1, 1, 1], children: [] });
+    }
+    const fault = assemblyFault({ root: 'c', parts });
+    expect(fault, 'too many blocks').toBeTruthy();
+    expect(fault, 'and it says the number').toContain(String(BUDGET.block));
+  });
+
+  it('and counts bones and plates against their own limits', () => {
+    for (const [kind, key] of [['bone', 'bone'], ['equip', 'equip']]) {
+      const parts = [core()];
+      for (let i = 0; i < BUDGET[key] + 1; i++) {
+        parts.push({ id: `x${i}`, kind, parent: 'c', children: [] });
+      }
+      expect(assemblyFault({ root: 'c', parts }), key).toBeTruthy();
+    }
+  });
+
+  it('refuses a sculpting resolution that is not one of the four', () => {
+    expect(assemblyFault(doc({ voxRes: 64 }))).toBeTruthy();
+    expect(assemblyFault(doc({ voxRes: 32 }))).toBe(null);
+  });
+
+  it('refuses a document from a build newer than this one', () => {
+    // The version was written every time and read by nothing, so a document
+    // whose meaning had changed was read as though it had not.
+    expect(assemblyFault(doc({ version: ASSEMBLY_VERSION + 1 }))).toBeTruthy();
+    expect(assemblyFault(doc({ version: ASSEMBLY_VERSION }))).toBe(null);
+    // Older is fine and always was: every migration works by asking whether
+    // a field is there.
+    expect(assemblyFault(doc({ version: 1 }))).toBe(null);
+  });
+
+  it('refuses a document tagged as something else entirely', () => {
+    expect(assemblyFault(doc({ format: 'some.other.thing' }))).toBeTruthy();
+    expect(assemblyFault(doc({ format: 'brostom.assembly' })), 'the old name still opens')
+      .toBe(null);
+  });
+
+  it('says what is wrong in words a person can act on', () => {
+    // It used to be "Cannot read properties of null (reading 'name')",
+    // shown to somebody who had just been sent a broken code.
+    for (const v of [null, doc({ parts: 'nope' }), doc({ voxRes: 64 })]) {
+      const fault = assemblyFault(v);
+      expect(fault).toBeTruthy();
+      expect(fault, 'not a TypeError leaking out').not.toMatch(/undefined|null|TypeError/);
+    }
+  });
+
+  it('fromJSON refuses rather than half-building', () => {
+    expect(() => Assembly.fromJSON(doc({ parts: 'nope' }))).toThrow();
+    expect(() => Assembly.fromJSON(null)).toThrow();
+    expect(() => Assembly.fromJSON(PRESETS.mite.build().toJSON())).not.toThrow();
+  });
+});
+
+describe('sending a machine and getting it back', () => {
+  /*
+   * The round trip nothing checked.
+   *
+   * `ShareDialog._import` read `t` — the translator — where it meant the
+   * code it had just put in `code`. `t` is a function, so it is always
+   * truthy and `isShareCode(t)` is always false: every valid code anybody
+   * pasted was refused, and so was every QR image, because the image path
+   * resolves the code and hands it to the same method. Sending worked
+   * perfectly, which is why nobody found it: the failure only ever happens
+   * to the person on the other end.
+   */
+  it('a code made here reads as a code', async () => {
+    const code = await encodeShare(PRESETS.mite.build());
+    expect(code.startsWith(SHARE_PREFIX) || code.startsWith('BLO0:')).toBe(true);
+    expect(isShareCode(code), 'the check the dialog makes').toBe(true);
+  });
+
+  it('and the translator is not a code, which is what was being asked', () => {
+    const translator = (s) => s;
+    expect(isShareCode(translator)).toBe(false);
+    expect(isShareCode('')).toBe(false);
+    expect(isShareCode('hello')).toBe(false);
+  });
+
+  it('comes back as the machine that went in', async () => {
+    const before = PRESETS.biped.build();
+    const back = await decodeShare(await encodeShare(before));
+    expect(back.name).toBe(before.name);
+    expect(back.parts.size).toBe(before.parts.size);
+    expect(JSON.stringify(back.toJSON())).toBe(JSON.stringify(before.toJSON()));
+  });
+
+  it('survives every machine on the roster', async () => {
+    for (const id of ['gnat', 'quill', 'anvil', 'myriapod', 'colossus']) {
+      const before = PRESETS[id].build();
+      const back = await decodeShare(await encodeShare(before));
+      expect(back.parts.size, id).toBe(before.parts.size);
+    }
+  });
+
+  it('and refuses a code carrying an over-budget machine', async () => {
+    const a = PRESETS.mite.build();
+    const json = a.toJSON();
+    for (let i = 0; i < BUDGET.block + 4; i++) {
+      json.parts.push({ id: `pad${i}`, kind: 'block', parent: json.root, size: [1, 1, 1] });
+    }
+    // Encoded by hand rather than through `encodeShare`, because the point
+    // is a code somebody else made, not one this build would produce.
+    const { toBase64Url } = await import('../src/core/Codec.js');
+    const bytes = new TextEncoder().encode(JSON.stringify(json));
+    await expect(decodeShare(`BLO0:${toBase64Url(bytes)}`)).rejects.toThrow();
   });
 });

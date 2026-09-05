@@ -1820,6 +1820,65 @@ const CHECKS = [
    * The cost is a loop. The thing it can now catch is a corner that lands
    * inside a pillar in one place out of seven on one draw out of six.
    */
+  /*
+   * Sending a machine, and getting it back.
+   *
+   * Sixty-nine checks and not one of them touched the sharing path, which
+   * is how `_import` came to be reading `t` — the translator — instead of
+   * the code it had just been handed. `t` is a function, so it is always
+   * truthy and `isShareCode(t)` is always false: every valid code anybody
+   * pasted was refused, and so was every QR image, because the image path
+   * resolves the code and hands it to the same method.
+   *
+   * The half that was broken is the half that fails on somebody ELSE'S
+   * machine, which is why it survived: sending works perfectly, and the
+   * person who sent it sees every step succeed.
+   *
+   * Driven through the dialog rather than the module, because the module
+   * was fine the whole time.
+   */
+  ['a machine can be sent and read back', `(async () => {
+    const a = window.__blostom;
+    a.goTitle();
+    a.setMode('edit');
+    a.loadPreset('biped', { ask: false });
+    const before = a.mainAssembly.toJSON();
+
+    a.openShare();
+    const dlg = a.ui.share;
+    await new Promise((r) => setTimeout(r, 120));
+    const code = dlg.code;
+    if (!code) return { ok: false, note: 'the dialog produced no code' };
+
+    // Now a different machine on the bench, so a successful read is
+    // visible rather than a no-op.
+    a.loadPreset('gnat', { ask: false });
+    const between = a.mainAssembly.name;
+
+    // Exactly what a person does: paste, then press the button.
+    dlg.importEl.value = code;
+    await dlg._importText();
+    const after = a.mainAssembly.toJSON();
+    const note = dlg.noteEl.textContent;
+
+    // And a piece of text that is not a code is still refused.
+    dlg.importEl.value = 'hello';
+    await dlg._importText();
+    const refused = dlg.noteEl.textContent;
+
+    dlg.hide?.();
+    a.goTitle();
+    return {
+      ok: after.name === before.name
+        && after.parts.length === before.parts.length
+        && between !== before.name
+        && /hello|BLOSTOM/.test(refused),
+      note: 'code ' + code.slice(0, 5) + '…' + code.length + ' chars; bench went '
+        + before.name + ' -> ' + between + ' -> ' + after.name
+        + ' (' + after.parts.length + ' parts); said "' + note.slice(0, 28) + '"',
+    };
+  })()`],
+
   ['machines start in the corners, whatever the draw', `(() => {
     const a = window.__blostom;
     a.setMode('field');
