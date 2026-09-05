@@ -753,7 +753,17 @@ export class EditorScene {
       ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
       : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.controls.enableZoom = true;
-    this.controls.enabled = true;
+    /*
+     * Only ever ON for the editor that is actually on screen.
+     *
+     * This used to enable the camera unconditionally, and the constructor
+     * calls it before `active` is even set — so a freshly built editor
+     * owned the mouse on a canvas every other screen also draws to. The
+     * fight then took the pointer with pointer lock, and OrbitControls,
+     * which does not check for that the way TransformControls does, called
+     * setPointerCapture on a pointer the lock already held and threw.
+     */
+    this.controls.enabled = this.active === true;
   }
 
   // ---------------------------------------------------------- assembly
@@ -4693,6 +4703,7 @@ export class EditorScene {
     this.workPlaneY = 0;
     this.placeTurn = 0;
     this.gizmo.enabled = true;
+    this.controls.connect();
     this._syncCameraButtons();
     this._syncSelectionVisuals();
   }
@@ -4701,11 +4712,16 @@ export class EditorScene {
     if (this.previewMotion) this.setPreviewMotion(false);
     this.active = false;
     this.painting = false;
-    // Two editors share one canvas, so the inactive one must stop listening
-    // or its gizmo and orbit controls fight the active one for the mouse.
+    // Two editors share one canvas with the title screen and the arena, so
+    // the inactive one must stop listening or its gizmo and orbit controls
+    // fight whatever is on screen for the mouse.
     this.gizmo.detach();
     this.gizmo.enabled = false;
     this.controls.enabled = false;
+    // Off the canvas entirely, not merely ignoring what it hears. `enabled`
+    // is one assignment away from coming back — the camera-button sync used
+    // to do exactly that — and a listener that is not attached cannot.
+    this.controls.disconnect();
   }
 
   resize(w, h) {

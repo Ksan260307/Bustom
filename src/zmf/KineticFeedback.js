@@ -1,6 +1,18 @@
 import { clamp, clamp01, damp } from './math.js';
 import { sfxBytes } from '../game/Kit.js';
 
+/**
+ * What a gun with no recipe of its own sounds like.
+ *
+ * Kept here rather than imported from the weapon table so that a caller
+ * who only knows a recording name — `fire(w, mine, 'fire-light')` — still
+ * gets a report instead of silence. See WEAPON_VOICE in constants.js.
+ */
+const DEFAULT_LAYERS = [
+  { kind: 'burst', gain: 0.34, from: 2600, to: 320, life: 0.12, q: 0.7 },
+  { kind: 'thump', gain: 0.22, from: 170, to: 55, life: 0.14 },
+];
+
 // ============================================================
 //  ZMF §8 : Kinetic Feedback — Synesthesia Link
 //    real-output-driven audio, jerk-driven rumble and visual noise.
@@ -27,6 +39,15 @@ export class KineticFeedback {
     this.muted = false;
     /** 0..1, from the options screen. Multiplies FULL_GAIN. */
     this.gain = 1;
+
+    /**
+     * Told when something loud happens, so the music can get out of its way.
+     *
+     * A hook rather than a reference to the soundtrack: this class knows
+     * about oscillators and nothing else, and it is built and tested
+     * without a Music anywhere near it. main.js joins the two up.
+     */
+    this.onDuck = () => {};
 
     /** Visual channel, read by the renderer / HUD each frame. */
     this.visual = { chroma: 0, noise: 0, flash: 0 };
@@ -67,7 +88,27 @@ export class KineticFeedback {
 
     const master = ctx.createGain();
     master.gain.value = 0.0;
-    master.connect(ctx.destination);
+
+    /*
+     * A limiter between everything and the speakers.
+     *
+     * The weapons got a great deal louder in order to be heard over the
+     * music, and a shotgun, a landing and two explosions on the same frame
+     * used to add up past 1.0 and clip — which is a crackle, not a bang.
+     * Catching that here means the shots can keep the level they need
+     * without every busy moment turning to gravel.
+     *
+     * Barely any ratio: this is a safety net, not a sound. If it is
+     * working audibly, something upstream is too loud.
+     */
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.14;
+    master.connect(limiter);
+    limiter.connect(ctx.destination);
 
     // --- thruster: two detuned saws through a moving low-pass
     const oscA = ctx.createOscillator();
@@ -229,6 +270,158 @@ export class KineticFeedback {
     osc.onended = () => { g.disconnect(); };
   }
 
+  /*
+   * ---------------------------------------------------------------------
+   *  Four more shapes, because three were not enough to tell eleven guns
+   *  apart.
+   *
+   *  A burst and a thump can be tuned until they are a heavy gun or a light
+   *  one, and that is the only axis they have. Everything came out as the
+   *  same shot at different sizes. What actually separates a chaingun from
+   *  a launcher from an energy weapon is not how big they are — it is what
+   *  KIND of sound they are: a dry mechanical click, a pitched sweep, a
+   *  struck metal ring, moving air. Those are different graphs, not
+   *  different numbers, so here they are as different graphs.
+   * ---------------------------------------------------------------------
+   */
+
+  /**
+   * A pitched sweep — the sound an energy weapon makes and a gun never does.
+   *
+   * @param {object} o
+   * @param {number} o.gain
+   * @param {number} o.from    starting pitch, Hz
+   * @param {number} o.to      ...and where it lands
+   * @param {number} o.life    seconds
+   * @param {OscillatorType} [o.type]  square is buzzy, sine is clean
+   * @param {number} [o.detune] a second voice this many cents off, for width
+   */
+  _zap({ gain, from, to, life, type = 'square', detune = 0 }) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const made = [];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + life);
+
+    // A little grit on top of the pitch, or a square wave alone reads as a
+    // test tone rather than a weapon.
+    const shaper = ctx.createBiquadFilter();
+    shaper.type = 'lowpass';
+    shaper.frequency.setValueAtTime(Math.max(from, to) * 4, t);
+    shaper.frequency.exponentialRampToValueAtTime(Math.max(200, to * 2), t + life);
+
+    for (const cents of detune ? [0, detune] : [0]) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.detune.value = cents;
+      osc.frequency.setValueAtTime(from, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + life);
+      osc.connect(shaper);
+      osc.start(t);
+      osc.stop(t + life + 0.02);
+      made.push(osc);
+    }
+    shaper.connect(g);
+    g.connect(this.events);
+    made[made.length - 1].onended = () => { g.disconnect(); shaper.disconnect(); };
+  }
+
+  /**
+   * A dry mechanical tick. No tail, no pitch to speak of — an action
+   * working, which is most of what a chaingun actually sounds like.
+   */
+  _click({ gain, freq = 2400, life = 0.03 }) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = freq;
+
+    const g = ctx.createGain();
+    // Straight down from the first sample: no attack ramp at all, which is
+    // what makes it read as a tick rather than a tiny hiss.
+    g.gain.setValueAtTime(Math.max(0.0002, gain), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + life);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.events);
+    src.start(t, Math.random() * (this.noiseBuffer.duration - life - 0.01));
+    src.stop(t + life + 0.02);
+    src.onended = () => { g.disconnect(); filter.disconnect(); };
+  }
+
+  /**
+   * Struck metal. A stack of partials that are deliberately NOT harmonic —
+   * a harmonic stack is a musical note, and a blade is not musical.
+   *
+   * @param {number} [o.slide] where the pitch ends up, as a multiple of
+   *   `freq`. Above 1 rises, which is a shield coming up rather than a
+   *   blade being swung.
+   */
+  _ring({ gain, freq, life, slide = 1, partials = [1, 2.76, 5.4] }) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    let last = null;
+    for (const [i, p] of partials.entries()) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * p, t);
+      if (slide !== 1) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq * p * slide), t + life);
+      }
+      const g = ctx.createGain();
+      // Upper partials die first, the way they do on anything struck.
+      const span = life / (1 + i * 0.9);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain / (1 + i * 1.7)), t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + span);
+      osc.connect(g);
+      g.connect(this.events);
+      osc.start(t);
+      osc.stop(t + span + 0.02);
+      osc.onended = () => { g.disconnect(); };
+      last = osc;
+    }
+    return last;
+  }
+
+  /**
+   * Moving air. Noise whose band OPENS rather than closes, which is a
+   * launch leaving the tube instead of a report arriving.
+   */
+  _air({ gain, from, to, life, q = 0.8 }) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(from, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + life);
+
+    const g = ctx.createGain();
+    // Swells in, unlike a report, which is loudest on its first sample.
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + life * 0.38);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + life);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.events);
+    src.start(t, Math.random() * (this.noiseBuffer.duration - life - 0.01));
+    src.stop(t + life + 0.02);
+    src.onended = () => { g.disconnect(); filter.disconnect(); };
+  }
+
   /**
    * Something left a barrel.
    * @param {number} weight 0..1 — a pellet or a cannon
@@ -260,34 +453,49 @@ export class KineticFeedback {
      * recording should still get a shot rather than an exception.
      */
     const v = typeof voice === 'string' ? { sample: voice } : (voice ?? {});
-    const snap = v.snap ?? 1;
-    const body = v.body ?? 0.6;
-    const room = v.room ?? 1;
 
-    this._burst({
-      gain: (mine ? 0.20 : 0.10) * (0.55 + w * 0.7),
-      // Brightness is the weapon's, not only the weight's. Two guns that
-      // hit about as hard used to make exactly the same noise.
-      from: (2600 - w * 1200) * snap,
-      to: (320 - w * 160) * snap,
-      life: (0.05 + w * 0.09) * room,
-      q: 0.7,
-    });
-    // The low end under it, which is what a launcher is mostly made of and
-    // a gatling round has none of. It was gated on weight alone, so
-    // anything light had no body whatever kind of weapon it was.
-    const thump = body * (0.35 + w * 0.8);
-    if (thump > 0.25) {
-      this._thump({
-        gain: 0.14 * thump, from: 160 * (0.7 + body * 0.5), to: 55, life: (0.10 + w * 0.1) * room,
-      });
+    /*
+     * Ours over theirs, and weight on top — but only gently.
+     *
+     * The weapon's own numbers decide what it sounds like now; weight is
+     * just a nudge so two of the same gun are not bit-identical. It used to
+     * be the ONLY thing shaping the noise, which is how a gatling and a
+     * grenade launcher ended up the same sound at two sizes.
+     */
+    const level = (mine ? 1 : 0.52) * (0.82 + w * 0.36);
+
+    // Ask the music to stand down for a moment. Ours is worth more of a
+    // hole than somebody else's, and a chaingun round is worth less of one
+    // than a sniper round or the music never comes back up at all.
+    this.onDuck((v.duck ?? 0.6) * (mine ? 1 : 0.55));
+
+    for (const layer of v.layers ?? DEFAULT_LAYERS) {
+      const at = layer.at ?? 0;
+      const play = () => {
+        const gain = (layer.gain ?? 0.3) * level;
+        switch (layer.kind) {
+          case 'thump': this._thump({ ...layer, gain }); break;
+          case 'zap': this._zap({ ...layer, gain }); break;
+          case 'click': this._click({ ...layer, gain }); break;
+          case 'ring': this._ring({ ...layer, gain }); break;
+          case 'air': this._air({ ...layer, gain }); break;
+          default: this._burst({ ...layer, gain }); break;
+        }
+      };
+      // Staggering is what makes nine pellets sound like nine pellets, and
+      // an action work just after the charge rather than with it.
+      if (at > 0) setTimeout(play, at * 1000);
+      else play();
     }
-    // Barely pitched at all now. The pitch shifting was standing in for
-    // having only two recordings, and a rifle played fast is a rifle played
-    // fast — it does not become a different gun. That is still true, and it
-    // is why the differences above are in the SHAPE rather than the rate.
-    if (!this._sample(v.sample ?? 'fire-light', (mine ? 0.62 : 0.3) * (0.55 + w * 0.55), 0.98)) {
-      this._sample('fire-light', (mine ? 0.5 : 0.26) * (0.5 + w * 0.6), 0.98);
+
+    // The recording underneath, doing what a recording is good for — the
+    // room it was fired in — while the layers above carry which gun it was.
+    // Some weapons name none, because no recording in the library is one.
+    if (v.sample !== null) {
+      const want = (v.sampleGain ?? 0.55) * level;
+      if (!this._sample(v.sample ?? 'fire-light', want, 0.98)) {
+        this._sample('fire-light', want * 0.8, 0.98);
+      }
     }
   }
 
@@ -317,6 +525,9 @@ export class KineticFeedback {
   boom(size = 1) {
     if (!this.audible) return;
     const w = clamp01(size);
+    // A machine coming apart is the loudest thing in the game, and the one
+    // moment the music has least business being on top of.
+    this.onDuck(0.8 + w * 0.2);
     this._burst({ gain: 0.26 * (0.6 + w), from: 1800, to: 90, life: 0.5 + w * 0.4, q: 0.5 });
     this._thump({ gain: 0.30 * (0.5 + w), from: 120, to: 28, life: 0.6 + w * 0.4 });
     // Bigger machines come apart lower down.

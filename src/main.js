@@ -340,6 +340,10 @@ export class App {
      * stalls waiting for somebody's input must not take the music with it.
      */
     this.music = new Music();
+    // Gunfire stands the music down for a moment. Wired here because the
+    // feedback exists a hundred lines before the soundtrack does, and
+    // neither of them should have to know about the other to be built.
+    this.feedback.onDuck = (amount) => this.music.duck(amount);
     this._draftHeld = !!this.draft();
     /** Whether the last session has been offered back yet. */
     this._draftAsked = false;
@@ -592,6 +596,17 @@ export class App {
       // four plates it is talking about are the answer.
       if (blame?.length) ed.select(blame);
     };
+    /*
+     * Born off the canvas, and put on it by setMode when the bench opens.
+     *
+     * An editor wires OrbitControls to the canvas in its constructor, and
+     * that canvas is also the title screen's and the arena's. `setMode` only
+     * exits the editor when it is LEAVING the bench, and boot never leaves
+     * it — the mode is cleared to null first — so a player who went straight
+     * from the title to a fight was aiming at an arena the workbench camera
+     * was still listening to. The part editor already did this for itself.
+     */
+    ed.exit();
     return ed;
   }
 

@@ -128,3 +128,92 @@ describe('three fight tracks, not one', () => {
     expect(m.fileFor('title', 7)).toBe(m.fileFor('title', 0));
   });
 });
+
+// ============================================================
+//  Getting out of the way of a gunshot.
+//
+//  The music is a mastered recording; the weapons are built out of
+//  oscillators at whatever level the graph adds up to. The music wins every
+//  overlap, which is why a shot could be at a sensible level on its own and
+//  still be inaudible in a fight. Turning the guns up alone makes both of
+//  them loud. Standing the music down for a fifth of a second is what
+//  actually opens a hole.
+// ============================================================
+
+describe('the music gets out of the way', () => {
+  it('drops when something loud happens, and comes back on its own', () => {
+    const made = fakeAudio();
+    const m = new Music({ volume: 1 });
+    m.play('fight');
+    // Up to full first, so the dip is measured from somewhere.
+    for (let i = 0; i < 40; i++) m.update(0.05);
+    const settled = made[0].volume;
+    expect(settled, 'playing at its own level').toBeGreaterThan(0.9);
+
+    m.duck(1);
+    m.update(0.05);
+    const dipped = made[0].volume;
+    expect(dipped, 'quieter with a shot going off').toBeLessThan(settled - 0.1);
+
+    // And back up without anyone asking it to.
+    for (let i = 0; i < 60; i++) m.update(0.05);
+    expect(made[0].volume, 'recovered').toBeGreaterThan(settled - 0.02);
+  });
+
+  it('dips further for a heavy weapon than a light one', () => {
+    const light = (() => {
+      const made = fakeAudio();
+      const m = new Music({ volume: 1 });
+      m.play('fight');
+      for (let i = 0; i < 40; i++) m.update(0.05);
+      m.duck(0.25);
+      m.update(0.05);
+      return made[0].volume;
+    })();
+    const heavy = (() => {
+      const made = fakeAudio();
+      const m = new Music({ volume: 1 });
+      m.play('fight');
+      for (let i = 0; i < 40; i++) m.update(0.05);
+      m.duck(1);
+      m.update(0.05);
+      return made[0].volume;
+    })();
+    expect(heavy, 'a sniper round makes more room than a gatling round')
+      .toBeLessThan(light);
+  });
+
+  it('holds the dip while the firing continues rather than pumping', () => {
+    const made = fakeAudio();
+    const m = new Music({ volume: 1 });
+    m.play('fight');
+    for (let i = 0; i < 40; i++) m.update(0.05);
+    const seen = [];
+    // Ten rounds at about a tenth of a second apart, as a chaingun would.
+    for (let i = 0; i < 10; i++) { m.duck(0.6); m.update(0.1); seen.push(made[0].volume); }
+    const span = Math.max(...seen.slice(2)) - Math.min(...seen.slice(2));
+    expect(span, 'the level should settle, not bounce every round')
+      .toBeLessThan(0.12);
+  });
+
+  it('never ducks below silence, or above its own volume', () => {
+    const made = fakeAudio();
+    const m = new Music({ volume: 0.4 });
+    m.play('fight');
+    for (let i = 0; i < 40; i++) m.update(0.05);
+    m.duck(5);          // out of range on purpose
+    for (let i = 0; i < 5; i++) m.update(0.05);
+    expect(made[0].volume).toBeGreaterThanOrEqual(0);
+    expect(made[0].volume).toBeLessThanOrEqual(0.4);
+  });
+
+  it('a duck does not stop a track, the way a fade-out does', () => {
+    const made = fakeAudio();
+    const m = new Music({ volume: 1 });
+    m.play('fight');
+    for (let i = 0; i < 40; i++) m.update(0.05);
+    m.duck(1);
+    for (let i = 0; i < 3; i++) m.update(0.05);
+    expect(made[0].paused, 'still playing, just quieter').toBe(false);
+  });
+});

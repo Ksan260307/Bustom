@@ -1275,58 +1275,166 @@ export const LOOK_SCALE = 16384;
  * lobbed bomb, all the same report. You could not tell what somebody was
  * shooting at you with.
  *
- * The obvious fix is not available and should not be taken. There is a
- * note further down in KineticFeedback saying the pitch shifting was
- * removed because "a rifle played fast is a rifle played fast — it does
- * not become a different gun", and that was right. More recordings would
- * be the real answer, and recordings are assets: they are fetched by
- * tools/fetch-assets.py, they are not in this repository, and inventing a
- * source for one is not something a code change gets to do.
+ * The obvious fix is not available and should not be taken. More
+ * recordings would be the real answer, and recordings are assets: they are
+ * fetched by tools/fetch-assets.py, they are not in this repository, and
+ * inventing a source for one is not something a code change gets to do.
  *
- * ---- what IS available
+ * ---- what was tried first, and why it was not enough
  *
- * `fire()` builds every report out of THREE layers: a filtered noise burst
- * that puts the shot in this room, a low thump under the heavy ones, and
- * the recording on top. Only the recording was per-weapon. The other two
- * were shaped by `weight` alone — damage times pellets — so any two guns
- * that hit about as hard sounded identical whatever they were.
+ * The previous pass gave each weapon three numbers — how bright the crack
+ * was, how much low end sat under it, how long it rang — and shaped one
+ * noise burst and one sine thump with them. That is a real improvement
+ * over one sample for three guns, and it is still not a chaingun and a
+ * launcher: it is the same sound at eleven sizes. Loudness and brightness
+ * are the two axes a player is LEAST able to name, and they are both
+ * swamped the moment music is playing.
  *
- * So the shape is per-weapon now, and the shape is most of the sound:
+ * ---- what actually tells two weapons apart
  *
- *   snap   how bright and how short the crack is. High is a rifle, low is
- *          a thud
- *   body   how much low end sits under it. A launcher is nearly all body;
- *          a gatling round is nearly none
- *   room   how long the burst rings. A beam weapon has almost no tail
+ * Not size. KIND. A chaingun is a dry mechanical tick with no tail at all.
+ * An energy weapon is a pitched sweep, which no firearm ever is. A blade
+ * is struck metal with inharmonic partials. A launcher is moving air whose
+ * band OPENS as the rocket leaves, the opposite shape to a report arriving.
+ * Those are different graphs, so KineticFeedback now has four more of them
+ * — _zap, _click, _ring, _air — and every weapon is a small recipe of
+ * layers rather than three scalars.
  *
- * The magnum, the missile and the grenade still share a recording, and
- * they no longer share a sound. That is the honest version of this fix,
- * and it stops short of pretending the recordings are there.
+ * A layer is `{ kind, at, ...that shape's own parameters }`, where `at` is
+ * how many seconds after the trigger it starts. Staggering is what makes
+ * nine pellets sound like nine pellets.
+ *
+ * The recordings are still under all of it where one fits, quieter now,
+ * doing what a recording is good for — the room — while the synthesised
+ * layers carry which gun it was.
  */
 export const WEAPON_VOICE = {
-  [EQUIP.GATLING]: { sample: 'fire-light', snap: 1.15, body: 0.15, room: 0.7 },
-  // A beam has no field recording anywhere, so it borrows the driest
-  // report in the library and lets the synthesised zap on top do the rest.
-  [EQUIP.BEAM]: { sample: 'fire-pistol', snap: 1.25, body: 0.3, room: 0.6 },
-  [EQUIP.SHOT]: { sample: 'fire-shot', snap: 0.9, body: 0.75, room: 1.0 },
-  // The same recording as SHOT, and it should be: nine pellets and three
-  // slugs come out of the same kind of barrel. Wider and softer, because
-  // that is the difference between them.
-  [EQUIP.SPREAD]: { sample: 'fire-shot', snap: 0.7, body: 0.6, room: 1.35 },
-  [EQUIP.SNIPER]: { sample: 'fire-sniper', snap: 1.4, body: 0.9, room: 1.5 },
-  // The three that used to be one sound.
-  [EQUIP.MAGNUM]: { sample: 'fire-heavy', snap: 1.1, body: 1.0, room: 0.9 },
-  [EQUIP.MISSILE]: { sample: 'fire-heavy', snap: 0.5, body: 0.55, room: 1.6 },
-  [EQUIP.GRENADE]: { sample: 'fire-heavy', snap: 0.75, body: 1.3, room: 1.1 },
-  // A held beam and a deployed shield are not reports either, but both do
-  // something on the frame they start, and silence there reads as the
-  // button not working.
-  [EQUIP.LASER]: { sample: 'fire-pistol', snap: 1.5, body: 0.2, room: 0.45 },
-  [EQUIP.SHIELD]: { sample: 'swap', snap: 0.6, body: 0.7, room: 1.2 },
+  // Dry, tiny, and over immediately: this fires every hundred milliseconds
+  // and anything with a tail on it turns into mud at that rate.
+  [EQUIP.GATLING]: {
+    duck: 0.25,
+    sample: 'fire-light', sampleGain: 0.5,
+    layers: [
+      { kind: 'click', gain: 0.50, freq: 3200, life: 0.022 },
+      { kind: 'burst', gain: 0.28, from: 3800, to: 1400, life: 0.035, q: 1.4 },
+    ],
+  },
+  // A pitched fall. No firearm does this, which is exactly why it reads as
+  // energy the instant you hear it.
+  [EQUIP.BEAM]: {
+    duck: 0.5,
+    sample: 'fire-pistol', sampleGain: 0.32,
+    layers: [
+      { kind: 'zap', gain: 0.34, from: 2200, to: 420, life: 0.13, type: 'square', detune: 14 },
+      { kind: 'burst', gain: 0.16, from: 5200, to: 1800, life: 0.05, q: 2 },
+    ],
+  },
+  // Wide and low, with the action working just behind it.
+  [EQUIP.SHOT]: {
+    duck: 0.85,
+    sample: 'fire-shot', sampleGain: 0.62,
+    layers: [
+      { kind: 'burst', gain: 0.46, from: 2400, to: 260, life: 0.16, q: 0.55 },
+      { kind: 'thump', gain: 0.34, from: 190, to: 52, life: 0.20 },
+      { kind: 'click', at: 0.055, gain: 0.22, freq: 2600, life: 0.030 },
+    ],
+  },
+  // Nine pellets, so nine does not arrive at once. Three staggered mouths
+  // a few milliseconds apart is the whole difference from SHOT.
+  [EQUIP.SPREAD]: {
+    duck: 0.8,
+    sample: 'fire-shot', sampleGain: 0.50,
+    layers: [
+      { kind: 'burst', gain: 0.30, from: 2000, to: 300, life: 0.18, q: 0.40 },
+      { kind: 'burst', at: 0.012, gain: 0.24, from: 1700, to: 280, life: 0.17, q: 0.40 },
+      { kind: 'burst', at: 0.026, gain: 0.18, from: 1450, to: 260, life: 0.16, q: 0.40 },
+      { kind: 'thump', gain: 0.22, from: 150, to: 48, life: 0.16 },
+    ],
+  },
+  // The loudest thing on the field, and the only one that rings for a third
+  // of a second afterwards.
+  [EQUIP.SNIPER]: {
+    duck: 1.0,
+    sample: 'fire-sniper', sampleGain: 0.75,
+    layers: [
+      { kind: 'burst', gain: 0.58, from: 7000, to: 400, life: 0.30, q: 0.9 },
+      { kind: 'thump', gain: 0.40, from: 220, to: 45, life: 0.34 },
+      // The crack of the round going out, over the report of the charge.
+      { kind: 'zap', gain: 0.12, from: 5200, to: 1200, life: 0.05, type: 'sine' },
+    ],
+  },
+  // One enormous slug. Everything SNIPER has, with the tail cut off.
+  [EQUIP.MAGNUM]: {
+    duck: 1.0,
+    sample: 'fire-heavy', sampleGain: 0.70,
+    layers: [
+      { kind: 'burst', gain: 0.55, from: 4200, to: 300, life: 0.17, q: 0.7 },
+      { kind: 'thump', gain: 0.46, from: 240, to: 42, life: 0.24 },
+    ],
+  },
+  // Air OPENING as the rocket leaves, which is the one shape none of the
+  // guns have.
+  [EQUIP.MISSILE]: {
+    duck: 0.9,
+    sample: 'fire-heavy', sampleGain: 0.40,
+    layers: [
+      { kind: 'burst', gain: 0.18, from: 1800, to: 500, life: 0.07, q: 1.1 },
+      { kind: 'thump', gain: 0.42, from: 130, to: 38, life: 0.30 },
+      { kind: 'air', gain: 0.40, from: 300, to: 3600, life: 0.42, q: 0.7 },
+    ],
+  },
+  // Hollow. Almost no crack at all — a tube, a charge, and something heavy
+  // leaving slowly.
+  [EQUIP.GRENADE]: {
+    duck: 0.7,
+    sample: 'fire-heavy', sampleGain: 0.35,
+    layers: [
+      { kind: 'thump', gain: 0.52, from: 320, to: 70, life: 0.16 },
+      { kind: 'burst', gain: 0.14, from: 900, to: 240, life: 0.09, q: 2.2 },
+      { kind: 'ring', gain: 0.10, freq: 180, life: 0.10, partials: [1, 2.4] },
+    ],
+  },
+  // Held, not fired: this is the sound of the trigger going down, and it
+  // RISES, because the thing it starts does not stop when it ends.
+  [EQUIP.LASER]: {
+    duck: 0.45,
+    sample: 'fire-pistol', sampleGain: 0.30,
+    layers: [
+      { kind: 'zap', gain: 0.30, from: 900, to: 1500, life: 0.22, type: 'sawtooth', detune: 9 },
+      { kind: 'ring', gain: 0.14, freq: 1400, life: 0.18, partials: [1, 2.1, 3.3] },
+    ],
+  },
+  // Struck metal on the way up. No report anywhere in it, because nothing
+  // is being fired.
+  [EQUIP.BLADE]: {
+    duck: 0.3,
+    sample: null,
+    layers: [
+      { kind: 'ring', gain: 0.30, freq: 620, life: 0.26, slide: 1.6, partials: [1, 2.76, 4.1] },
+      { kind: 'air', gain: 0.20, from: 800, to: 4200, life: 0.18, q: 1.4 },
+    ],
+  },
+  // A barrier coming up: the same struck metal, rising further and for
+  // longer, so it reads as something arriving rather than something swung.
+  [EQUIP.SHIELD]: {
+    duck: 0.4,
+    sample: 'swap', sampleGain: 0.40,
+    layers: [
+      { kind: 'ring', gain: 0.32, freq: 340, life: 0.45, slide: 2.2, partials: [1, 2, 3.2] },
+      { kind: 'air', gain: 0.16, from: 400, to: 2200, life: 0.35, q: 1.1 },
+    ],
+  },
 };
 
 /** What a weapon with nothing written down sounds like. */
-export const DEFAULT_VOICE = { sample: 'fire-light', snap: 1, body: 0.6, room: 1 };
+export const DEFAULT_VOICE = {
+  duck: 0.6,
+  sample: 'fire-light', sampleGain: 0.55,
+  layers: [
+    { kind: 'burst', gain: 0.34, from: 2600, to: 320, life: 0.12, q: 0.7 },
+    { kind: 'thump', gain: 0.22, from: 170, to: 55, life: 0.14 },
+  ],
+};
 
 export const WEAPON_TYPES = EQUIP_TYPES.filter((t) => EQUIP_META[t].category === 'weapon');
 export const SYSTEM_TYPES = EQUIP_TYPES.filter((t) => EQUIP_META[t].category === 'system');
