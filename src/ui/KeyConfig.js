@@ -1,6 +1,6 @@
 import { h, resizable } from './dom.js';
 import {
-  ACTION_GROUPS, ACTION_LABEL, TOOL_ACTIONS, keyLabel,
+  ACTION_GROUPS, ACTION_LABEL, TOOL_ACTIONS, keyLabel, padLabel,
 } from '../zmf/InputManager.js';
 import { t } from './i18n.js';
 
@@ -168,6 +168,7 @@ export class KeyConfig {
 
   reset() {
     this._remember();
+    this._endPad();
     this.input.resetBindings();
     this.listening = null;
     this._note(t('初期設定に戻しました'));
@@ -203,6 +204,51 @@ export class KeyConfig {
   _note(msg) { this.noteEl.textContent = msg; }
 
   // ---------------------------------------------------------- render
+
+  /**
+   * Wait for a pad button, and give it to this action.
+   *
+   * Polled rather than evented: the Gamepad API has no button event, and
+   * the reader is already being polled every frame by the input manager —
+   * so this asks it what is down rather than opening a second pump that
+   * would then disagree with the first.
+   */
+  listenPad(action) {
+    this.padListening = action;
+    this._note(t('パッドのボタンを押してください'));
+    this.render();
+    clearInterval(this._padTimer);
+    let elapsed = 0;
+    this._padTimer = setInterval(() => {
+      elapsed += 90;
+      const pad = this.input.pad;
+      const down = pad?.downButton?.();
+      if (down >= 0) {
+        const stolen = this.input.bindPad(action, down);
+        this._note(stolen
+          ? t('{0} を「{1}」から移しました', [padLabel(pad, action), t(ACTION_LABEL[stolen])])
+          : t('{0} を割り当てました', [padLabel(pad, action)]));
+        this._endPad();
+        return;
+      }
+      // Ten seconds, then give up: a dialog waiting for a controller that
+      // is not there is a dialog nobody can leave.
+      if (elapsed > 10000) {
+        this._note(t('パッドの入力がありませんでした'));
+        this._endPad();
+      }
+    }, 90);
+    return this;
+  }
+
+  _endPad() {
+    clearInterval(this._padTimer);
+    this._padTimer = null;
+    this.padListening = null;
+    this.render();
+    this.onChange();
+    return this;
+  }
 
   render() {
     const kids = [];
@@ -256,11 +302,30 @@ export class KeyConfig {
           title: t('キーを追加'),
           onClick: () => this.listen(action, codes.length),
         }, waiting && this.listening.index >= codes.length ? '…' : '＋'),
+        /*
+         * And the pad button, on the same row.
+         *
+         * Every key in the game could be moved and not one pad button
+         * could — `PAD_BINDINGS` was a constant with no screen and no
+         * store, so somebody playing on a controller was stuck with what
+         * was decided for them, and had no way to find out what it was
+         * short of pressing everything.
+         *
+         * Not on the tool rows: the bench is a pointer and a keyboard, and
+         * a row offering a pad button for something a pad cannot reach
+         * would be a promise this does not keep.
+         */
+        tool ? null : h('button', {
+          class: `keypad${this.padListening === action ? ' listening' : ''}`,
+          title: t('押しながらパッドのボタンを押すと割り当て直します'),
+          onClick: () => this.listenPad(action),
+        }, this.padListening === action ? '…' : padLabel(this.input.pad, action)),
       ),
     );
   }
 
   dispose() {
+    clearInterval(this._padTimer);
     window.removeEventListener('keydown', this._onKey, true);
     window.removeEventListener('mousedown', this._onMouse, true);
     this.el.remove();

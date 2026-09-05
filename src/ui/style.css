@@ -2101,3 +2101,14 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 10px; opacity: 0.75; margin-top: 8px; word-break: break-all;
 }
+
+/* The controller button on a key-config row. Quieter than the keys, because
+   most people are looking at the keys — but present, which it was not: the
+   pad map was a constant with no screen and no store. */
+.keypad {
+  min-width: 62px; font-size: 9px; letter-spacing: 0.06em;
+  color: var(--dim); border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 4px; padding: 2px 6px; background: transparent;
+}
+.keypad:hover { color: var(--fg); border-color: var(--accent); }
+.keypad.listening { color: var(--accent); border-style: solid; border-color: var(--accent); }
