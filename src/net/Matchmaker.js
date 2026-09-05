@@ -110,7 +110,7 @@ export class Matchmaker {
     try {
       await this.bridge.connect(host, Number(port) || 45080);
     } catch (e) {
-      this._set('failed', t('マッチングサーバーにつながりません（{0}）', [e?.code ?? e?.message ?? 'エラー']));
+      this._set('failed', t('マッチングサーバーにつながりません（{0}）', [e?.code ?? e?.message ?? t('エラー')]));
       return this;
     }
     this.bridge.send({ t: 'queue', name: this.name, want: { players, rules } });

@@ -1,0 +1,22 @@
+# What the Python half of tools/ needs.
+#
+# There are two toolchains in here — five bake-*.py scripts and three .mjs —
+# and package.json declares exactly one of them. Somebody cloning this repo
+# and running `python tools/fetch-assets.py` found out what was missing by
+# hitting an ImportError, one library at a time.
+#
+#     python -m pip install -r tools/requirements.txt
+#
+# None of it is needed to run, build, test or package the game. It is needed
+# to REBUILD the asset kit, which is a step you take when you want the game
+# to look finished; see tools/README.md.
+
+# Every bake script: images in, images out.
+Pillow>=10.0
+
+# bake-env.py and bake-sky.py work on high-dynamic-range pixels, where a
+# Python loop over four million of them is not an option.
+numpy>=1.24
+
+# bake-fonts.py subsets the typefaces down to the glyphs the game uses.
+fonttools>=4.40

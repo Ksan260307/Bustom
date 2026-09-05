@@ -1,13 +1,32 @@
 # ============================================================
-#  1,114 tests and 68 smoke checks that nobody was running.
+#  The tests and smoke checks that nobody was running.
 #
-#  The suite takes 41 seconds. There was no reason not to have this except
-#  that it had never been written, and the cost of not having it is paid
-#  quietly: a change that breaks something is found by the next person to
-#  remember to run the tests.
+#  The suite takes about a minute. There was no reason not to have this
+#  except that it had never been written, and the cost of not having it is
+#  paid quietly: a change that breaks something is found by the next person
+#  who remembers to run the tests.
 #
-#  Four jobs, cheapest first, so a typo is reported in twenty seconds rather
-#  than after the whole thing has built Electron.
+#  Cheapest first, so a typo is reported in twenty seconds rather than after
+#  the whole thing has built Electron.
+#
+#  ---- what was outside it, and is not any more
+#
+#  Three things were built by hand and by nobody else:
+#
+#    - the STAGE EDITOR has its own build (`npm run stage`) and none of the
+#      jobs ran it, so it could break and stay broken until the next person
+#      opened it. It is a developer tool; a developer tool that does not
+#      start is worse than not having one.
+#    - the ASSET RECIPE. CI builds with public/kit/ empty, which the game is
+#      designed to survive, so the tests pass whether or not the thing that
+#      fills it still works. It cannot be run for real here — it downloads
+#      a couple of hundred megabytes from servers other people own — but the
+#      part of it that actually rots, the recipe, can be read.
+#    - the ICON is generated from the colours in src/ui/style.css precisely
+#      so that it cannot drift away from the interface, and the generator
+#      never ran on its own. An accent colour could be changed and the
+#      committed icon would quietly go on being the old one, which is the
+#      exact failure the generator was written to prevent.
 # ============================================================
 name: CI
 
@@ -98,3 +117,48 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y xvfb
       - run: npm run pack
       - run: xvfb-run --auto-servernum npm run smoke:packaged
+
+  stage:
+    name: does the stage editor build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # The build only, not the Electron shell `npm run stage` opens after
+      # it: the question here is whether the tool still compiles against the
+      # game data it reads, and that is answered by the build.
+      - run: npx vite build --mode stage
+
+  recipe:
+    name: can the assets still be baked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      # Reads the recipe and touches the network exactly not at all: every
+      # bake script it would call has to exist and compile, every source has
+      # to be a URL, and every track it ships has to be credited in
+      # LICENSES.md. Two tracks were added and never credited, and this is
+      # what would have said so.
+      - run: python tools/fetch-assets.py --check
+
+  icon:
+    name: is the icon still the icon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r tools/requirements.txt
+      - run: python tools/bake-icon.py
+      # Regenerated and compared against what is committed. If a colour in
+      # style.css moved, this fails and says which file is now out of date —
+      # which is the whole reason the icon is generated rather than drawn.
+      - run: git diff --exit-code -- build/icon.png build/icon.ico public/icon.png

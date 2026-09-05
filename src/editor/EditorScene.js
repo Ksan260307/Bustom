@@ -2000,7 +2000,7 @@ export class EditorScene {
    * uses, so multi-selections move as one rigid group and children are not
    * moved twice.
    */
-  nudgeSelected(delta, label = '微調整') {
+  nudgeSelected(delta, label = t('微調整')) {
     const roots = this._dragRoots();
     if (!roots.length) return false;
     this.onBeforeChange(label);

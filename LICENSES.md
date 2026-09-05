@@ -169,6 +169,8 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 | `title.mp3` | [Free Music Pack](https://opengameart.org/content/free-music-pack) `Flags` | Alexander Ehlers | CC0 1.0 |
 | `garage.mp3` | 同上 `Twists` | Alexander Ehlers | CC0 1.0 |
 | `fight.mp3` | 同上 `Doomed` | Alexander Ehlers | CC0 1.0 |
+| `fight2.mp3` | 同上 `Warped` | Alexander Ehlers | CC0 1.0 |
+| `fight3.mp3` | 同上 `Great mission` | Alexander Ehlers | CC0 1.0 |
 | `space.ogg` | [Another space background track](https://opengameart.org/content/another-space-background-track) `ObservingTheStar` | yd | CC0 1.0 |
 
 **加工:** 改名のみ。中身は元のまま。
@@ -181,7 +183,15 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 | Flags | 1.6分 | 0.315 | 927 | 大きく暗い — タイトルには重さが要る |
 | Twists | 3.0分 | 0.209 | 1027 | 一番長く落ち着いている — **一番長く聞く画面**（ガレージ）へ |
 | Doomed | 2.5分 | 0.306 | 2824 | 一番明るく忙しい — 戦闘 |
+| Warped | — | — | — | 戦闘2曲目 |
+| Great mission | — | — | — | 戦闘3曲目 |
 | ObservingTheStar | 2.2分 | 0.056 | 904 | 極端に静か — 宇宙は空っぽであるべきなので |
+
+戦闘曲を1曲から3曲に増やしたとき、`fetch-assets.py` のレシピは直しましたが
+この表は直しませんでした。CC0なので権利上の問題は起きませんが、
+「同梱しているものと表記が一致している」という約束は破れていました。
+`python tools/fetch-assets.py --check` がこれを見るようになったので、
+次に曲を足したときは表を直すまで CI が通りません。
 
 **ストリーミング再生**です（デコードして常駐させない）。1曲数分あり、
 18MBぶんをヒープに置く理由がないので。起動もブロックしません。

@@ -11,10 +11,21 @@ the scripts beside this one. What is in the repository is the recipe.
 Downloads land in `tools/dl/` and stay there, so running this again is
 nearly instant. Nothing is overwritten if it is already the right size.
 
+    python tools/fetch-assets.py --check
+
+Reads the recipe and touches nothing. Every bake script it would call has
+to exist and has to compile, every URL has to be a URL, and every track
+listed here has to be named in LICENSES.md. That last one is the whole
+reason this mode exists: two tracks were added to the recipe and never
+added to the licence file, and nothing anywhere was in a position to
+notice. Cheap enough for CI, and it depends on no server anybody else
+runs.
+
 The game runs without any of it — see tools/README.md — so this is a step
 you take when you want the game to LOOK finished, not one you take to make
 it start.
 """
+import io
 import os
 import subprocess
 import sys
@@ -166,6 +177,60 @@ def polyhaven(slug, kind):
     return d['hdri']['1k']['hdr']['url'] if kind == 'hdr' else d['tonemapped']['url']
 
 
+SCRIPTS = [
+    'bake-surfaces.py', 'bake-env.py', 'bake-sky.py', 'bake-space.py',
+    'bake-fx.py', 'bake-fonts.py', 'unpack-sfx.py', 'cut-sfx.py',
+]
+
+# Every file this recipe puts into the kit that somebody else owns, and has
+# to be credited for. Checked against LICENSES.md by `--check`.
+CREDITED = [
+    'garage.mp3', 'fight.mp3', 'fight2.mp3', 'fight3.mp3', 'space.ogg',
+]
+
+
+def check():
+    """Read the recipe. Download nothing, write nothing."""
+    bad = []
+
+    for name in SCRIPTS:
+        path = os.path.join(HERE, name)
+        if not os.path.exists(path):
+            bad.append('missing script: tools/%s' % name)
+            continue
+        # Compiled in memory rather than to a file. `py_compile` wants a
+        # real path to write to and os.devnull is not one on Windows.
+        try:
+            compile(io.open(path, encoding='utf-8').read(), path, 'exec')
+        except SyntaxError as e:
+            bad.append('will not compile: tools/%s: %s' % (name, e))
+    print('scripts   %d checked' % len(SCRIPTS))
+
+    urls = 0
+    for group in (SURFACES, HDRIS, SKIES):
+        urls += len(group)
+    for name, url in FONT_LICENCES.items():
+        urls += 1
+        if not url.startswith('http'):
+            bad.append('not a URL: %s -> %r' % (name, url))
+    print('sources   %d named' % urls)
+
+    licences = os.path.join(ROOT, 'LICENSES.md')
+    text = io.open(licences, encoding='utf-8').read() if os.path.exists(licences) else ''
+    for name in CREDITED:
+        if name not in text:
+            bad.append('LICENSES.md does not mention %s, which this recipe ships' % name)
+    print('credits   %d files checked against LICENSES.md' % len(CREDITED))
+
+    if bad:
+        print()
+        for b in bad:
+            print('  FAIL  %s' % b)
+        return 1
+    print('\nRecipe reads clean.')
+    return 0
+
+
 def bake(script, out, *args):
     print('bake  %s -> %s' % (script, out))
     cmd = [sys.executable, os.path.join(HERE, script), out, *args]
@@ -284,4 +349,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if '--check' in sys.argv:
+        raise SystemExit(check())
     main()

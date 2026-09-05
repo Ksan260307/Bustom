@@ -137,7 +137,7 @@ export class TitleScreen {
       {
         id: 'versus',
         label: t('対戦'),
-        note: 'VERSUS ・ 2-4 PLAYERS',
+        note: t('VERSUS ・ 2-4 PLAYERS'),
         run: () => this.app.openVersus(),
       },
       {

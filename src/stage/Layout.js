@@ -182,6 +182,65 @@ export function faults(layout) {
 }
 
 /** The name of a width, for writing it back out as source. */
+/**
+ * The plan view's geometry: metres to pixels and back, and what is under a
+ * point.
+ *
+ * These lived in the editor's own class, which is 411 lines of canvas and
+ * pointer handling with no tests against any of it — while the 248 lines of
+ * rules beside it had a whole file of them. The split was not "what is
+ * worth testing", it was "what happened to be in the other file": this is
+ * arithmetic, it decides where every click lands, and it was the untested
+ * half only because it sat next to a canvas.
+ *
+ * Pure, and taking a plain view object, so a test needs no browser.
+ *
+ * @typedef {{w: number, h: number, radius: number, pad: number}} PlanView
+ */
+
+/** Pixels per metre. The arena always fills the shorter side, less a margin. */
+export function planScale({ w, h, radius, pad = 40 }) {
+  return (Math.min(w, h) / 2 - pad) / radius;
+}
+
+/** Where a point in the arena lands on screen. */
+export function toScreen(view, x, z) {
+  const k = planScale(view);
+  return [view.w / 2 + x * k, view.h / 2 + z * k];
+}
+
+/** And back again. */
+export function toWorld(view, px, py) {
+  const k = planScale(view);
+  return { x: (px - view.w / 2) / k, z: (py - view.h / 2) / k };
+}
+
+/**
+ * Which piece is under a point, or -1.
+ *
+ * Square distance rather than round, because the pieces are boxes; the one
+ * extra metre is slack for the pointer, so a piece can be grabbed by its
+ * edge rather than only by its middle.
+ *
+ * Ties go to the piece whose middle is nearest, and then to the SMALLER of
+ * them. A platform standing in the middle of a mass block shares its centre
+ * exactly, so on a plain "nearest wins" the answer was always whichever
+ * happened to be earlier in the list — which is placement order, which is
+ * nothing the player can see. It meant the small piece could not be clicked
+ * at all.
+ */
+export function pickAt(pieces, x, z) {
+  let best = -1;
+  let gap = Infinity;
+  let width = Infinity;
+  pieces.forEach((p, i) => {
+    const d = Math.max(Math.abs(p.x - x), Math.abs(p.z - z));
+    if (d > p.r + 1) return;
+    if (d < gap || (d === gap && p.r < width)) { gap = d; width = p.r; best = i; }
+  });
+  return best;
+}
+
 function gaugeName(r) {
   for (const [name, w] of Object.entries(GAUGE)) if (w === r) return `GAUGE.${name}`;
   return String(r);
