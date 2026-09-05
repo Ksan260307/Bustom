@@ -179,3 +179,19 @@ jobs:
       # anybody reads. The help screen is generated from the data for
       # exactly this reason; the README was not.
       - run: npm run readme:check
+
+  contrast:
+    name: can the text be read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # The palette was fine — 6.22:1 and 15.58:1 against the ground — and
+      # fifteen of the twenty-nine opacity rules sitting on top of it were
+      # 0.5 or under, which lands dim text at 2.35:1. Opacity is for
+      # decoration; text takes a colour.
+      - run: npm run contrast

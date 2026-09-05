@@ -104,6 +104,15 @@ const REGULARS = [
 const POSE_NEAR = 26;
 const POSE_FAR = 55;
 
+/**
+ * How fast travelling cover moves for somebody who asked for less motion.
+ *
+ * A third, not a stop. Where the cover IS is a fight decision and a comfort
+ * setting must not change it — so the gantry still runs its whole path, it
+ * simply takes three times as long about it.
+ */
+const MOVER_CALM = 1 / 3;
+
 export class FieldScene {
   constructor({ renderer, hudCanvas, input, feedback, post = null }) {
     this.renderer = renderer;
@@ -287,6 +296,12 @@ export class FieldScene {
     }
 
     // Corners by seat number, so every client agrees about who is where.
+    // Which seat each machine is, on the machine itself. The read-out
+    // draws four dots and had no way to say which was whose: everybody but
+    // the local player came out in one shared colour, which answers "is
+    // that me" and not "which of the other three is that".
+    this.netSeats.forEach((r, seat) => { if (r) r.seat = seat; });
+
     for (let i = 0; i < this.netSeats.length; i++) {
       const r = this.netSeats[i];
       const lift = Math.max(0.5, -r.rig.restLowestY);
@@ -795,9 +810,35 @@ export class FieldScene {
    * speed lines — the three things that move the whole frame rather than
    * something in it.
    */
+  /**
+   * Turn the movement down, everywhere it comes from.
+   *
+   * This used to set a field and scale the camera, and `this.reducedMotion`
+   * was then read by nothing at all — so a setting that says "reduce
+   * motion" stopped the camera shake and left the speed lines, the screen
+   * flash, the bloom and the travelling platforms exactly as they were.
+   *
+   * Every source the player can see, in one place:
+   *
+   *   the camera    shake, sway, the recoil kick
+   *   the screen    speed lines, the flash on a hit, chromatic wobble
+   *   the arena     platforms that travel — they still travel, at a third
+   *                 of the speed, because stopping them would change where
+   *                 the cover IS and that is a fight decision, not a
+   *                 comfort one
+   *
+   * The arena is the interesting case. A reduced-motion setting must not
+   * quietly hand one player different ground from another, so this slows
+   * the cycle and never stops it — and in a networked fight it does not
+   * apply at all, for the same reason. See `World.moverRate`.
+   */
   setReducedMotion(on) {
     this.reducedMotion = !!on;
     if (this.cameraRig) this.cameraRig.motionScale = on ? 0 : 1;
+    if (this.post) this.post.motionScale = on ? 0 : 1;
+    this.hud.speedLines = !on;
+    // Never in a match: the cover has to be in the same place for everybody.
+    this.world?.setMoverRate?.(on && !this.netplay ? MOVER_CALM : 1);
     return this;
   }
 

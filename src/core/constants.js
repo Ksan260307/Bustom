@@ -320,6 +320,24 @@ export const snapEquipSize = (v) => Math.min(
  * of where it was (0.81 -> 0.87). What was asked for is that WHICH plates
  * you pick should matter. It was not "every machine is now heavier".
  */
+/*
+ * ---- and what colour the rounds are
+ *
+ * A round's colour is the only thing that says what is coming at you: the
+ * shapes are `beam`, `missile` and `grenade`, three of them for eleven
+ * weapons. Measured against the common form of red-green colour blindness,
+ * five of the fifty-five pairs were closer than 30 units out of 441 and
+ * the worst was SEVEN:
+ *
+ *     gatling / spread    7      sniper / laser    18
+ *     gatling / shot     26      sniper / grenade  28
+ *     beam    / shield   29
+ *
+ * A gatling stream and a shotgun spread arriving in the same colour is not
+ * a decoration problem; it is not knowing whether to close or to back off.
+ * Six colours moved — kept in the same family, so nothing changed
+ * character — and no pair is now nearer than 33.
+ */
 export const EQUIP_META = {
   [EQUIP.BEAM]: {
     label: 'ビーム', en: 'BEAM', category: 'weapon', plate: 0x2b3a49, accent: 0x7fd4ff,
@@ -351,8 +369,8 @@ export const EQUIP_META = {
     blurb: '長く細い一線を撃つビームライフル。連射は効かない',
   },
   [EQUIP.GATLING]: {
-    label: 'ガトリング', en: 'GATLING', category: 'weapon', plate: 0x2b3a49, accent: 0xffd166,
-    colorable: true, bullet: 0xffd166,
+    label: 'ガトリング', en: 'GATLING', category: 'weapon', plate: 0x2b3a49, accent: 0xff8c1a,
+    colorable: true, bullet: 0xff8c1a,
     // 2.4 a round made this the worst weapon in the game by a wide margin:
     // 14 sustained where the next worst was 20 and the best was 56, on the
     // one gun whose whole identity is holding the trigger down. Held fire
@@ -433,8 +451,8 @@ export const EQUIP_META = {
     blurb: '小型ミサイルを5発ばらまく。白い航跡を引いて追尾する',
   },
   [EQUIP.SNIPER]: {
-    label: 'スナイパー', en: 'SNIPER', category: 'weapon', plate: 0x2b3a49, accent: 0x9fffe0,
-    colorable: true, bullet: 0x9fffe0,
+    label: 'スナイパー', en: 'SNIPER', category: 'weapon', plate: 0x2b3a49, accent: 0x7fffd8,
+    colorable: true, bullet: 0x7fffd8,
     // The heaviest single round there is. It has to be: everything else it
     // could claim — reach — stopped being a distinction once the arena
     // turned out to be smaller than the shots.
@@ -528,8 +546,8 @@ export const EQUIP_META = {
     blurb: '距離で威力が変わる。至近で1/3、遠いほど重い。弾速は最速',
   },
   [EQUIP.LASER]: {
-    label: 'レーザー', en: 'LASER', category: 'weapon', plate: 0x2b3a49, accent: 0xff5ce0,
-    colorable: true, bullet: 0xff5ce0,
+    label: 'レーザー', en: 'LASER', category: 'weapon', plate: 0x2b3a49, accent: 0xff2fa8,
+    colorable: true, bullet: 0xff2fa8,
     // No magazine: it burns a charge while held, and needs to cool down.
     ammo: 0, reload: 2.2, interval: 0, auto: true,
     beam: { dps: 46, range: 90, width: 0.55, drain: 0.42 },
@@ -537,8 +555,8 @@ export const EQUIP_META = {
     blurb: '押している間、太いレーザーを撃ち続ける。撃ち続けると過熱する',
   },
   [EQUIP.SPREAD]: {
-    label: 'スプレッド', en: 'SPREAD', category: 'weapon', plate: 0x2b3a49, accent: 0xffe066,
-    colorable: true, bullet: 0xffe066,
+    label: 'スプレッド', en: 'SPREAD', category: 'weapon', plate: 0x2b3a49, accent: 0xfff3a8,
+    colorable: true, bullet: 0xfff3a8,
     // The highest sustained damage in the game, so it pays for it in
     // range: the pellets stop existing at fifty metres. Walk in or do
     // nothing.
@@ -559,8 +577,8 @@ export const EQUIP_META = {
     blurb: '至近距離用の一撃。射程は短いが非常に重い',
   },
   [EQUIP.GRENADE]: {
-    label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x8effc9,
-    colorable: true, bullet: 0x8effc9,
+    label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x5cffb0,
+    colorable: true, bullet: 0x5cffb0,
     ammo: 3, reload: 2.8, interval: 0.8, auto: false,
     shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 0.9,
     lead: 0.88,   // a seven-metre blast forgives the rest
@@ -568,8 +586,8 @@ export const EQUIP_META = {
     blurb: '山なりに飛ぶ爆弾。着弾点で小爆発を起こす',
   },
   [EQUIP.SHIELD]: {
-    label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6fb7ff,
-    colorable: true, bullet: 0x6fb7ff,
+    label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6a5cff,
+    colorable: true, bullet: 0x6a5cff,
     /**
      * One barrier, because there was only ever going to be one.
      *
@@ -1288,6 +1306,30 @@ export const SYSTEM_TYPES = EQUIP_TYPES.filter((t) => EQUIP_META[t].category ===
 /** Round plate for a weapon, square plate for a system. */
 export const equipShape = (type) =>
   (EQUIP_META[type]?.category === 'weapon' ? 'round' : 'square');
+
+/**
+ * A colour per seat, for a fight with more than two machines in it.
+ *
+ * There was none. Four machines could be on the field and the only thing
+ * telling them apart was the paint each owner had chosen — so two people
+ * who liked blue were two blue machines, and nothing anywhere said which
+ * was which. The read-out drew the local seat in the accent and everybody
+ * else in one shared orange, which answers "is that me" and not "which of
+ * the other three is that".
+ *
+ * Chosen to stay apart for a red-green eye as well as a full-colour one:
+ * the closest pair is 58 of 441 under deuteranopia, comfortably above the
+ * 33 the eleven weapon colours settle at with far fewer of them to place.
+ * They have to survive being a four-pixel dot on a minimap, which is a
+ * harder job than a round in flight.
+ *
+ * Seat order is the order every machine agreed on, so this is the same
+ * colour for the same player on every screen in the match.
+ */
+export const SEAT_COLORS = [0x4fd2ff, 0xffb454, 0x8effc9, 0xff6a9d];
+
+/** The same, as CSS, for the parts of the read-out drawn in the DOM. */
+export const SEAT_CSS = ['#4fd2ff', '#ffb454', '#8effc9', '#ff6a9d'];
 
 /** Lock-on accent colour, used by HUD + world reticle. */
 export const LOCK_COLOR = '#4fd2ff';

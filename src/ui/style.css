@@ -883,7 +883,7 @@ button:disabled:hover { background: rgba(255, 255, 255, 0.045); border-color: va
 }
 .helpkeys .hk { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; }
 .helpkeys .hv { color: var(--dim); }
-.helpkeys .hv em.dim { color: var(--dim); opacity: 0.75; font-style: normal; }
+.helpkeys .hv em.dim { color: var(--dim); opacity: 1; font-style: normal; }
 
 .helpbody kbd {
   font-family: var(--mono);
@@ -1714,11 +1714,11 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .sortiehead h2 {
   margin: 0; font-size: 22px; letter-spacing: 0.22em; color: var(--accent);
 }
-.sortiesub { font-size: 11px; opacity: 0.5; }
+.sortiesub { font-size: 11px; color: var(--dim); }
 .sortiebody { display: grid; grid-template-columns: 1fr 1.15fr; gap: 22px; }
 .sortiecol h3 {
   margin: 0 0 8px; font-size: 10px; letter-spacing: 0.16em;
-  opacity: 0.5; font-weight: 600;
+  opacity: 0.62; font-weight: 600;
 }
 .sortiecol h3 + h3 { margin-top: 16px; }
 .sortiename { font-size: 20px; letter-spacing: 0.08em; margin-bottom: 8px; }
@@ -1729,7 +1729,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .sortiekit .chip.warn { border-color: #ff6a5c; color: #ff6a5c; }
 .sortiestats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
 .sortiestat { display: flex; justify-content: space-between; align-items: baseline; }
-.sortiestat .k { font-size: 10px; letter-spacing: 0.12em; opacity: 0.5; }
+.sortiestat .k { font-size: 10px; letter-spacing: 0.12em; opacity: 0.62; }
 .sortiestat .v { font-size: 17px; font-variant-numeric: tabular-nums; }
 .sortiestat.good .v { color: #8effc9; }
 .sortiestat.warn .v { color: #ffd166; }
@@ -1758,8 +1758,8 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   padding: 4px 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.04);
   font-size: 11px;
 }
-.sortiestage .sn { opacity: 0.4; font-variant-numeric: tabular-nums; }
-.sortiestage .sw { opacity: 0.5; }
+.sortiestage .sn { opacity: 0.62; font-variant-numeric: tabular-nums; }
+.sortiestage .sw { opacity: 0.62; }
 .sortiefoot { display: flex; gap: 8px; margin-top: 18px; align-items: center; }
 
 /* The machine going out, and everything that could. */
@@ -1772,7 +1772,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .sortieportrait canvas { display: block; width: 100%; height: 100%; }
 .sortiemeta { flex: 1 1 auto; min-width: 0; }
 .sortiesource {
-  font-size: 9px; letter-spacing: 0.16em; opacity: 0.5; margin-bottom: 2px;
+  font-size: 9px; letter-spacing: 0.16em; opacity: 0.62; margin-bottom: 2px;
 }
 .sortiepicker {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
@@ -1790,7 +1790,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   font-size: 10px; max-width: 100%; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
-.sortiepick .ps { font-size: 8px; letter-spacing: 0.1em; opacity: 0.45; }
+.sortiepick .ps { font-size: 8px; letter-spacing: 0.1em; opacity: 0.62; }
 
 /* The three numbers a machine is chosen by, on the tile.
 
@@ -1801,20 +1801,23 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 
    The heading spans the whole grid, because it is a heading and not a
    twenty-fourth machine. */
-.sortiehead {
+/* Named apart from `.sortiehead`, which is the SCREEN's header and was
+   already taken. Two unrelated components under one class name is two sets
+   of rules taking turns, and this one was quietly widening the other. */
+.sortiestatshead {
   grid-column: 1 / -1;
   display: flex; align-items: baseline; gap: 8px;
-  font-size: 8px; letter-spacing: 0.1em; opacity: 0.5;
+  font-size: 8px; letter-spacing: 0.1em; color: var(--dim);
   padding: 2px 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.sortiehead .pl { flex: 1; }
-.sortiepick .pstats, .sortiehead .pstats {
+.sortiestatshead .pl { flex: 1; }
+.sortiepick .pstats, .sortiestatshead .pstats {
   display: flex; gap: 4px; font-size: 8px; font-style: normal;
   letter-spacing: 0; opacity: 0.75; font-variant-numeric: tabular-nums;
 }
 .sortiepick .pstats b { color: var(--accent); font-weight: 600; }
 .sortiepick .pstats i, .sortiehead .pstats i { font-style: normal; }
-.sortiepick .pstats u, .sortiehead .pstats u { text-decoration: none; opacity: 0.7; }
+.sortiepick .pstats u, .sortiestatshead .pstats u { text-decoration: none; opacity: 0.7; }
 
 
 /* ---------------------------------------------------------- options
@@ -2064,7 +2067,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .resultsub {
   margin: 10px 0 2px; padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 10px; letter-spacing: 0.14em; opacity: 0.55;
+  font-size: 10px; letter-spacing: 0.14em; color: var(--dim);
 }
 
 /* Won-lost in the versus header, and which recordings you took. A solo run
@@ -2073,14 +2076,14 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
    the one mode with no memory. */
 .vs-record { margin-left: auto; font-size: 10px; letter-spacing: 0.08em; opacity: 0.6; }
 .keyrow small.win { color: var(--accent); }
-.keyrow small.loss { opacity: 0.5; }
+.keyrow small.loss { color: var(--dim); }
 
 /* Three machines to start from, on the welcome panel. The four steps above
    them say which button; this says what to build, which is the part that
    was never answered. */
 .firstpicks { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .firstpicks .k {
-  font-size: 9px; letter-spacing: 0.12em; opacity: 0.5; margin-bottom: 2px;
+  font-size: 9px; letter-spacing: 0.12em; opacity: 0.62; margin-bottom: 2px;
 }
 .firstpick {
   display: flex; align-items: baseline; gap: 8px; text-align: left;

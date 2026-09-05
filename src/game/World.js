@@ -129,6 +129,8 @@ export class World {
      */
     this.movers = [];
     this.moverTime = 0;
+    /** See `setMoverRate`. One unless somebody asked for less movement. */
+    this.moverRate = 1;
     this.group = new THREE.Group();
     scene.add(this.group);
     this._build();
@@ -258,9 +260,21 @@ export class World {
    *
    * @param {number} dt seconds of simulation
    */
+  /**
+   * How fast the travelling cover runs, as a multiple of normal.
+   *
+   * Only ever moved by the reduce-motion setting, and never in a networked
+   * fight — where the cover is has to be the same for everybody, so this is
+   * a comfort setting that is not allowed to become an advantage.
+   */
+  setMoverRate(rate) {
+    this.moverRate = Number.isFinite(rate) ? Math.max(0.05, rate) : 1;
+    return this;
+  }
+
   advanceMovers(dt) {
     if (!this.movers.length) return this;
-    this.moverTime += dt;
+    this.moverTime += dt * (this.moverRate ?? 1);
     const TAU = Math.PI * 2;
     for (const m of this.movers) {
       const w = TAU / m.period;

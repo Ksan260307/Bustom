@@ -312,12 +312,24 @@ export class PostFX {
     blur(this.bloomA[0].texture, this.bloomB, 1.4);
   }
 
+  /**
+   * How much of the motion effects to apply, 0..1.
+   *
+   * The reduce-motion setting used to reach the camera and nothing else,
+   * so the screen went on wobbling, flashing and streaking for somebody
+   * who had asked it not to. Bloom is left alone: it is brightness, not
+   * movement, and turning it off changes what the arena looks like rather
+   * than how much it moves.
+   */
   /** @param {{chroma:number, lines:number, noise:number, flash:number, dir:THREE.Vector2}} v */
   set(v, time) {
-    this.uniforms.uChroma.value = v.chroma ?? 0;
-    this.uniforms.uLines.value = v.lines ?? 0;
-    this.uniforms.uNoise.value = v.noise ?? 0;
-    this.uniforms.uFlash.value = v.flash ?? 0;
+    const m = this.motionScale ?? 1;
+    this.uniforms.uChroma.value = (v.chroma ?? 0) * m;
+    this.uniforms.uLines.value = (v.lines ?? 0) * m;
+    this.uniforms.uNoise.value = (v.noise ?? 0) * m;
+    // The flash is halved rather than removed: being hit has to remain
+    // legible, and it is the one of these that carries information.
+    this.uniforms.uFlash.value = (v.flash ?? 0) * (m < 1 ? 0.5 : 1);
     this.uniforms.uTime.value = time;
     if (v.dir) this.uniforms.uDir.value.copy(v.dir);
   }
