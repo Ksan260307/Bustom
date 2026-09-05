@@ -2057,3 +2057,37 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 #firstrun .draftbox { width: min(460px, 92vw); }
 .firstlist { margin: 10px 0 4px; display: flex; flex-direction: column; gap: 7px; }
 .firstlist p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--fg); }
+
+/* The breakdown under the score: what took the machine apart, and from
+   how far. A heading rather than another row, because it is a different
+   question from the ones above it. */
+.resultsub {
+  margin: 10px 0 2px; padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 10px; letter-spacing: 0.14em; opacity: 0.55;
+}
+
+/* Won-lost in the versus header, and which recordings you took. A solo run
+   has kept a best score per difficulty since records existed; a match kept
+   nothing, so the mode that is the point of playing with somebody else was
+   the one mode with no memory. */
+.vs-record { margin-left: auto; font-size: 10px; letter-spacing: 0.08em; opacity: 0.6; }
+.keyrow small.win { color: var(--accent); }
+.keyrow small.loss { opacity: 0.5; }
+
+/* Three machines to start from, on the welcome panel. The four steps above
+   them say which button; this says what to build, which is the part that
+   was never answered. */
+.firstpicks { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.firstpicks .k {
+  font-size: 9px; letter-spacing: 0.12em; opacity: 0.5; margin-bottom: 2px;
+}
+.firstpick {
+  display: flex; align-items: baseline; gap: 8px; text-align: left;
+  padding: 5px 8px; border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+}
+.firstpick:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--accent); }
+.firstpick b { font-size: 11px; letter-spacing: 0.06em; min-width: 74px; }
+.firstpick span { font-size: 10px; opacity: 0.6; }

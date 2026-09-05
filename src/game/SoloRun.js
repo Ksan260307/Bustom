@@ -131,36 +131,69 @@ const OF_SIZE = (size) => OPPONENTS.filter((o) => o.size === size);
  * ramp turns into a wall of hit points, and a wall is long rather than
  * hard.
  */
+/**
+ * The five settings.
+ *
+ * ---- what they used to change, which was six numbers
+ *
+ * `base`, `ramp`, `ceiling`, `press`, `lives`, `score`. The same opponents
+ * turned up, in the same quantity, with an elite at the front of every
+ * fifth wave, in the same places, under the same rules — so HELL and EASY
+ * were the same run with a multiplier on it, and the help screen said so
+ * in as many words: "the difference is mostly how fast it climbs". Honest,
+ * and thin for something offered five ways.
+ *
+ * Three of them now change the SHAPE of a wave rather than its size:
+ *
+ *   atOnce    how many can be on the field together. Four is a fight you
+ *             can see through; eight is a fight that surrounds you. This
+ *             was 6 for everybody
+ *   aceEvery  how often a wave is led by something that takes real work.
+ *             Every fifth, for everybody, at every setting
+ *   sizeStep  how far ahead of the wave the opponents are drawn from. At
+ *             +1 the machines that would have arrived at wave twelve
+ *             arrive at wave eight instead, which is a different run and
+ *             not a bigger number
+ *
+ * EASY meets fewer, smaller, and rarely anything special. HELL is crowded
+ * from the start, leads every third wave with an elite, and is a size
+ * class ahead of itself throughout.
+ */
 export const DIFFICULTIES = {
   easy: {
     label: 'EASY',
-    blurb: '機体を試すため。強くなるのもゆっくり。',
+    blurb: '機体を試すため。数も少なく、強くなるのもゆっくり。',
     base: 0.72, ramp: 0.030, ceiling: 1.8,
     press: 0.65, lives: 5, score: 0.6,
+    atOnce: 4, aceEvery: 7, sizeStep: -1,
   },
   normal: {
     label: 'NORMAL',
     blurb: '基準。20ウェーブでちょうど手に負えなくなる。',
     base: 1.00, ramp: 0.060, ceiling: 2.6,
     press: 1.00, lives: 3, score: 1.0,
+    atOnce: 6, aceEvery: 5, sizeStep: 0,
   },
   hard: {
     label: 'HARD',
-    blurb: '最初から強く、上がり方も速い。',
+    blurb: '最初から強く、数も多い。上がり方も速い。',
     base: 1.25, ramp: 0.095, ceiling: 3.6,
     press: 1.20, lives: 3, score: 1.6,
+    atOnce: 6, aceEvery: 4, sizeStep: 0,
   },
   superhard: {
     label: 'SUPER HARD',
-    blurb: '中盤で並の機体は保たない。装備を選ぶこと。',
+    blurb: '中盤で並の機体は保たない。大型機が早く出てくる。',
     base: 1.55, ramp: 0.140, ceiling: 5.0,
     press: 1.40, lives: 2, score: 2.4,
+    atOnce: 7, aceEvery: 4, sizeStep: 1,
   },
   hell: {
     label: 'HELL',
-    blurb: '残機1。終盤の1機は序盤の1ウェーブより硬い。',
+    blurb: '残機1。最初から囲まれ、3ウェーブに1度は強化個体が出る。',
     base: 1.90, ramp: 0.200, ceiling: 7.0,
     press: 1.60, lives: 1, score: 4.0,
+    atOnce: 8, aceEvery: 3, sizeStep: 1,
   },
 };
 
@@ -444,6 +477,16 @@ export class SoloRun {
       stage: Math.min(this.stage + 1, this.ladder.length),
       stages: this.ladder.length,
       cleared: this.cleared,
+      /*
+       * What took the machine apart, and from how far away.
+       *
+       * The rest of this object says how the run WENT. None of it says how
+       * it ended, and "what killed me" is the question that decides what to
+       * change about the machine — being shot from across the arena and
+       * being walked up to are different problems with different answers,
+       * and this screen gave the same silence to both.
+       */
+      hurt: this.field.player?.hurtBreakdown?.() ?? [],
     };
   }
 
@@ -461,7 +504,10 @@ export class SoloRun {
     const d = getDifficulty(difficulty);
     // One number, climbing. See DIFFICULTIES.
     const power = powerAt(difficulty, n);
-    const count = Math.min(MAX_AT_ONCE, 2 + Math.floor(n / 2));
+    // How many at once is the SETTING's, not one number for all five. Four
+    // is a fight you can see through and eight is one that surrounds you,
+    // and that difference is not available by making the same six tougher.
+    const count = Math.min(d.atOnce ?? MAX_AT_ONCE, 2 + Math.floor(n / 2));
     // Hit points climb gently. At 0.16 a wave, wave twenty was five thousand
     // hit points on the field — about three minutes of unbroken hitting at
     // what a good weapon actually does. Toughness makes a fight LONGER, and
@@ -478,9 +524,17 @@ export class SoloRun {
     // hit points, which makes later waves longer rather than harder — the
     // fight is the same fight, it just takes more rounds.
     const aggression = Math.min(1, (0.25 + (n - 1) * 0.19) * d.press);
-    // What this wave is drawn from, and what leads it.
-    const pool = sizesForWave(n).flatMap(OF_SIZE);
-    const leads = OF_SIZE(leadSizeForWave(n));
+    /*
+     * What this wave is drawn from, and what leads it.
+     *
+     * `sizeStep` shifts WHERE ALONG THE RUN the draw is taken from, so a
+     * hard setting meets the machines of a later wave rather than the same
+     * machines with more hit points. Four waves either way: enough to be a
+     * different run, not so much that wave one is a siege frame.
+     */
+    const shifted = Math.max(1, n + (d.sizeStep ?? 0) * 4);
+    const pool = sizesForWave(shifted).flatMap(OF_SIZE);
+    const leads = OF_SIZE(leadSizeForWave(shifted));
 
     const specs = [];
     for (let i = 0; i < count; i++) {
@@ -497,7 +551,7 @@ export class SoloRun {
     // The one at the front is a size up, and every fifth wave it is also
     // properly hard: something that takes real work rather than more time.
     specs[0] = { ...specs[0], ...leads[(n - 1) % leads.length] };
-    if (n % ACE_EVERY === 0) {
+    if (n % (d.aceEvery ?? ACE_EVERY) === 0) {
       specs[0] = { ...specs[0], toughness: toughness * 2.4, aggression: 1, ace: true };
     }
     return specs;

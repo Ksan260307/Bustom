@@ -251,6 +251,7 @@ export class Hud {
     this._drawMinimap(s, ctx);
     if (s.match) this._drawMatch(s.match, ctx, s.topInset ?? 0);
     if (s.mission) this._drawMission(s.mission, ctx, s.topInset ?? 0);
+    if (s.practice) this._drawPractice(s.practice, ctx, s.topInset ?? 0);
     if (s.mission?.offer) this._drawOffer(s.mission.offer, ctx, s.player);
     // Last, over everything: how close you are to losing is not a detail to
     // be read past other details.
@@ -672,6 +673,43 @@ export class Hud {
         `SPECTATING ${m.names?.[m.watching] ?? `P${m.watching + 1}`}  ←/→`,
         cx, this.h - 26,
       );
+    }
+    ctx.restore();
+  }
+
+  /**
+   * The practice read-out: how long, how many shots, how many landed.
+   *
+   * The test field is where a machine is checked and it had no way to say
+   * whether the check went well — no targets, no clock, no record, no
+   * signal that anything had worked. These four numbers are all counted
+   * already for the run's aim bonus and were simply never shown anywhere
+   * a player could reach without being in a run.
+   *
+   * Deliberately small and in the same place a run puts its own read-out,
+   * because it is the same kind of thing and there is never both.
+   */
+  _drawPractice(p, ctx, inset = 0) {
+    const acc = p.fired > 0 ? Math.round((p.landed / p.fired) * 100) : null;
+    ctx.save();
+    ctx.translate(0, missionTop(inset));
+    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const sec = Math.max(0, Math.floor(p.seconds));
+    const rows = [
+      [t('経過'), `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`],
+      [t('撃った'), String(p.fired)],
+      [t('当てた'), acc === null ? String(p.landed) : `${p.landed}  ${acc}%`],
+      [t('落とした'), String(p.downed)],
+    ];
+    let y = 0;
+    for (const [k, v] of rows) {
+      ctx.fillStyle = 'rgba(159,196,221,0.5)';
+      ctx.fillText(k, 22, 26 + y);
+      ctx.fillStyle = 'rgba(223,240,255,0.9)';
+      ctx.fillText(v, 22 + 58, 26 + y);
+      y += 14;
     }
     ctx.restore();
   }

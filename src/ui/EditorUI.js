@@ -67,6 +67,16 @@ export const SCULPT_LIST = [
   { tool: TOOL.PAINT, label: '塗る', key: 'P', color: '#4fd2ff' },
 ];
 
+/**
+ * The three machines a first-time player is pointed at.
+ *
+ * One of each shape the game can be played as, chosen so the three answers
+ * are genuinely different rather than three sizes of the same idea: the
+ * ordinary walker, the thing that never lands, and the one that has to
+ * reach you. Anybody who does not like all three has learned something.
+ */
+const FIRST_PICKS = ['biped', 'dart', 'tick'];
+
 /** Standard bullet colours: bright, saturated, and legible against the field. */
 const BULLET_COLORS = [
   0x7fd4ff, 0x4fd2ff, 0x8effc9, 0xffd166, 0xff9f5c,
@@ -490,6 +500,30 @@ export class EditorUI {
           h('p', {}, t('② 左のツールでブロックを足し、ボーンで関節を作る')),
           h('p', {}, t('③ 「装備プレート」で武器とブーストを貼る')),
           h('p', {}, t('④ 右上の「テスト」で動かしてみる')),
+        ),
+        /*
+         * And an actual answer to the hard part.
+         *
+         * The four lines above say WHICH BUTTON. The difficult question in
+         * this game is what to build, and it went unanswered — the twenty
+         * presets were the answer and they said nothing about themselves,
+         * so "pick one from the menu" meant opening them one at a time.
+         *
+         * They carry a line each now, so three of them can be offered here
+         * with the reason to take one. Loading one is the same thing the
+         * preset menu does; what is new is knowing why.
+         */
+        h('div', { class: 'firstpicks' },
+          h('div', { class: 'k' }, t('迷ったら、ここから')),
+          ...FIRST_PICKS.map((id) => {
+            const p = PRESET_LIST.find((x) => x.id === id);
+            if (!p) return null;
+            return h('button', {
+              class: 'firstpick',
+              title: t(p.blurb),
+              onClick: () => { this.app.loadPreset(id); this.foldFirstRun(); },
+            }, h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
+          }),
         ),
         h('div', { class: 'row draftrow' },
           h('button', { title: t('案内を閉じて編集をはじめる'),

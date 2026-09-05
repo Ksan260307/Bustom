@@ -390,4 +390,11 @@ export const HELP = {
   '毎回ちがう試合になります（同じ乱数の引き直し）':
     'A different run each time — the same generator, drawn again',
 
+
+  // ---- what a difficulty setting actually changes, now that it is more
+  //      than six numbers with the same wave under them
+  '変わるのは': 'What changes is ',
+  '強さ・数・出てくる機体': 'how strong, how many, and which machines',
+  ' ・ 同時{0}機': ' · {0} at once',
+  ' ・ {0}ウェーブごとに強化個体': ' · an elite every {0} waves',
 };

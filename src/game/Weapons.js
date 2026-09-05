@@ -286,6 +286,8 @@ export class Projectiles {
        * answer "how far has this come" without a second vector per frame.
        */
       origin: new THREE.Vector3(), rangeGain: null,
+      /** Which weapon fired it, so a hit can say what hit. */
+      type: null,
       /** Homing state: whether it is still steering, and its best approach. */
       homing: false, closest: Infinity,
       gravity: 0, blast: null, streak: 0, trail: null, trailColor: 0xffffff,
@@ -388,7 +390,7 @@ export class Projectiles {
   spawn({
     position, direction, speed, life = 2, damage = 1, color = 0xffffff,
     radius = 0.2, kind = 'bolt', turn = 0, target = null, owner = null,
-    gravity = 0, blast = null, streak = 0, trail = null, rangeGain = null,
+    gravity = 0, blast = null, streak = 0, trail = null, rangeGain = null, type = null,
   }) {
     const s = this._take();
     s.kind = kind;
@@ -417,6 +419,7 @@ export class Projectiles {
     s.closest = Infinity;
     s.origin.copy(position);
     s.rangeGain = rangeGain;
+    s.type = type;
 
     s.velocity.copy(direction).normalize().multiplyScalar(speed);
     s.mesh.geometry = kind === 'missile' ? this.missileGeo
@@ -548,7 +551,9 @@ export class Projectiles {
         if (sameSide(s.owner, t)) continue;
         if (this._sweepHits(_prev, p, t, s.radius) === null) continue;
         const dealt = Projectiles.damageAt(s, _near);
-        t.damage(dealt, _near);
+        // The round knows where it was fired from, which is the only place
+        // "how far away were they" exists. See Robot._logHurt.
+        t.damage(dealt, _near, { type: s.type, range: s.origin.distanceTo(_near) });
         this.hits.push(this._hitRecord(s, _near, t, dealt));
         this._detonate(s, _near, targets, t);
         this._kill(s);
@@ -1058,6 +1063,7 @@ export class WeaponSystem {
         // Null for every weapon but the sniper, and the pool checks for it
         // once per hit rather than per frame.
         rangeGain: meta.rangeGain ?? null,
+      type: slot.type,
       });
     }
   }

@@ -117,7 +117,11 @@ export class Replays {
       h('span', { class: 'keyaction' },
         h('b', {}, entry.seats?.length ? entry.seats.join(' vs ') : (entry.name || 'BLOSTOM')),
         h('small', { class: 'dim' },
-          ` ${when(entry.at)} ・ ${clock((entry.ticks ?? 0) / 60)} ・ ${num(entry.ticks ?? 0)}`)),
+          ` ${when(entry.at)} ・ ${clock((entry.ticks ?? 0) / 60)} ・ ${num(entry.ticks ?? 0)}`),
+        // Recordings made before the result was kept have `won` undefined,
+        // and say nothing rather than guessing.
+        entry.won === true ? h('small', { class: 'win' }, ` ${t('勝ち')}`) : null,
+        entry.won === false ? h('small', { class: 'loss' }, ` ${t('負け')}`) : null),
       h('div', { class: 'keychips' },
         h('button', {
           class: 'tiny',

@@ -173,4 +173,19 @@ export const SCREENS = {
   '{0}脚': '{0} legs',
   '浮': 'hover',
   '推力比': 'THRUST',
+
+  // ---- what a fight left behind: which ones you won, and what took the
+  //      machine apart
+  '勝ち': 'won',
+  '負け': 'lost',
+  '削られた内訳': 'WHAT TOOK IT APART',
+  '{0} ・ 平均 {1}m': '{0} · {1}m out on average',
+  '通算 {0}': '{0} all told',
+  '対戦記録なし': 'no matches yet',
+
+  // ---- the practice range, which had no way to say how it went
+  '経過': 'elapsed',
+  '撃った': 'fired',
+  '当てた': 'landed',
+  '落とした': 'downed',
 };

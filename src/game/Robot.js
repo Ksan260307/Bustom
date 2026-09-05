@@ -443,8 +443,16 @@ export class Robot {
     return this;
   }
 
-  damage(n, from = null) {
+  /**
+   * @param {number} n
+   * @param {THREE.Vector3|null} from where it landed
+   * @param {{type: string, range: number}|null} by what did it, and from how
+   *   far. Optional: a collision and a falling block have no weapon behind
+   *   them, and neither needs one.
+   */
+  damage(n, from = null, by = null) {
     if (!this.alive) return;
+    if (by && n > 0) this._logHurt(by, n);
     // Remembered for one frame so a bone can flinch. Measured against this
     // machine's own hull, so a graze on a siege frame is a graze.
     if (n > 0 && this.maxHp > 0) {
@@ -503,6 +511,55 @@ export class Robot {
    * Measured against this machine's own durability, so the same round folds
    * a light frame and barely troubles a heavy one.
    */
+  /**
+   * What has been taking pieces off this machine, and from how far.
+   *
+   * The result screen showed stage, wave, kills, time and score — how the
+   * run went. It said nothing about how it ENDED, and "what killed me" is
+   * the question that decides what to change about the machine: being shot
+   * from across the arena and being walked up to are different problems
+   * with different answers, and the screen gave the same silence to both.
+   *
+   * Kept as a running total per weapon rather than a list of every hit: a
+   * twenty-wave run takes thousands of them, and the answer wanted is
+   * "mostly missiles, mostly from a long way off", not a ledger.
+   *
+   * @param {{type: string, range: number}} by
+   * @param {number} n
+   */
+  _logHurt(by, n) {
+    this.hurtLog ??= new Map();
+    let row = this.hurtLog.get(by.type);
+    if (!row) {
+      row = { type: by.type, damage: 0, hits: 0, reach: 0 };
+      this.hurtLog.set(by.type, row);
+    }
+    row.damage += n;
+    row.hits += 1;
+    // Distance weighted by how hard the hit was, so "from how far" answers
+    // about the damage rather than about the number of times something
+    // clipped you from the far side of the map.
+    row.reach += (by.range ?? 0) * n;
+    return this;
+  }
+
+  /**
+   * What hurt this machine, worst first.
+   *
+   * @returns {{type: string, damage: number, hits: number, range: number}[]}
+   */
+  hurtBreakdown() {
+    if (!this.hurtLog?.size) return [];
+    return [...this.hurtLog.values()]
+      .map((r) => ({
+        type: r.type,
+        damage: r.damage,
+        hits: r.hits,
+        range: r.damage > 0 ? r.reach / r.damage : 0,
+      }))
+      .sort((a, b) => b.damage - a.damage);
+  }
+
   _takeShock(n, from = null) {
     if (!(n > 0)) return 0;
     this.shock += n;
