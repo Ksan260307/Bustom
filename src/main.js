@@ -153,6 +153,12 @@ function loadBindings() {
  *
  * `window.__blostom.boot` carries the result. It costs a handful of
  * `performance.now()` calls, once.
+ *
+ * It stays in the shipped build, and the options screen shows it. A
+ * diagnostic that ships is part of the product whether or not anybody
+ * meant it to be, and the honest thing is to put it where somebody can
+ * read it rather than leave it on a global for whoever thinks to open a
+ * console — which, in an Electron build with no dev tools, is nobody.
  */
 export const bootMarks = [];
 // The clock starts when this module is EVALUATED, which is after the whole
@@ -837,22 +843,58 @@ export class App {
    * so; that is the entire job of a save button.
    */
   async save(slot = null) {
-    if (this.mode === 'part') { this.savePart(); return; }
+    if (this.mode === 'part') { this.savePart(); return true; }
+    /*
+     * One save at a time.
+     *
+     * Ctrl+S was `case 'KeyS': this.save();` — no await anywhere — so
+     * holding the key down started a new pack of the same document every
+     * repeat, each one compressing 1.79 MB and racing the others to the
+     * same localStorage key. Compression made this hard to notice rather
+     * than fixing it: the write went from 1.79 MB to 45 KB, so the overlap
+     * stopped being visible and went on happening.
+     *
+     * A second press while one is in flight gets the FIRST one's answer.
+     * Not queued behind it: the document has not changed between them, so
+     * a second pack would produce the same bytes at twice the cost.
+     */
+    if (this._saving) return this._saving;
+    this._saving = this._save(slot).finally(() => { this._saving = null; });
+    return this._saving;
+  }
+
+  async _save(slot) {
     this.mainAssembly.prunePalette();
     const name = this.mainAssembly.name;
-    const packed = await packDoc(this.mainAssembly.toJSON());
+    let packed;
     try {
+      /*
+       * Inside the try, which it was not.
+       *
+       * `packDoc` is async and it can reject — a build with no
+       * CompressionStream throws by design, and that is the one machine
+       * where saving matters most because nothing else about it is
+       * standard either. Left outside, the rejection travelled out of an
+       * un-awaited call and landed on the `unhandledrejection` handler,
+       * which was added in the same pass as the compression and turns
+       * anything it catches into a full-screen "something went wrong".
+       *
+       * Two changes, each correct on its own, that between them turned
+       * "could not save" into a crash dialog.
+       */
+      packed = await packDoc(this.mainAssembly.toJSON());
       localStorage.setItem(SAVE_KEY, packed);
     } catch (e) {
       this.ui.toastMsg(t('保存できませんでした（容量不足）'));
       console.warn('save failed', e);
-      return;
+      return false;
     }
     if (slot !== null) this._writeSlot(slot, packed);
     this.dirty = false;
     this.ui.renderPalette();
     this.ui.syncDirty?.(false);
     this.ui.toastMsg(t('「{0}」を保存しました', [name]));
+    return true;
   }
 
   /**

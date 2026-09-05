@@ -235,8 +235,8 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # 1,214件。約40秒
-npm run smoke    # 実物のシェルで69項目。起動・描画・入力・リプレイの決定性
+npm test         # <!-- counted:tests -->1,282件（42ファイル）<!-- /counted:tests -->。約1分
+npm run smoke    # 実物のシェルで<!-- counted:smoke -->69件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
 
@@ -246,7 +246,22 @@ npm run bake:icon      # アイコンを描き直す（tools/bake-icon.py）
 ```
 
 CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・スモーク・
-パッケージ起動の5つを回します。
+パッケージ起動・ステージエディタのビルド・アセットレシピ・アイコンの
+8つを回します。
+
+### 大きさ
+
+足すたびに正しい判断でしたが、合計を見る場所がありませんでした。
+`node tools/stamp-readme.mjs` が数え直します（CI が古くなったら落とします）。
+
+| | |
+|---|---|
+<!-- counted:size -->| アセットキット `public/kit/` | 31.5 MB |
+| ビルド `dist/` | 37.7 MB |
+| うちソースマップ | 4.8 MB |<!-- /counted:size -->
+
+日英の対訳は <!-- counted:strings -->1,277件<!-- /counted:strings -->。
+`npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
 
 **ブラウザ実行は廃止しています。** Electron が唯一の実行形態です。
 
@@ -263,8 +278,8 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（1,214件）** — ルールのあるものすべて。ブラウザなしで約40秒
-- **`npm run smoke`（69件）** — Node では届かないものだけ。実際に WebGL が描くか、
+- **`npm test`（<!-- counted:tests -->1,282件（42ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm run smoke`（<!-- counted:smoke -->69件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
   実際のポインタイベントがエディタに届くか、20機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか
 - **`npm run smoke:packaged`** — electron-builder が作った .exe が起動するか。

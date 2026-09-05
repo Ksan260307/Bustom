@@ -162,3 +162,20 @@ jobs:
       # style.css moved, this fails and says which file is now out of date —
       # which is the whole reason the icon is generated rather than drawn.
       - run: git diff --exit-code -- build/icon.png build/icon.ico public/icon.png
+
+  readme:
+    name: does the README still say true things
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # The README said "1,214 tests" while there were 1,229. A number
+      # written by hand in prose is wrong on the first change after it was
+      # written and then stays wrong, quietly, in the first document
+      # anybody reads. The help screen is generated from the data for
+      # exactly this reason; the README was not.
+      - run: npm run readme:check

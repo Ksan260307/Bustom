@@ -3,7 +3,7 @@ import {
   QUALITY, QUALITY_ORDER, UI_SCALE_MIN, UI_SCALE_MAX,
 } from '../core/Settings.js';
 import {
-  t, locale, setLocale, LOCALES, LOCALE_ORDER,
+  t, num, locale, setLocale, LOCALES, LOCALE_ORDER,
 } from './i18n.js';
 
 // ============================================================
@@ -64,6 +64,11 @@ export class Options {
       this.bodyEl,
       h('div', { class: 'keyfoot' },
         h('button', { onClick: () => this._reset() }, t('初期設定に戻す')),
+        // One step back. "Back to defaults" throws away everything else you
+        // have set as the price of taking back the one thing you did not
+        // mean; this is the offer the editor has had all along and this
+        // screen did not.
+        (this.undoBtn = h('button', { onClick: () => this._undo() }, t('元に戻す'))),
         h('div', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: () => this.close() }, t('閉じる')),
       ),
@@ -105,6 +110,11 @@ export class Options {
     this.render();
   }
 
+  _undo() {
+    if (!this.settings.undo()) return;
+    this.render();
+  }
+
   /** A 0..1 setting, shown as a percentage. */
   _pct(key) {
     const s = this.settings;
@@ -135,6 +145,8 @@ export class Options {
       ...this._controls(s),
     );
     this.bodyEl.scrollTop = 0;
+    // Nothing to take back reads as a dead button rather than a missing one.
+    if (this.undoBtn) this.undoBtn.disabled = !this.settings.canUndo;
     return this;
   }
 
@@ -256,6 +268,36 @@ export class Options {
         }),
         h('span', {}, t('左右の移動キーを入れ替える')))),
       h('div', { class: 'keynote' }, t('キーの割り当ては「キー設定」から変えられます')),
+
+      h('h4', { class: 'opthead' }, t('起動にかかった時間')),
+      /*
+       * The boot breakdown, on screen.
+       *
+       * These marks were added to answer "where do 4.7 seconds go" and were
+       * then left in the shipped build on a global — `window.__blostom.boot`
+       * — which in an Electron shell with no dev tools is a place nobody
+       * can look. A diagnostic that ships is part of the product whether or
+       * not that was the intention, so it goes where it can be read.
+       */
+      ...this._boot(),
+    ];
+  }
+
+  /** What each phase of the last start-up cost, slowest first. */
+  _boot() {
+    // Read off the global rather than imported: this module is reached
+    // FROM main.js, and importing back into it to call one pure function
+    // would close a cycle for no gain. main.js publishes the finished
+    // breakdown at start-up; that is the thing to read.
+    const phases = globalThis.__blostom?.boot;
+    if (!Array.isArray(phases) || !phases.length) {
+      return [h('div', { class: 'keynote' }, t('計測できませんでした'))];
+    }
+    const total = phases.reduce((n, x) => n + x.ms, 0);
+    return [
+      ...phases.slice(0, 6).map((x) => row(x.phase, h('span', { class: 'optval' },
+        t('{0} ms', [num(Math.round(x.ms))])))),
+      h('div', { class: 'keynote' }, t('合計 {0} ms', [num(Math.round(total))])),
     ];
   }
 }

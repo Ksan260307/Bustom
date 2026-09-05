@@ -160,4 +160,11 @@ export const SCREENS = {
   '空き': 'Open',
   '準備を取り消す': 'Not ready',
 
+
+  // ---- one step back, on the screens that had none
+  'ひとつ前に戻しました': 'Put back the way it was',
+  '削除を取り消す': 'Undo delete',
+  '削除を取り消しました': 'The recording is back',
+  '取り消せる削除がありません': 'Nothing to put back',
+  '削除しました（取り消せます）': 'Deleted — you can put it back',
 };

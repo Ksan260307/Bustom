@@ -2,7 +2,7 @@ import {
   describe, it, expect, beforeEach, vi,
 } from 'vitest';
 import {
-  Settings, QUALITY, QUALITY_ORDER, UI_SCALE_MIN, UI_SCALE_MAX,
+  Settings, QUALITY, QUALITY_ORDER, UI_SCALE_MIN, UI_SCALE_MAX, UNDO_DEPTH,
 } from '../src/core/Settings.js';
 
 /**
@@ -197,5 +197,75 @@ describe('the numbers other things actually read', () => {
     expect(s.get('quality')).toBe('high');
     expect(s.get('muted')).toBe(false);
     expect(s.get('uiScale')).toBe(1);
+  });
+});
+
+describe('taking one setting back', () => {
+  /*
+   * The editor keeps sixty steps of undo. The settings screen, the key
+   * bindings and the replay list kept none, so moving one thing and
+   * changing your mind meant remembering what it had been. "Back to
+   * defaults" is not the same offer: it throws away everything else you set
+   * as the price of taking back the one thing you did not mean.
+   */
+  it('starts with nothing to take back', () => {
+    const s = new Settings();
+    expect(s.canUndo).toBe(false);
+    expect(s.undo()).toBe(null);
+  });
+
+  it('puts the last change back, and says which one', () => {
+    const s = new Settings();
+    const was = s.get('volumeMusic');
+    s.set('volumeMusic', 0.2);
+    expect(s.get('volumeMusic')).toBe(0.2);
+    expect(s.undo()).toBe('volumeMusic');
+    expect(s.get('volumeMusic')).toBe(was);
+  });
+
+  it('walks back one at a time, in the order they happened', () => {
+    const s = new Settings();
+    s.set('quality', 'low');
+    s.set('quality', 'medium');
+    s.set('quality', 'high');
+    s.undo();
+    expect(s.get('quality')).toBe('medium');
+    s.undo();
+    expect(s.get('quality')).toBe('low');
+  });
+
+  it('does not push what it just popped', () => {
+    // Undo that is itself undoable is a button that flips between two
+    // values for ever and never gets you home.
+    const s = new Settings();
+    const was = s.get('uiScale');
+    s.set('uiScale', 1.4);
+    s.undo();
+    expect(s.canUndo, 'the stack is empty again').toBe(false);
+    expect(s.get('uiScale')).toBe(was);
+  });
+
+  it('ignores a set that changes nothing', () => {
+    const s = new Settings();
+    s.set('quality', s.get('quality'));
+    expect(s.canUndo, 'nothing happened, so there is nothing to undo').toBe(false);
+  });
+
+  it('takes back a reset in one go', () => {
+    const s = new Settings();
+    s.set('quality', 'low');
+    s.set('volumeSfx', 0.1);
+    s.reset();
+    expect(s.get('quality')).not.toBe('low');
+    s.undo();
+    s.undo();
+    expect(s.get('quality'), 'both come back').toBe('low');
+    expect(s.get('volumeSfx')).toBe(0.1);
+  });
+
+  it('does not remember for ever', () => {
+    const s = new Settings();
+    for (let i = 0; i < UNDO_DEPTH + 8; i++) s.set('volumeSfx', (i % 20) / 20);
+    expect(s.undoStack.length).toBe(UNDO_DEPTH);
   });
 });
