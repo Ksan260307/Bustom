@@ -195,14 +195,8 @@ export const TABLES = {
   黒: 'Black',
 
   // ---- difficulty blurbs
-  '機体を試すため。強くなるのもゆっくり。': 'For trying a machine out. It climbs slowly.',
   '基準。20ウェーブでちょうど手に負えなくなる。':
     'The baseline. Around wave 20 it gets away from you.',
-  '最初から強く、上がり方も速い。': 'Strong from the start, and it climbs fast.',
-  '中盤で並の機体は保たない。装備を選ぶこと。':
-    'An ordinary machine does not survive the middle. Choose your plates.',
-  '残機1。終盤の1機は序盤の1ウェーブより硬い。':
-    'One life. A single machine at the end is tougher than a whole early wave.',
 
   // ---- input
   'マウス{0}': 'Mouse {0}',
@@ -274,4 +268,12 @@ export const TABLES = {
   '八脚の巨体。歩く要塞': 'Eight legs and an enormous body. A fortress that walks',
   '不動の要塞。四隅の砲塔で全周を撃つ':
     'It does not move. Four corner turrets cover every angle',
+  '機体を試すため。数も少なく、強くなるのもゆっくり。':
+    'For trying a machine out. Fewer of them, and they grow slowly.',
+  '最初から強く、数も多い。上がり方も速い。':
+    'Strong from the start, more of them, and it climbs fast.',
+  '中盤で並の機体は保たない。大型機が早く出てくる。':
+    'An ordinary machine will not last the middle. The big ones arrive early.',
+  '残機1。最初から囲まれ、3ウェーブに1度は強化個体が出る。':
+    'One life. Surrounded from the start, and an elite every third wave.',
 };

@@ -336,4 +336,5 @@ export const EDITOR2 = {
     'Leave the fight and go back to building',
   'タイトル画面に戻る':
     'Back to the title screen',
+  '迷ったら、ここから': 'Not sure? Start with one of these',
 };

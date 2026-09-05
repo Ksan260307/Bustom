@@ -308,6 +308,22 @@ export class FieldScene {
    * time they get here — that is how they crossed the network — so the
    * header is a few kilobytes whatever was built.
    */
+  /**
+   * Start the practice clock over.
+   *
+   * Called when the free field is entered and when it is reset, so a
+   * session is "since you got here" rather than "since the program
+   * started" — the second of which is a number that only ever goes up and
+   * tells you nothing about the machine you just changed.
+   */
+  resetPractice() {
+    this.practiceFrom = this.time;
+    this.practiceDowned = 0;
+    if (this.player?.weapons) this.player.weapons.shotsFired = 0;
+    if (this.player) this.player.shotsLanded = 0;
+    return this;
+  }
+
   startRecording(head) {
     this.recorder = new Recorder(head);
     return this.recorder;
@@ -743,6 +759,10 @@ export class FieldScene {
     this.active = true;
     this.input.setEnabled(true);
     this.hud.visible = true;
+    // A practice session is "since you got here", not "since the program
+    // started" — the second only ever goes up and says nothing about the
+    // machine you just changed.
+    if (!this.director && !this.match) this.resetPractice();
   }
 
   exit() {
@@ -1166,7 +1186,12 @@ export class FieldScene {
       }
       // With rules in charge, whether anything comes back is their call.
       if (this.director) this.director.onDown(robot);
-      else this.pendingRespawns.push({ robot, at: this.time + FieldScene.RESPAWN_DELAY });
+      else {
+        this.pendingRespawns.push({ robot, at: this.time + FieldScene.RESPAWN_DELAY });
+        // And on the practice range, one more thing you put down. The only
+        // score the free field has, and it had none.
+        if (robot !== this.player) this.practiceDowned = (this.practiceDowned ?? 0) + 1;
+      }
       if (this.lock?.robot === robot) {
         this.lock = null;
         this.player.setTarget(null);
@@ -1820,6 +1845,25 @@ export class FieldScene {
       legs: p.stats.legs,
       weapons: p.weapons.readout(),
       mission: this.director?.readout ?? null,
+      /*
+       * The practice range, with something to read.
+       *
+       * The test field is where you go to check a machine, and it had no
+       * targets, no clock, no record and no signal that anything had gone
+       * right — so it could be used to see how a machine MOVED and not to
+       * find out whether it was any good. Every number here was already
+       * being counted for the run's aim bonus; none of it was ever shown
+       * outside a run.
+       *
+       * Only where there are no rules in charge: a run has its own
+       * read-out, and two of them in the same corner is neither.
+       */
+      practice: this.director || this.match ? null : {
+        seconds: this.time - (this.practiceFrom ?? 0),
+        fired: this.player?.weapons?.shotsFired ?? 0,
+        landed: this.player?.shotsLanded ?? 0,
+        downed: this.practiceDowned ?? 0,
+      },
       // Rounds, score and the clock. Null everywhere but a match, so the
       // free field stays as bare as it was.
       match: this.match ? {

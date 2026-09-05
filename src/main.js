@@ -7,7 +7,7 @@ import { EditorScene, TOOL, PART_TOOLS } from './editor/EditorScene.js';
 import { History } from './editor/History.js';
 import { PartLibrary } from './editor/PartLibrary.js';
 import { FieldScene } from './game/FieldScene.js';
-import { ARENAS, DEFAULT_ARENA, getArena } from './game/Arenas.js';
+import { ARENAS, ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
 import { loadKit, kitStatus, KIT_SFX, KIT_FX, KIT_LOOPS, sfxName } from './game/Kit.js';
 import { Music } from './game/Music.js';
 import {
@@ -24,6 +24,7 @@ import { SIZE_STEP, ACTION_BITS, STEP } from './core/constants.js';
 import { Settings } from './core/Settings.js';
 import { packDoc, unpackDoc, isPacked } from './core/Codec.js';
 import { Replay, saveReplay } from './game/Replay.js';
+import { recordMatch } from './game/Standing.js';
 import { hashFight } from './net/StateHash.js';
 import { Options } from './ui/Options.js';
 import { CrashReporter } from './ui/Crash.js';
@@ -214,6 +215,9 @@ export class App {
 
     /** Exposed so the smoke test can ask every preset to stand up. */
     this.PRESET_LIST = PRESET_LIST;
+    // And the places, for the same reason: a check that walks every arena
+    // should walk the real list rather than one somebody typed out.
+    this.ARENA_ORDER = ARENA_ORDER;
 
     /** The machine a run is being fought with, when it is not the bench's. */
     this.soloMachine = null;
@@ -1605,6 +1609,17 @@ export class App {
         this.field.setArena(session.rules?.arena ?? this._savedArena());
         this.field.restart(session.seed);
         this.field.setNetplay(session, builds, seat);
+        /*
+         * Somebody listening for the end of the match.
+         *
+         * `FieldScene` has raised `onMatchOver` with the final status since
+         * matches existed, and nothing anywhere assigned it — so winning
+         * and losing were the same event, which is to say neither was an
+         * event. A solo run has kept a best score per difficulty the whole
+         * time; the mode that is the point of playing with somebody else
+         * kept nothing.
+         */
+        this.field.onMatchOver = (status) => this._recordMatch(status, session, seat);
         // Written down from the first step. One array push a tick, and the
         // whole fight replays from it — which this architecture was already
         // paying for and never spending.
@@ -1839,6 +1854,39 @@ export class App {
    * important thing in the store, so a failure here is logged and dropped
    * rather than shown. Nobody lost anything they were trying to keep.
    */
+  /**
+   * Write down how a match went, and remember it for the recording.
+   *
+   * The outcome is stashed rather than written straight into the replay,
+   * because the recording is closed a moment later by whoever leaves the
+   * field first — and a replay list that cannot say which of twelve
+   * recordings you WON is a list you have to watch to read, which the
+   * finding that prompted this said in as many words.
+   */
+  _recordMatch(status, session, seat) {
+    const score = status?.score ?? [];
+    const won = status?.winner === seat;
+    // `players` is a Map keyed by id, not an array — the seats are read
+    // through `order` everywhere else and this was the one place that
+    // guessed instead of asking.
+    const names = (session?.order ?? [])
+      .map((id) => session.players?.get?.(id)?.name ?? '')
+      .filter(Boolean);
+    this._lastMatch = { won, score, seat };
+    try {
+      this.standing = recordMatch({
+        won,
+        score,
+        seat,
+        names,
+        arena: this.field?.world?.arenaId ?? '',
+      });
+    } catch (e) {
+      console.warn('match not recorded', e);
+    }
+    return this;
+  }
+
   async saveReplayOf(recorder, name) {
     if (!recorder || !recorder.length) return false;
     const id = `r${Date.now().toString(36)}`;
@@ -1851,6 +1899,10 @@ export class App {
         ticks: recorder.length,
         mode: recorder.head.mode,
         seats: recorder.head.roster.map((r) => r.name),
+        // Which of these you won. Without it the list is twelve rows that
+        // all look the same and have to be watched to be told apart.
+        won: this._lastMatch?.won ?? null,
+        score: this._lastMatch?.score ?? null,
       }, packed);
     } catch (e) {
       console.warn('replay not kept', e);

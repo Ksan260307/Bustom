@@ -458,13 +458,18 @@ export class Help {
     return [
       h('h4', {}, t('難易度')),
       para(t('タイトルの「ソロプレイ」で '), h('b', {}, '←→'), t(' を押すと変わります。'),
-        h('br'), t('5段階の違いは主に'), h('b', {}, t('上がり方の速さ')), t('です — '),
-        t('最初の強さはどれも似ていて、終盤がまったく違います。'),
+        h('br'), t('変わるのは'), h('b', {}, t('強さ・数・出てくる機体')), t('です。'),
         t('敵の強さは1つの数字で、ウェーブとともに上がります（HUDに ×n.n で出ます）。')),
+      // Read off the table, every column of it. This paragraph used to say
+      // "the difference is mostly how fast it climbs", which was true and
+      // thin — five settings that changed six numbers and nothing else.
+      // Now that they change the shape of a wave, the shape is shown.
       keyTable(DIFFICULTY_ORDER.map((id) => {
         const d = DIFFICULTIES[id];
         return [t(d.label), t('残機{0} ・ W1で ×{1}', [d.lives, powerAt(id, 1).toFixed(1)])
           + t(' → W{0}で ×{1}', [SOLO_WAVES, powerAt(id, SOLO_WAVES).toFixed(1)])
+          + t(' ・ 同時{0}機', [d.atOnce])
+          + t(' ・ {0}ウェーブごとに強化個体', [d.aceEvery])
           + t(' ・ スコア{0}倍', [d.score])];
       })),
       para(t('上がるのは'), h('b', {}, t('耐久と与ダメージの両方')), t('です。'),

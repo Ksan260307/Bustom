@@ -1807,27 +1807,63 @@ const CHECKS = [
     };
   })()`],
 
-  ['machines start in the corners, not on top of each other', `(() => {
+  /*
+   * Six seeds, and every arena, rather than one of each.
+   *
+   * This ran on seed 12345 in the proving ground. Sixty-eight of the
+   * sixty-nine checks were single-shot like that — only the replay
+   * determinism one ever ran anything twice — so anything that goes wrong
+   * on some draws and not others could not be found here even in
+   * principle. Spawning is exactly that kind of thing: it depends on the
+   * seed, on how many machines there are, and on how big the arena is.
+   *
+   * The cost is a loop. The thing it can now catch is a corner that lands
+   * inside a pillar in one place out of seven on one draw out of six.
+   */
+  ['machines start in the corners, whatever the draw', `(() => {
     const a = window.__blostom;
     a.setMode('field');
-    a.setArena('proving');
-    a.field.restart(12345);
-    const R = a.field.world.arenaRadius;
-    const all = [a.field.player, ...a.field.enemies.filter((e) => e.alive)];
-    if (all.length < 2) return { ok: false, note: 'only ' + all.length + ' machines' };
-    // Everybody well out from the middle...
-    const out = all.map((m) => Math.hypot(m.position.x, m.position.z));
-    // ...and nobody standing in anybody else.
-    let closest = 1e9;
-    for (let i = 0; i < all.length; i++) {
-      for (let j = i + 1; j < all.length; j++) {
-        closest = Math.min(closest, all[i].position.distanceTo(all[j].position));
+    const SEEDS = [1, 12345, 777, 4242, 99991, 31337];
+    let worst = null;
+    let tried = 0;
+    let tightest = 1e9;
+    let nearestCentre = 1e9;
+
+    for (const id of a.ARENA_ORDER) {
+      a.setArena(id);
+      for (const seed of SEEDS) {
+        a.field.restart(seed);
+        tried++;
+        const R = a.field.world.arenaRadius;
+        const all = [a.field.player, ...a.field.enemies.filter((e) => e.alive)];
+        if (all.length < 2) { worst = id + '@' + seed + ': only ' + all.length; break; }
+        const out = all.map((m) => Math.hypot(m.position.x, m.position.z));
+        let closest = 1e9;
+        for (let i = 0; i < all.length; i++) {
+          for (let j = i + 1; j < all.length; j++) {
+            closest = Math.min(closest, all[i].position.distanceTo(all[j].position));
+          }
+        }
+        tightest = Math.min(tightest, closest);
+        nearestCentre = Math.min(nearestCentre, Math.min(...out) / R);
+        if (Math.min(...out) <= R * 0.4) {
+          worst = id + '@' + seed + ': somebody started ' + Math.min(...out).toFixed(0)
+            + 'm from the middle of ' + R;
+          break;
+        }
+        if (closest <= 20) {
+          worst = id + '@' + seed + ': two machines ' + closest.toFixed(0) + 'm apart';
+          break;
+        }
       }
+      if (worst) break;
     }
+    if (worst) return { ok: false, note: worst };
     return {
-      ok: Math.min(...out) > R * 0.4 && closest > 20,
-      note: all.length + ' machines, nearest pair ' + closest.toFixed(0)
-        + 'm, closest to centre ' + Math.min(...out).toFixed(0) + 'm of ' + R,
+      ok: true,
+      note: tried + ' draws across ' + a.ARENA_ORDER.length + ' places; tightest pair '
+        + tightest.toFixed(0) + 'm, closest to a centre '
+        + (nearestCentre * 100).toFixed(0) + '% of the radius',
     };
   })()`],
 

@@ -4,6 +4,7 @@ import {
   DIFFICULTY_ORDER, SOLO_STAGES, getDifficulty, DEFAULT_DIFFICULTY,
 } from '../game/SoloRun.js';
 import { t, num } from './i18n.js';
+import { EQUIP_META } from '../core/constants.js';
 
 // ============================================================
 //  The title screen and the result screen.
@@ -404,6 +405,7 @@ export class ResultScreen {
       this._row(t('撃破'), String(result.kills)),
       this._row(t('生存時間'), clock(result.time)),
       this._row(t('スコア'), result.score.toLocaleString('en-US'), true),
+      ...this._hurt(result.hurt),
     );
     this.open = true;
     this.el.classList.remove('hidden');
@@ -414,6 +416,31 @@ export class ResultScreen {
     this.open = false;
     this.el.classList.add('hidden');
     return this;
+  }
+
+  /**
+   * The three things that hurt most, with how far off they were.
+   *
+   * Three, not all of them: the answer wanted is "mostly missiles, mostly
+   * from a long way away", which is one decision about the machine. A full
+   * ledger of eleven weapons is a table nobody reads and no decision.
+   *
+   * The distance is what makes it actionable. Losing four hundred to a
+   * gatling at nine metres and losing four hundred to one at ninety are
+   * opposite problems — the first says stop letting things get close, the
+   * second says stop standing still in the open — and the number is the
+   * only thing that tells them apart.
+   */
+  _hurt(list) {
+    if (!Array.isArray(list) || !list.length) return [];
+    const worst = list.slice(0, 3);
+    return [
+      h('div', { class: 'resultsub' }, t('削られた内訳')),
+      ...worst.map((r) => this._row(
+        t(EQUIP_META[r.type]?.label ?? r.type),
+        t('{0} ・ 平均 {1}m', [num(Math.round(r.damage)), Math.round(r.range)]),
+      )),
+    ];
   }
 
   _row(label, value, big = false) {

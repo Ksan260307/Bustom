@@ -23,6 +23,7 @@ import { Session, PHASE, MAX_PLAYERS } from '../net/Session.js';
 import { DEFAULT_RULES, RULE_LIMITS } from '../game/Match.js';
 import { t } from './i18n.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
+import { loadStanding, standingLine } from '../game/Standing.js';
 
 /**
  * Getting into a fight with somebody who is not in the room.
@@ -131,7 +132,12 @@ export class VersusScreen {
       h('div', { class: 'vs-box' },
         h('div', { class: 'vs-head' },
           h('span', { class: 'vs-title' }, 'VERSUS'),
-          h('span', { class: 'vs-sub' }, t('最大 {0} 人', [MAX_PLAYERS]))),
+          h('span', { class: 'vs-sub' }, t('最大 {0} 人', [MAX_PLAYERS])),
+          // Won-lost. A solo run has kept a best score per difficulty since
+          // records existed and a match kept nothing at all, so the mode
+          // that is the point of playing with somebody else was the one
+          // mode with no memory.
+          (this.standingEl = h('span', { class: 'vs-record' }, ''))),
         this.rulesEl,
         this.tabsEl,
         this.steamEl,
@@ -216,9 +222,20 @@ export class VersusScreen {
     return this;
   }
 
+  /** Put the won-lost line up. Read on every open: it changes elsewhere. */
+  _syncStanding() {
+    if (!this.standingEl) return this;
+    const st = loadStanding();
+    this.standingEl.textContent = st.played
+      ? t('通算 {0}', [standingLine(st)])
+      : t('対戦記録なし');
+    return this;
+  }
+
   show() {
     this.open = true;
     this.el.classList.remove('hidden');
+    this._syncStanding();
     if (!DesktopTransport.available) this._note(t('この環境では対戦できません'));
     else if (!rtcAvailable()) this._note(t('インターネット対戦はこの環境では使えません（LANは使えます）'));
     this.render();

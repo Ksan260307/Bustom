@@ -570,6 +570,26 @@ export const EQUIP_META = {
   [EQUIP.SHIELD]: {
     label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6fb7ff,
     colorable: true, bullet: 0x6fb7ff,
+    /**
+     * One barrier, because there was only ever going to be one.
+     *
+     * `_raiseShield` writes `robot.shield`, a single object on the machine.
+     * A second shield plate did not put up a second barrier — it REPLACED
+     * the first one, at full health, which is not nothing but is nothing
+     * like what a player paying a rack slot and 1.4 tonnes for it would
+     * expect. It read as a stacking weapon and behaved as a spare trigger.
+     *
+     * `unique` rather than a special case in the same-kind rule: the reason
+     * you cannot have two is not that two would be too strong, it is that
+     * the barrier is a property of the machine, which is exactly what FLOAT
+     * and GRAVITY are already saying with this flag.
+     *
+     * The BLADE is deliberately not unique. Three of those really is three
+     * times the damage — `_blade` runs per plate — for three times the
+     * drain, which is a plan somebody can commit to, and is the sort of
+     * thing WEAPON_SAME_MAX was written to leave room for.
+     */
+    unique: true,
     ammo: 2, reload: 5.0, interval: 1.2, auto: false,
     speed: 0, mass: 1.4,
     shield: { hp: 90, seconds: 7, ram: 26, reach: 1.1 },
