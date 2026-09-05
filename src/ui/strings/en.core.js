@@ -229,4 +229,15 @@ export const CORE = {
 
   // ---- the places, as read off the table rather than asserted in prose
   '重力': 'Gravity',
+
+  '機体': 'Machine',
+  '相手': 'the other side',
+  'エラー': 'error',
+  'この環境では圧縮データを読めません':
+    'This build cannot read compressed data',
+  'VERSUS ・ 2-4 PLAYERS': 'VERSUS · 2-4 PLAYERS',
+  // A Japanese list is joined with a katakana middle dot; an English one is
+  // not. It reads as one item with punctuation in it otherwise.
+  '・': ' / ',
+  ' ＋ 強化個体': ' + one elite',
 };

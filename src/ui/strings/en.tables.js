@@ -235,4 +235,43 @@ export const TABLES = {
   '左クリック': 'Left click',
   'ホイール押し': 'Middle click',
 
+
+  // ---- what each machine is FOR. One line, about the job rather than the
+  //      parts: the picture already covers the parts.
+  '最小。銃1つと推進だけ。当てられなければ勝てる':
+    'The smallest. One gun and some thrust. Win by not being hit',
+  '二脚の斥候。軽く、素直に歩く': 'A two-legged scout. Light, and it walks honestly',
+  '球体の周りをビットが回る。脚は無い': 'Bits orbiting a marble. No legs at all',
+  'ブレードだけ。近づけなければ何もできない':
+    'A blade and nothing else. Useless until it reaches you',
+  'コアが小さい。同じ重さで最も脆く、最も身軽':
+    'A small core: the frailest thing for its weight, and the quickest',
+  '一本脚で跳ねる。着地の勢いがそのまま次の跳躍になる':
+    'Hops on one leg. What it lands with is what it takes off with',
+  '翼のある高速機。地上に降りない': 'Fast, winged, and never on the ground',
+  '四脚で低く構える。転びにくい': 'Four legs, held low. Hard to knock over',
+  '動かない砲台。射線を通せる場所を選ぶ機体':
+    'A gun that does not move. Pick it for places with lines of fire',
+  '標準的な二脚。迷ったらこれ': 'The ordinary two-legger. Start here',
+  '四脚の中型。安定と速さの中間': 'Four legs, middle weight. Steady and quick at once',
+  '浮遊ビットが自分で撃つ。本体は逃げに徹する':
+    'Floating bits do the shooting. The body does the running',
+  '突撃用の二脚。前に出るためだけの形': 'Built to charge, and shaped for nothing else',
+  '厚い甲羅の四脚。削られながら前に出る':
+    'A thick shell on four legs. It advances while being worn down',
+  '重二脚。踏み出しは遅いが、当たれば終わる':
+    'Heavy and two-legged. Slow to start, final on contact',
+  '六脚。足場を選ばず、どこでも立てる': 'Six legs. It will stand up anywhere',
+  '大型の浮遊機。積載を火力に置き換えた形':
+    'A large hoverer that spent its whole payload on guns',
+  '飛行大型機。真上から撃つ': 'Large and airborne. It shoots from directly above',
+  'ほぼコアだけの二脚。同じ重さで最も硬い':
+    'Nearly all core, and it walks. The toughest thing for its weight',
+  '八脚の長胴。作れる上限に近い一機':
+    'A long body on eight legs — near the largest the game allows',
+  '最重量の二脚。近づかれるまでは無敵':
+    'The heaviest two-legger. Untouchable until something gets close',
+  '八脚の巨体。歩く要塞': 'Eight legs and an enormous body. A fortress that walks',
+  '不動の要塞。四隅の砲塔で全周を撃つ':
+    'It does not move. Four corner turrets cover every angle',
 };

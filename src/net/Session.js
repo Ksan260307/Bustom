@@ -324,7 +324,7 @@ export class Session {
      * nobody left to watch it.
      */
     if (this.phase === PHASE.FIGHT) {
-      this._notify(t('{0}が抜けました（CPUが引き継ぎます）', [p?.name ?? '相手']));
+      this._notify(t('{0}が抜けました（CPUが引き継ぎます）', [p?.name ?? t('相手')]));
       if (!this.roster.some((x) => x.here)) this._setPhase(PHASE.OVER);
     } else if (this.phase === PHASE.LOBBY && !this.roster.some((x) => x.here && x.id !== this.id)) {
       this._notify(t('相手が抜けました'));

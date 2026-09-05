@@ -283,4 +283,16 @@ export const EDITOR = {
   場所: 'Arena',
   '⌨ キー設定': '⌨ Controls',
 
+
+  // ---- found by the rewritten translation check, which reads every
+  //      Japanese literal in src/ rather than six files it was told about
+  '極小': 'TINY',
+  '小型': 'SMALL',
+  '中型': 'MEDIUM',
+  '大型': 'LARGE',
+  '超大型': 'HUGE',
+  '選択 / 移動': 'Select / move',
+  '組む': 'Build',
+  '呼び出す': 'Bring in',
+  '微調整': 'Nudge',
 };

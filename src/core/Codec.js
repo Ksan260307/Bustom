@@ -35,6 +35,8 @@
 //  size with two orders of magnitude to spare.
 // ============================================================
 
+import { t } from '../ui/i18n.js';
+
 /** Deflated, base64url. */
 export const DOC_PREFIX = 'BLOZ1:';
 /** Not deflated — for an environment with no CompressionStream. */
@@ -115,7 +117,7 @@ export async function unpackDoc(text) {
   const raw = s.startsWith(DOC_PREFIX_RAW);
   const bytes = fromBase64Url(s.slice(DOC_PREFIX.length));
   if (raw) return JSON.parse(new TextDecoder().decode(bytes));
-  if (!hasCompression()) throw new Error('この環境では圧縮データを読めません');
+  if (!hasCompression()) throw new Error(t('この環境では圧縮データを読めません'));
   return JSON.parse(new TextDecoder().decode(await inflate(bytes)));
 }
 

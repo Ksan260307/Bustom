@@ -181,7 +181,7 @@ export class ShareDialog {
     const assembly = this.app.assembly;
     const info = await measureShare(assembly);
     this.code = info.code;
-    this.titleEl.textContent = t('{0}: {1}', [info.isPart ? 'パーツ' : '機体', info.name]);
+    this.titleEl.textContent = t('{0}: {1}', [info.isPart ? t('パーツ') : t('機体'), info.name]);
     this.codeEl.value = info.code;
 
     try {

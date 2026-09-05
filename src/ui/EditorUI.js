@@ -76,7 +76,10 @@ const BULLET_COLORS = [
 /** How a part reads in a list: its attribute if it has one, else its label. */
 function partName(p) {
   if (p.kind === 'bone') return t(BONE_META[p.boneType].label);
-  if (p.kind === 'equip') return EQUIP_META[p.equipType]?.label ?? t(p.label);
+  // Through the translator like everything else beside it. The two lines
+  // around this one had it and this one did not, so an English editor
+  // listed every plate by its Japanese name.
+  if (p.kind === 'equip') return t(EQUIP_META[p.equipType]?.label ?? p.label);
   return t(p.label);
 }
 

@@ -246,7 +246,7 @@ export class Help {
       h('h4', {}, t('寸法と加工')),
       para(t('ブロックの寸法は XYZ 個別に {0}〜{1} の範囲で変えられます。', [SIZE_MIN, SIZE_MAX]),
         h('br'),
-        t('中身は 1辺あたり {0} の細かさで削る・盛る・塗るができ、', [VOX_LEVELS.map((n) => `1/${n}`).join('・')]),
+        t('中身は 1辺あたり {0} の細かさで削る・盛る・塗るができ、', [VOX_LEVELS.map((n) => `1/${n}`).join(t('・'))]),
         t('ブラシは立方体です。')),
       para(t('「盛る」でブロックの外側をクリックすると、その方向にブロックが 0.25 伸びます。')),
       para(h('b', {}, t('形を変えると、そのブロックの中身は作り直されます')),
@@ -453,7 +453,7 @@ export class Help {
     const waves = [1, 3, 5, 8].map((n) => {
       const specs = SoloRun.waveSpecs(n);
       const names = [...new Set(specs.map((x) => t(x.label)))].join(' / ');
-      return [`WAVE ${n}`, t('{0}機（{1}）{2}', [specs.length, names, specs[0].ace ? ' ＋ 強化個体' : ''])];
+      return [`WAVE ${n}`, t('{0}機（{1}）{2}', [specs.length, names, specs[0].ace ? t(' ＋ 強化個体') : ''])];
     });
     return [
       h('h4', {}, t('難易度')),

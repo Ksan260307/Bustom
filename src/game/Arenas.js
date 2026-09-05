@@ -125,11 +125,16 @@ const key = (x, z) => `${at(x)}|${at(z)}`;
 /**
  * One quadrant, turned about the centre into four.
  *
+ * Exported, though nothing in the game calls it from outside this file: the
+ * stage editor emits source that USES it, and until now nothing checked
+ * that the source it emits can be read back. A round-trip test needs the
+ * same helper the pasted code would find. See tests/stage.layout.test.js.
+ *
  * A pinwheel: what you see ahead of you from your own corner is what the
  * machine opposite sees from theirs, turned. Right for anywhere whose
  * shape is about crossing — a ring of cover, a spread of outcrops.
  */
-function turn4(spec) {
+export function turn4(spec) {
   const out = [];
   const seen = new Set();
   for (let q = 0; q < 4; q++) {
@@ -156,8 +161,11 @@ function turn4(spec) {
  *
  * A grid. Rotation gives a pinwheel, and a pinwheel of shelving is a maze —
  * a yard wants its aisles straight and parallel, all four quarters of it.
+ *
+ * Exported for the same reason `turn4` is: the stage editor emits source
+ * that calls it.
  */
-function mirror4(spec) {
+export function mirror4(spec) {
   const out = [];
   const seen = new Set();
   for (const sx of [1, -1]) {
@@ -191,13 +199,44 @@ function line(x, z, dx, dz, count, r, h, step = 2) {
 const one = (x, z, r, h) => [[at(x), at(z), r, h]];
 
 /**
+ * Mirrored in both axes, for things that sit in the air.
+ *
+ * ---- this did not exist, and was being called
+ *
+ * `toSource()` writes `...{symmetry}y([...])` for floaters and platforms,
+ * so a mirrored arena — the city and the works are both mirrored — emitted
+ * `...mirror4y([...])`. There was no such function. Pasting the stage
+ * editor's own output for either of those two places into this file gave a
+ * ReferenceError at module load: the game would not start.
+ *
+ * It had been that way since the editor was written, because nothing
+ * anywhere read the emitted text back. tests/stage.layout.test.js does now,
+ * by running it through the same helpers the pasted code would find.
+ */
+export function mirror4y(spec) {
+  const out = [];
+  const seen = new Set();
+  for (const sx of [1, -1]) {
+    for (const sz of [1, -1]) {
+      for (const [x, y, z, ...rest] of spec) {
+        const k = `${key(x * sx, z * sz)}|${y}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push([at(x * sx), y, at(z * sz), ...rest]);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * The same four ways up, for things that sit in the air.
  *
  * Platforms and floaters carry a height as well, and it has to survive the
  * turn — a staircase that spirals is a staircase; one whose steps land at
  * random heights is scaffolding.
  */
-function turn4y(spec) {
+export function turn4y(spec) {
   const out = [];
   const seen = new Set();
   for (let q = 0; q < 4; q++) {

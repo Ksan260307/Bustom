@@ -1,6 +1,7 @@
 import { ARENAS, ARENA_ORDER, CELL, GAUGE } from '../game/Arenas.js';
 import {
   readArena, mirrorsOf, spawnPoints, spawnClear, faults, toSource, snap, SYMMETRIES,
+  planScale, toScreen, toWorld, pickAt,
 } from './Layout.js';
 
 // ============================================================
@@ -163,18 +164,21 @@ class StageEditor {
     this.draw();
   }
 
-  /** Metres to pixels, and back. The arena always fills the view. */
-  get scale() {
-    return (Math.min(this.w, this.h) / 2 - VIEW.pad) / this.layout.radius;
+  /**
+   * The plan geometry, as a plain object.
+   *
+   * The arithmetic itself lives in Layout.js next to the rules and the
+   * tests; what stays here is the canvas that has a width.
+   */
+  get view() {
+    return { w: this.w, h: this.h, radius: this.layout.radius, pad: VIEW.pad };
   }
 
-  toScreen(x, z) {
-    return [this.w / 2 + x * this.scale, this.h / 2 + z * this.scale];
-  }
+  get scale() { return planScale(this.view); }
 
-  toWorld(px, py) {
-    return { x: (px - this.w / 2) / this.scale, z: (py - this.h / 2) / this.scale };
-  }
+  toScreen(x, z) { return toScreen(this.view, x, z); }
+
+  toWorld(px, py) { return toWorld(this.view, px, py); }
 
   _bindCanvas() {
     const at = (e) => {
@@ -214,24 +218,22 @@ class StageEditor {
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Delete' && this.hover >= 0) { this._erase(this.hover); this.draw(); }
-      const n = TOOLS.indexOf(e.key);
-      if (e.key === '1') { this.tool = 'place'; this._syncPanel(); }
-      if (e.key === '2') { this.tool = 'move'; this._syncPanel(); }
-      if (e.key === '3') { this.tool = 'erase'; this._syncPanel(); }
-      if (n >= 0) { this.tool = TOOLS[n]; this._syncPanel(); }
+      // 1, 2, 3 pick the tool, in the order they are listed.
+      //
+      // This used to have a fourth line under these — `TOOLS.indexOf(e.key)`
+      // — which could only ever match if somebody pressed a key called
+      // "place". It was dead from the moment it was written, and it read
+      // like the real mechanism while the three lines above it did the work.
+      const n = Number(e.key) - 1;
+      if (Number.isInteger(n) && n >= 0 && n < TOOLS.length) {
+        this.tool = TOOLS[n];
+        this._syncPanel();
+      }
     });
   }
 
   /** Which piece is under a point, or -1. */
-  _pick(x, z) {
-    let best = -1;
-    let gap = Infinity;
-    this.layout.pieces.forEach((p, i) => {
-      const d = Math.max(Math.abs(p.x - x), Math.abs(p.z - z));
-      if (d <= p.r + 1 && d < gap) { gap = d; best = i; }
-    });
-    return best;
-  }
+  _pick(x, z) { return pickAt(this.layout.pieces, x, z); }
 
   /**
    * Put one down, and its partners with it.
