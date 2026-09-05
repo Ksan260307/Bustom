@@ -68,6 +68,20 @@ export const PAD_BINDINGS = {
   lockRight: [PAD_BUTTON.RIGHT],
   reset: [PAD_BUTTON.NORTH],
   camera: [PAD_BUTTON.SELECT],
+  /*
+   * The three that a controller could not reach at all.
+   *
+   * `layerA` / `layerB` / `layerC` sit in the "system" group next to
+   * `reset`, which HAS a button — so a pad could respawn and could not
+   * change layer, with no note anywhere saying that was deliberate.
+   *
+   * Four of the sixteen buttons in PAD_BUTTON were unused, which is
+   * exactly enough. The d-pad's up and down are the natural home: left
+   * and right are already the lock, so the other two axes stay together.
+   */
+  layerA: [PAD_BUTTON.UP],
+  layerB: [PAD_BUTTON.DOWN],
+  layerC: [PAD_BUTTON.START],
 };
 
 /** How far a stick must move before it counts as moved at all. */
@@ -105,8 +119,52 @@ export function stick(x, y, dead = STICK_DEADZONE, expo = 0.5) {
   return { x: x * k, y: y * k, mag: curved };
 }
 
+/** A copy nobody else's edits can reach. */
+export const defaultPadBindings = () => Object.fromEntries(
+  Object.entries(PAD_BINDINGS).map(([k, v]) => [k, [...v]]),
+);
+
+/**
+ * Which pad button an action is on, or -1.
+ *
+ * Reading order rather than storage order: the first button listed is the
+ * one the help screen names.
+ */
+export const padButtonFor = (bindings, action) => bindings?.[action]?.[0] ?? -1;
+
+/**
+ * What a pad button is called where somebody will read it.
+ *
+ * The face buttons are named by position rather than by letter, because
+ * the letter depends on whose controller it is and the position does not.
+ */
+export const PAD_LABEL = {
+  [PAD_BUTTON.SOUTH]: '下ボタン',
+  [PAD_BUTTON.EAST]: '右ボタン',
+  [PAD_BUTTON.WEST]: '左ボタン',
+  [PAD_BUTTON.NORTH]: '上ボタン',
+  [PAD_BUTTON.L1]: 'L1',
+  [PAD_BUTTON.R1]: 'R1',
+  [PAD_BUTTON.L2]: 'L2',
+  [PAD_BUTTON.R2]: 'R2',
+  [PAD_BUTTON.SELECT]: 'SELECT',
+  [PAD_BUTTON.START]: 'START',
+  [PAD_BUTTON.L3]: 'L3',
+  [PAD_BUTTON.R3]: 'R3',
+  [PAD_BUTTON.UP]: '十字上',
+  [PAD_BUTTON.DOWN]: '十字下',
+  [PAD_BUTTON.LEFT]: '十字左',
+  [PAD_BUTTON.RIGHT]: '十字右',
+};
+
+/** The name of the button an action sits on, or a dash. */
+export const padLabelFor = (bindings, action) => {
+  const i = padButtonFor(bindings, action);
+  return i < 0 ? '—' : (PAD_LABEL[i] ?? `#${i}`);
+};
+
 export class GamepadReader {
-  constructor({ bindings = PAD_BINDINGS } = {}) {
+  constructor({ bindings = defaultPadBindings() } = {}) {
     this.bindings = bindings;
     /** Index of the pad being used, or -1. */
     this.index = -1;
@@ -123,6 +181,26 @@ export class GamepadReader {
     this.lookMagnitude = 0;
     /** True on any frame a pad has been touched. */
     this.active = false;
+  }
+
+  /**
+   * Which button is being held right now, or -1.
+   *
+   * For the binding screen, which has to ask "what did they just press"
+   * rather than "is this action down" — the whole point being that the
+   * action is what is about to change. The lowest index wins when two are
+   * held, which makes a two-button squeeze deterministic rather than
+   * whichever the browser listed first.
+   */
+  downButton() {
+    const pad = this._pads()[this.index] ?? this._pads().find((p) => p);
+    if (!pad) return -1;
+    for (let i = 0; i < pad.buttons.length; i++) {
+      const b = pad.buttons[i];
+      const on = typeof b === 'object' ? (b.pressed || (b.value ?? 0) > TRIGGER_POINT) : b > 0.5;
+      if (on) return i;
+    }
+    return -1;
   }
 
   /** Whether the platform offers gamepads at all. */

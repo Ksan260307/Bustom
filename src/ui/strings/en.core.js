@@ -250,4 +250,17 @@ export const CORE = {
     'Made by a newer build than this one ({0} > {1})',
   '{0}が多すぎます（{1} / 上限 {2}）': 'Too many {0}: {1}, and the limit is {2}',
   '細かさの値が正しくありません（{0}）': 'That is not a sculpting resolution ({0})',
+
+  // ---- the controller, which could not be changed or even read
+  '下ボタン': 'Bottom',
+  '右ボタン': 'Right',
+  '左ボタン': 'Left',
+  '上ボタン': 'Top',
+  '十字上': 'D-pad up',
+  '十字下': 'D-pad down',
+  '十字左': 'D-pad left',
+  '十字右': 'D-pad right',
+  'パッドのボタンを押してください': 'Press a button on the controller',
+  'パッドの入力がありませんでした': 'Nothing was pressed',
+  '押しながらパッドのボタンを押すと割り当て直します': 'Click, then press a controller button to move it',
 };

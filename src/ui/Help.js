@@ -4,7 +4,7 @@ import {
   SIZE_MIN, SIZE_MAX, BONE_GAIN_MAX,
 } from '../core/constants.js';
 import { SHAPE_GROUPS, SHAPES } from '../core/Shapes.js';
-import { ACTION_GROUPS, ACTION_LABEL, keyLabel } from '../zmf/InputManager.js';
+import { ACTION_GROUPS, ACTION_LABEL, keyLabel, padLabel } from '../zmf/InputManager.js';
 import {
   SoloRun, SOLO_RULES, SOLO_STAGES, SOLO_WAVES,
   DIFFICULTIES, DIFFICULTY_ORDER, powerAt,
@@ -403,10 +403,17 @@ export class Help {
     const input = this.app.input;
     return [
       h('h4', {}, t('操作')),
+      // Keys and pad buttons on the same row.
+      //
+      // The pad map was a constant with no screen anywhere: the only way to
+      // find out what a button did was to press it and watch. This table is
+      // generated from the bindings, so it was already showing every key —
+      // it simply had no column for the other half of the controls.
       ...ACTION_GROUPS.flatMap((g) => [
         h('h5', {}, t(g.label)),
         keyTable(g.actions.map((a) => [
-          input.keysFor(a).slice(0, 2).map(keyLabel),
+          [...input.keysFor(a).slice(0, 2).map(keyLabel), padLabel(input.pad, a)]
+            .filter((x) => x && x !== '—'),
           t(ACTION_LABEL[a] ?? a),
         ])),
       ]),

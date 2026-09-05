@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { deadzone, expoCurve, clamp } from './math.js';
 import { t } from '../ui/i18n.js';
-import { GamepadReader } from './Gamepad.js';
+import { GamepadReader, defaultPadBindings, padLabelFor } from './Gamepad.js';
 
 // ============================================================
 //  ZMF §8 : Input Management
@@ -149,6 +149,9 @@ const KEY_NAMES = {
 const MOUSE_NAMES = ['左クリック', 'ホイール押し', '右クリック'];
 
 /** A key code as a human would say it. */
+/** What the pad button for an action is called, or a dash. */
+export function padLabel(pad, action) { return padLabelFor(pad?.bindings, action); }
+
 export function keyLabel(code) {
   if (!code) return '—';
   if (code.startsWith('Mouse')) {
@@ -500,6 +503,7 @@ export class InputManager {
   }
 
   resetBindings() {
+    if (this.pad) this.pad.bindings = defaultPadBindings();
     this.bindings = sanitiseBindings(null);
     this.toolBindings = Object.fromEntries(
       Object.entries(DEFAULT_TOOL_BINDINGS).map(([k, v]) => [k, [...v]]),
@@ -507,6 +511,34 @@ export class InputManager {
     this.onBindingsChanged(this.bindings);
     return this;
   }
+
+  /**
+   * Put an action on a pad button, taking it off whoever had it.
+   *
+   * The keyboard has had this since key config existed; the pad had a
+   * constant with no screen and no store, so a controller player was stuck
+   * with whatever was decided for them. Same rules as a key: one button
+   * does one job, and the row it is taken from is reported so the screen
+   * can say so.
+   *
+   * @returns {string|null} whose button this used to be
+   */
+  bindPad(action, button) {
+    if (!this.pad?.bindings || !ACTIONS.includes(action)) return null;
+    const map = this.pad.bindings;
+    let stolen = null;
+    for (const [other, list] of Object.entries(map)) {
+      if (other === action || !list.includes(button)) continue;
+      map[other] = list.filter((b) => b !== button);
+      stolen = other;
+    }
+    map[action] = [button];
+    this.onBindingsChanged(this.bindings);
+    return stolen;
+  }
+
+  /** Which button an action is on, or -1. */
+  padButton(action) { return this.pad?.bindings?.[action]?.[0] ?? -1; }
 
   /** Only the rows that differ from the factory layout are worth saving. */
   bindingsToJSON() {
@@ -527,11 +559,29 @@ export class InputManager {
       }
     }
     if (Object.keys(tools).length) out.__tools = tools;
+    // And the pad, under its own key for the same reason the tools have
+    // one: a file written before the pad was rebindable simply has none.
+    const pad = {};
+    const base = defaultPadBindings();
+    for (const [action, codes] of Object.entries(this.pad?.bindings ?? {})) {
+      const was = base[action] ?? [];
+      if (codes.length !== was.length || codes.some((c, i) => c !== was[i])) pad[action] = codes;
+    }
+    if (Object.keys(pad).length) out.__pad = pad;
     return out;
   }
 
   loadBindings(raw) {
-    const { __tools: tools, ...fight } = raw ?? {};
+    const { __tools: tools, __pad: pad, ...fight } = raw ?? {};
+    if (this.pad) {
+      const base = defaultPadBindings();
+      for (const [action, codes] of Object.entries(pad ?? {})) {
+        if (base[action] && Array.isArray(codes)) {
+          base[action] = codes.filter((c) => Number.isInteger(c));
+        }
+      }
+      this.pad.bindings = base;
+    }
     this.bindings = sanitiseBindings({ ...DEFAULT_BINDINGS, ...fight });
     this.toolBindings = Object.fromEntries(
       Object.entries(DEFAULT_TOOL_BINDINGS).map(([k, v]) => [
