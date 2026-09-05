@@ -330,7 +330,7 @@ export class SortieScreen {
     // The heading for the three columns, so the numbers are numbers of
     // something rather than three numbers.
     this.pickerEl.replaceChildren(
-      h('div', { class: 'sortiehead' },
+      h('div', { class: 'sortiestatshead' },
         h('span', { class: 'pl' }, t('機体')),
         h('span', { class: 'pstats' },
           h('b', {}, t('耐久')), h('i', {}, t('推力比')), h('u', {}, t('脚'))),

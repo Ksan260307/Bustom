@@ -3,7 +3,15 @@ import * as THREE from 'three';
 /** Scratch, so drawing the read-out allocates nothing per frame. */
 const _right = new THREE.Vector3();
 import { clamp01, damp, lerp } from '../zmf/math.js';
-import { LOCK_COLOR } from '../core/constants.js';
+import { LOCK_COLOR, SEAT_CSS } from '../core/constants.js';
+
+/**
+ * Which colour a seat is drawn in.
+ *
+ * Falls back to the accent for anything that is not a numbered seat — a
+ * solo run has no seats, and its one opponent colour is not a seat colour.
+ */
+const seatColor = (seat) => SEAT_CSS[seat] ?? LOCK_COLOR;
 import { t } from '../ui/i18n.js';
 
 // ============================================================
@@ -368,17 +376,24 @@ export class Hud {
     }
 
     // ---- the machines
+    //
+    // In a match, each one in its seat's colour. Four machines could be on
+    // the field and the only thing telling them apart was the paint their
+    // owners happened to choose, so two people who both liked blue were two
+    // blue dots. A lock still overrides it: which one you are aiming at is
+    // the more urgent question.
     for (const target of s.targets ?? []) {
       place(target.position.x, target.position.z, at);
       const locked = s.lock && s.lock === target;
-      ctx.fillStyle = locked ? '#ffd166' : '#ff6a5c';
+      const seat = s.match ? (target.seat ?? -1) : -1;
+      ctx.fillStyle = locked ? '#ffd166' : (seat >= 0 ? seatColor(seat) : '#ff6a5c');
       ctx.beginPath();
       ctx.arc(at[0], at[1], locked ? 4.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // ---- and the player, always in the middle, always pointing up
-    ctx.fillStyle = '#8ae8ff';
+    ctx.fillStyle = s.match ? seatColor(s.match.seat) : '#8ae8ff';
     ctx.beginPath();
     ctx.moveTo(cx, cy - 6);
     ctx.lineTo(cx + 4.2, cy + 4.5);
@@ -659,13 +674,13 @@ export class Hud {
         const x = baseX + (i - (m.wins - 1) / 2) * (pip + gap);
         ctx.beginPath();
         ctx.arc(x, top + 16, pip / 2, 0, TAU);
-        ctx.fillStyle = i < m.score[seat] ? (seat === m.seat ? '#4fd2ff' : '#ff8a5c') : '#2a3a48';
+        ctx.fillStyle = i < m.score[seat] ? seatColor(seat) : '#2a3a48';
         ctx.fill();
       }
       const label = m.names?.[seat] ?? `P${seat + 1}`;
       ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
       ctx.globalAlpha = seat === m.watching ? 0.95 : 0.5;
-      ctx.fillStyle = seat === m.seat ? '#4fd2ff' : '#dff0ff';
+      ctx.fillStyle = seat === m.seat ? seatColor(seat) : '#dff0ff';
       ctx.fillText(label.slice(0, 10), baseX, top + 34);
     }
 
@@ -1120,6 +1135,9 @@ export class Hud {
 
   _drawSpeedLines(s, ctx) {
     // The shader owns the real speed lines; this is the horizon tell.
+    // Off entirely for somebody who asked for less motion: it is the only
+    // thing on the read-out that exists to convey movement and nothing else.
+    if (this.speedLines === false) return;
     const tel = s.telemetry;
     if (tel.speed < 22) return;
     const a = clamp01((tel.speed - 22) / 26) * 0.20;
