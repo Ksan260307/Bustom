@@ -253,19 +253,41 @@ export class KineticFeedback {
   fire(weight = 0.5, mine = true, voice = 'fire-light') {
     if (!this.audible) return;
     const w = clamp01(weight);
+    /*
+     * `voice` used to be a sample name and is now the whole shape — see
+     * WEAPON_VOICE. A bare string is still accepted, because the fallback
+     * path below hands one in and because a caller that only knows a
+     * recording should still get a shot rather than an exception.
+     */
+    const v = typeof voice === 'string' ? { sample: voice } : (voice ?? {});
+    const snap = v.snap ?? 1;
+    const body = v.body ?? 0.6;
+    const room = v.room ?? 1;
+
     this._burst({
       gain: (mine ? 0.20 : 0.10) * (0.55 + w * 0.7),
-      from: 2600 - w * 1200,
-      to: 320 - w * 160,
-      life: 0.05 + w * 0.09,
+      // Brightness is the weapon's, not only the weight's. Two guns that
+      // hit about as hard used to make exactly the same noise.
+      from: (2600 - w * 1200) * snap,
+      to: (320 - w * 160) * snap,
+      life: (0.05 + w * 0.09) * room,
       q: 0.7,
     });
-    if (w > 0.5) this._thump({ gain: 0.14 * w, from: 160, to: 55, life: 0.10 + w * 0.1 });
+    // The low end under it, which is what a launcher is mostly made of and
+    // a gatling round has none of. It was gated on weight alone, so
+    // anything light had no body whatever kind of weapon it was.
+    const thump = body * (0.35 + w * 0.8);
+    if (thump > 0.25) {
+      this._thump({
+        gain: 0.14 * thump, from: 160 * (0.7 + body * 0.5), to: 55, life: (0.10 + w * 0.1) * room,
+      });
+    }
     // Barely pitched at all now. The pitch shifting was standing in for
     // having only two recordings, and a rifle played fast is a rifle played
-    // fast — it does not become a different gun.
-    if (!this._sample(voice, (mine ? 0.62 : 0.3) * (0.55 + w * 0.55), 0.98)) {
-      this._sample('fire-light', (mine ? 0.5 : 0.26) * (0.5 + w * 0.6), 1.1 - w * 0.2);
+    // fast — it does not become a different gun. That is still true, and it
+    // is why the differences above are in the SHAPE rather than the rate.
+    if (!this._sample(v.sample ?? 'fire-light', (mine ? 0.62 : 0.3) * (0.55 + w * 0.55), 0.98)) {
+      this._sample('fire-light', (mine ? 0.5 : 0.26) * (0.5 + w * 0.6), 0.98);
     }
   }
 

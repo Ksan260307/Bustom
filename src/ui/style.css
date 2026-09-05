@@ -1792,6 +1792,30 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 }
 .sortiepick .ps { font-size: 8px; letter-spacing: 0.1em; opacity: 0.45; }
 
+/* The three numbers a machine is chosen by, on the tile.
+
+   The spec panel only ever described the machine that was open on the
+   bench, so comparing eight saved slots and twenty-three presets meant
+   opening them one at a time and remembering. This screen is where the
+   choice is made, so this is where they belong.
+
+   The heading spans the whole grid, because it is a heading and not a
+   twenty-fourth machine. */
+.sortiehead {
+  grid-column: 1 / -1;
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 8px; letter-spacing: 0.1em; opacity: 0.5;
+  padding: 2px 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sortiehead .pl { flex: 1; }
+.sortiepick .pstats, .sortiehead .pstats {
+  display: flex; gap: 4px; font-size: 8px; font-style: normal;
+  letter-spacing: 0; opacity: 0.75; font-variant-numeric: tabular-nums;
+}
+.sortiepick .pstats b { color: var(--accent); font-weight: 600; }
+.sortiepick .pstats i, .sortiehead .pstats i { font-style: normal; }
+.sortiepick .pstats u, .sortiehead .pstats u { text-decoration: none; opacity: 0.7; }
+
 
 /* ---------------------------------------------------------- options
 

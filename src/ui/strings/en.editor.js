@@ -295,4 +295,6 @@ export const EDITOR = {
   '組む': 'Build',
   '呼び出す': 'Bring in',
   '微調整': 'Nudge',
+  '{0}個のパーツを削除します。よろしいですか？':
+    'This deletes {0} parts. Are you sure?',
 };

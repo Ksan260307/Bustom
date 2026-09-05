@@ -296,6 +296,7 @@ export class App {
       hasWork: () => this.dirty || !!this.draft(),
     });
     this.overlay.append(this.crash.el);
+    this._wireInterfaceSound();
 
     /** The frame-rate read-out. Off by default; see the options screen. */
     this.fpsEl = h('div', { id: 'fps', class: 'hidden' });
@@ -711,6 +712,46 @@ export class App {
    */
   _savedFire() {
     try { return localStorage.getItem(FIRE_KEY) === '1'; } catch { return false; }
+  }
+
+  /**
+   * The interface makes a sound.
+   *
+   * `feedback.ui()` existed, three samples were cut for it and packaged,
+   * and it was called from exactly two places — both in Title.js. So the
+   * front page clicked and every other screen in the game was silent: the
+   * whole editor, the settings, the key bindings, sharing, replays, the
+   * pause menu. `ui-back` was cut, packaged, registered in the kit, and
+   * played by nothing at all.
+   *
+   * One delegated listener rather than fifty-six call sites. Every button
+   * on the overlay is a button; whether it closes something is a fact about
+   * the button, and the button already says so — it is the one that reads
+   * "close", "back", or carries the ✕. So this reads what is there rather
+   * than asking every screen to remember to say it, which is the version
+   * that would have been half-done again by the next screen.
+   *
+   * Capture phase, so a handler that stops the event does not also stop the
+   * sound. Output only: it changes nothing and decides nothing.
+   */
+  _wireInterfaceSound() {
+    const BACK = new Set(['✕', '×', t('閉じる'), t('戻る'), t('やめる'), t('抜ける')]);
+    this.overlay.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('button, .toolbtn, .menuitem');
+      if (!btn || btn.disabled) return;
+      const label = (btn.textContent ?? '').trim();
+      const back = BACK.has(label) || btn.dataset.back === 'true';
+      this.field?.feedback?.ui?.(back ? 'back' : 'select');
+    }, true);
+    // And moving through a list with the keyboard, which is the other half
+    // of what `ui-move` is for.
+    this.overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown'
+        || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        this.field?.feedback?.ui?.('move');
+      }
+    }, true);
+    return this;
   }
 
   setArena(arenaId) {

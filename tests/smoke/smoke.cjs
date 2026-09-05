@@ -230,6 +230,15 @@ const CHECKS = [
     a.loadPreset('biped', { ask: false });
     a.goTitle();
     a.setMode('field');
+    // Said rather than inherited. This ran in whatever arena the last check
+    // happened to leave behind, which was harmless while every arena was
+    // the same place with a different backdrop — and stopped being harmless
+    // the moment three of them grew platforms that travel and five of them
+    // stopped sharing a gravity.
+    //
+    // The salt flat, for the same reason the stride check picks it: this
+    // measures a leg meeting the ground, and it wants ground, not cover.
+    a.field.setArena('flats');
     const r = a.field.player;
     a.input.enabled = true;
     const real = r.animator.plantFeet;
@@ -255,7 +264,14 @@ const CHECKS = [
           const tip = r.rig.limbs[0].chain[r.rig.limbs[0].chain.length - 1];
           const v = new (Object.getPrototypeOf(r.position).constructor)(0, tip.length / 2, 0);
           tip.far.localToWorld(v);
-          feet.push(v.y - a.field.world.surfaceAt(v.x, v.z, v.y + 40));
+          // From the HIP, which is what the game asks with. Asking from
+          // forty metres above the foot finds anything under that — and
+          // once three of the arenas grew platforms that travel, "anything
+          // under that" included a gantry thirty metres up, which read as
+          // a foot thirty metres off the ground.
+          feet.push(v.y - a.field.world.surfaceAt(
+            v.x, v.z, r.rig.limbs[0].root.joint.getWorldPosition(
+              new (Object.getPrototypeOf(r.position).constructor)()).y));
         }
         r.rig.limbs.forEach((l, k) => prev[k].copy(l.root.joint.quaternion));
       }
@@ -854,7 +870,11 @@ const CHECKS = [
     const gone = document.getElementById('versus').classList.contains('hidden');
 
     return {
-      ok: row && shown && tabs.length === 4 && rules.length === 3 && moved && gone,
+      // Four rules now, not three: WHERE it happens joined round length,
+      // first-to and player count. It used whatever arena the host last
+      // wandered into in free play, which made the one mode where the
+      // choice has stakes the one mode that could not make it.
+      ok: row && shown && tabs.length === 4 && rules.length === 4 && moved && gone,
       note: 'on the front page ' + row + ', ways in [' + tabs.join('/')
         + '], rules [' + rules.join('/') + '] adjustable ' + moved
         + ', closes ' + gone,
@@ -2021,7 +2041,10 @@ const CHECKS = [
     const hi = Math.max(...heights);
     a.goTitle();
     return {
-      ok: heights.length === 20 && lo > 0.5 && hi > lo * 5,
+      // Counted off the roster rather than written down: this said 20 for
+      // as long as there were 20, and then said 20.
+      ok: heights.length === a.PRESET_LIST.length && heights.length >= 23
+        && lo > 0.5 && hi > lo * 5,
       note: heights.length + ' presets, ' + lo.toFixed(1) + 'm to ' + hi.toFixed(1)
         + 'm (×' + (hi / lo).toFixed(1) + ')',
     };

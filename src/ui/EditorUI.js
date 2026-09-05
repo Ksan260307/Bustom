@@ -492,11 +492,11 @@ export class EditorUI {
           h('p', {}, t('④ 右上の「テスト」で動かしてみる')),
         ),
         h('div', { class: 'row draftrow' },
-          h('button', {
+          h('button', { title: t('案内を閉じて編集をはじめる'),
             class: 'primary',
             onClick: () => this.foldFirstRun(),
           }, t('はじめる')),
-          h('button', {
+          h('button', { title: t('使い方の画面を開く'),
             onClick: () => { this.foldFirstRun(); this.help.show('start'); },
           }, t('もっと詳しく')),
         ),
@@ -515,14 +515,14 @@ export class EditorUI {
         h('div', { class: 'drafthead' }, t('前回の作業が残っています')),
         this.draftWhen,
         h('div', { class: 'row draftrow' },
-          h('button', {
+          h('button', { title: t('保存せずに閉じたときの続きから再開する'),
             class: 'primary',
             // Folded only if it worked: a restore that failed used to hide
             // the offer to try again.
             onClick: async () => { if (await this.app.restoreDraft()) this.foldDraft(); },
           }, t('復元する')),
-          h('button', { onClick: () => this.foldDraft() }, t('あとで')),
-          h('button', {
+          h('button', { title: t('この案内をいまは閉じる。作業を始めると自動で消える'), onClick: () => this.foldDraft() }, t('あとで')),
+          h('button', { title: t('前回の作業を捨てて、まっさらから始める'),
             class: 'danger',
             onClick: () => { this.app.forgetDraft(); this.foldDraft(); },
           }, t('破棄')),
@@ -567,26 +567,26 @@ export class EditorUI {
     this.titleBtn = h('button', {
       class: 'ghost', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
     }, t('⌂ タイトル'));
-    this.editBtn = h('button', { class: 'active', onClick: () => app.setMode('edit') }, 'EDIT');
-    this.partBtn = h('button', { onClick: () => app.openPartEditor() }, t('パーツ編集'));
-    this.testBtn = h('button', { class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
+    this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active', onClick: () => app.setMode('edit') }, 'EDIT');
+    this.partBtn = h('button', { title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
+    this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
 
     this.undoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
     this.redoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
 
     this.fileMenu = h('div', { class: 'menupop hidden' },
-      h('button', {
+      h('button', { title: t('編集中の機体を上書き保存（Ctrl+S）'),
         onClick: async () => { await app.save(); this._closeMenus(); },
       }, t('保存（上書き）')),
-      h('button', {
+      h('button', { title: t('名前を付けて別枠に保存する。8枠まで'),
         onClick: () => {
           const name = window.prompt(t('名前を付けて保存'), app.assembly.name);
           if (name !== null) app.saveAs(name);
           this._closeMenus();
         },
       }, t('名前を付けて保存…')),
-      h('button', { onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
-      h('button', {
+      h('button', { title: t('最後に上書き保存した機体を開く'), onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
+      h('button', { title: t('保存せずに閉じたときの続きから開く'),
         onClick: async () => {
           const ok = await app.restoreDraft();
           if (ok) this.foldDraft();
@@ -595,9 +595,9 @@ export class EditorUI {
       }, t('前回の作業を復元')),
       h('div', { class: 'k', style: 'padding:6px 8px 2px' }, t('保存したもの')),
       this.slotList,
-      h('button', { onClick: () => { app.exportJson(); this._closeMenus(); } }, t('ファイルに書き出す')),
-      h('button', { onClick: () => { app.importJson(); this._closeMenus(); } }, t('ファイルから読み込む')),
-      h('button', { onClick: () => { this.share.show(); this._closeMenus(); } }, t('QRで共有 / 読み込み')),
+      h('button', { title: t('機体を .json ファイルとして保存する'), onClick: () => { app.exportJson(); this._closeMenus(); } }, t('ファイルに書き出す')),
+      h('button', { title: t('.json ファイルから機体を開く'), onClick: () => { app.importJson(); this._closeMenus(); } }, t('ファイルから読み込む')),
+      h('button', { title: t('機体をQRコードにして渡す、または受け取る'), onClick: () => { this.share.show(); this._closeMenus(); } }, t('QRで共有 / 読み込み')),
     );
     this.fileBtn = h('button', {
       onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.fileMenu); this.renderSlots(); },
@@ -647,12 +647,12 @@ export class EditorUI {
       this.partUndoBtn,
       this.partRedoBtn,
       h('div', { class: 'sep' }),
-      h('button', { class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
+      h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
       h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
-      h('button', { onClick: () => app.newPart() }, t('新規')),
+      h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'note', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
-      h('button', { onClick: () => app.setMode('edit') }, t('← メイン編集')),
+      h('button', { title: t('パーツ編集をやめて機体の編集に戻る'), onClick: () => app.setMode('edit') }, t('← メイン編集')),
     );
 
     // ---------------------------------------------------- left panel
@@ -671,8 +671,8 @@ export class EditorUI {
 
     // --- gizmo
     this.gizmoButtons = [
-      h('button', { class: 'active', onClick: () => app.setGizmoMode('translate') }, t('移動 (T)')),
-      h('button', { onClick: () => app.setGizmoMode('rotate') }, t('回転 (R)')),
+      h('button', { title: t('ギズモで位置を動かす'), class: 'active', onClick: () => app.setGizmoMode('translate') }, t('移動 (T)')),
+      h('button', { title: t('ギズモで向きを変える'), onClick: () => app.setGizmoMode('rotate') }, t('回転 (R)')),
     ];
     this.snapToggle = h('input', {
       type: 'checkbox', checked: 'checked',
@@ -1292,7 +1292,7 @@ export class EditorUI {
     // needs OPERATING — the arena, the ceasefire — is on the pause menu,
     // where the pointer is free and nothing is trying to shoot you.
 
-    this.pauseRestartBtn = h('button', {
+    this.pauseRestartBtn = h('button', { title: t('機体を出発地点に戻す'),
       class: 'wide', onClick: () => app.restartField(),
     }, t('⟲ リスポーン'));
 
@@ -1311,7 +1311,7 @@ export class EditorUI {
       h('div', { class: 'pausebox' },
         h('div', { class: 'pausetitle' }, 'PAUSED'),
         h('div', { class: 'pausesub' }, t('ESC で再開')),
-        h('button', { class: 'primary wide', onClick: () => app.resumeField() }, t('▶ 再開する')),
+        h('button', { title: t('一時停止を解除して戦闘に戻る'), class: 'primary wide', onClick: () => app.resumeField() }, t('▶ 再開する')),
         this.pauseRestartBtn,
         // Only where they mean something.
         //
@@ -1323,16 +1323,16 @@ export class EditorUI {
           h('label', { class: 'field' }, h('span', {}, t('場所')), this.pauseArena),
           this.pauseCeasefire,
         ),
-        h('button', { class: 'wide', onClick: () => app.openOptions() }, t('⚙ 設定')),
-        h('button', { class: 'wide', onClick: () => this.keyConfig.show() }, t('⌨ キー設定')),
-        h('button', { class: 'wide', onClick: () => this.help.show('field') }, t('？ 使い方')),
+        h('button', { title: t('言語・音量・画質・操作'), class: 'wide', onClick: () => app.openOptions() }, t('⚙ 設定')),
+        h('button', { title: t('キーの割り当てを変える'), class: 'wide', onClick: () => this.keyConfig.show() }, t('⌨ キー設定')),
+        h('button', { title: t('操作と仕組みの説明'), class: 'wide', onClick: () => this.help.show('field') }, t('？ 使い方')),
         // Nor this, mid-run: the editor rebuilds the machine the run is
         // being fought with, and there is no coming back to the wave you
         // left. Leaving is what タイトルへ is for.
-        this.pauseEditBtn = h('button', {
+        this.pauseEditBtn = h('button', { title: t('戦闘をやめて機体の編集に戻る'),
           class: 'wide', onClick: () => app.setMode('edit'),
         }, t('← 編集画面に戻る')),
-        h('button', { class: 'wide', onClick: () => app.goTitle() }, t('⌂ タイトルへ')),
+        h('button', { title: t('タイトル画面に戻る'), class: 'wide', onClick: () => app.goTitle() }, t('⌂ タイトルへ')),
       ),
     );
 
@@ -1585,7 +1585,7 @@ export class EditorUI {
         h('div', { class: 'inspector-empty' },
           t('まだパーツがありません。'),
           h('br'), t('「パーツ編集」で作るか、選択中のパーツを下のボタンで登録できます。')),
-        h('button', {
+        h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'),
           class: 'ghost wide', onClick: () => app.saveSelectionAsPart(),
         }, t('選択パーツを登録')),
       );
@@ -1831,11 +1831,26 @@ export class EditorUI {
 
   setPaused(on) { this.pauseMenu.classList.toggle('hidden', !on); }
 
+  /**
+   * A message, on screen for as long as it takes to read.
+   *
+   * It was a flat 1.7 seconds for everything. "Saved" and "Select two or
+   * more; the last one you pick is what they join to" got the same window
+   * — the long one went before it had been read and the short one sat
+   * there long after it was finished.
+   *
+   * About twelve characters a second, which is a comfortable reading pace
+   * for a line you were not expecting, with the old 1.7s as the floor so
+   * nothing gets faster than it used to be. Capped at five seconds:
+   * anything that needs longer than that is not a toast.
+   */
   toastMsg(msg) {
-    this.toast.textContent = msg;
+    const text = String(msg ?? '');
+    this.toast.textContent = text;
     this.toast.classList.add('show');
     clearTimeout(this._toastT);
-    this._toastT = setTimeout(() => this.toast.classList.remove('show'), 1700);
+    const ms = Math.min(5000, Math.max(1700, 700 + text.length * 85));
+    this._toastT = setTimeout(() => this.toast.classList.remove('show'), ms);
   }
 
   // ---------------------------------------------------------- inspector
@@ -2066,6 +2081,21 @@ export class EditorUI {
     return rows;
   }
 
+  /**
+   * The panel for one selected part, split three ways.
+   *
+   * It was 345 lines and the second-longest method in the file. A block, a
+   * bone and a plate have almost nothing in common past "where is it and
+   * what is it stuck to" — a bone has a length and a swing, a plate has a
+   * magazine and a bullet colour, a block has three dimensions and a shape
+   * — and one function held all of it, so reading about plates meant
+   * scrolling past everything there is to know about bones.
+   *
+   * The cut is the branch that was already there. Nothing about the panel
+   * changed; the `if / else if / else` became three methods with names.
+   * Each takes the rows so far and adds its own, which is what the branches
+   * were doing anyway.
+   */
   _singleInspector(part) {
     const app = this.app;
     const isCore = part.kind === 'core';
@@ -2158,238 +2188,9 @@ export class EditorUI {
       }, t('連結を解除 (⇧J)')));
     }
 
-    if (part.kind === 'bone') {
-      rows.push(h('h3', { class: 'inline' }, t('寸法')));
-      rows.push(slider(t('長さ'), {
-        min: BONE_LENGTH_MIN, max: BONE_LENGTH_MAX, step: 0.25, value: part.length, fixed: 2,
-      }, (v) => app.editor.setBoneShapeSelected({ length: v })));
-      rows.push(slider(t('太さ'), {
-        min: BONE_RADIUS_MIN, max: BONE_RADIUS_MAX, step: 0.01, value: part.radius, fixed: 2,
-      }, (v) => app.editor.setBoneShapeSelected({ radius: v })));
-      rows.push(h('label', { class: 'checkline' },
-        h('input', {
-          type: 'checkbox', ...(part.invert ? { checked: 'checked' } : {}),
-          onChange: (ev) => { part.invert = ev.target.checked; app.editor.rebuild(); },
-        }), t('動きを反転')));
-
-      rows.push(h('button', {
-        class: 'ghost wide',
-        title: t('選んだ他のボーンを、このボーンの長さと太さに揃えます'),
-        onClick: () => app.editor.matchBoneSelected(),
-      }, t('他のボーンをこれに揃える')));
-
-      rows.push(...this._boneTravel(part));
-      rows.push(...this._boneMotion(part));
-
-      rows.push(h('h3', { class: 'inline' }, t('つなげる')));
-      rows.push(h('button', {
-        class: 'ghost wide',
-        title: t('このボーンの先端に、もう1本つなげます'),
-        onClick: () => app.editor.addBoneOnTipSelected(),
-      }, t('＋ 先端に{0}', [t(BONE_META[part.boneType].label)])));
-      rows.push(...this._boneLink(part));
-
-      if (part.boneType === 'custom') rows.push(...this._customMotion(part));
-      if (part.boneType === 'weapon') rows.push(...this._weaponMotion(part));
-      if (part.boneType === 'custom' || part.boneType === 'weapon') {
-        rows.push(...this._bonePreview(part));
-      }
-    } else if (part.kind === 'equip') {
-      const meta = EQUIP_META[part.equipType];
-
-      rows.push(h('div', { class: 'note' }, t(meta.blurb)));
-
-      rows.push(h('h3', { class: 'inline' }, t('種類')));
-      const swap = (type) => h('button', {
-        class: part.equipType === type ? 'active' : '',
-        title: t(EQUIP_META[type].blurb),
-        onClick: () => app.editor.setEquipTypeSelected(type),
-      }, t(EQUIP_META[type].label));
-      rows.push(h('div', { class: 'equipgrid' }, ...WEAPON_TYPES.map(swap)));
-      rows.push(h('div', { class: 'equipgrid' }, ...SYSTEM_TYPES.map(swap)));
-
-      rows.push(h('h3', { class: 'inline' }, t('大きさ')));
-      rows.push(slider(t('径'), {
-        min: EQUIP_SIZE_MIN, max: EQUIP_SIZE_MAX, step: EQUIP_SIZE_STEP,
-        value: part.size, fixed: 2,
-      }, (v) => app.editor.setEquipSizeSelected(v)));
-
-      if (meta.category === 'weapon' && meta.ammo) {
-        rows.push(h('div', { class: 'stat' },
-          h('span', { class: 'k' }, t('装弾 / リロード')),
-          h('span', { class: 'v' }, t('{0} 発 / {1}s', [meta.ammo, meta.reload.toFixed(1)]))));
-      }
-      if (meta.dps) {
-        rows.push(h('div', { class: 'stat' },
-          h('span', { class: 'k' }, t('接触ダメージ')),
-          h('span', { class: 'v' }, `${meta.dps}/s`)));
-      }
-
-      if (part.spin) {
-        const parent = app.assembly.get(part.parent);
-        rows.push(h('h3', { class: 'inline' }, t('回転')));
-
-        // A gimmick that never stops is a gimmick you cannot build on: the
-        // ring carries its riders out from under the cursor. This stops it
-        // here and only here — in the field it turns regardless.
-        const running = app.editor.gimmickRunning(part.id);
-        rows.push(h('div', { class: 'row tight' },
-          ...[[true, t('動かす')], [false, t('止める')]].map(([on, label]) => h('button', {
-            class: running === on ? 'active' : '',
-            onClick: () => {
-              app.editor.setGimmickRunning(part.id, on);
-              this.renderInspector(app.editor.selectedParts());
-            },
-          }, label)),
-          h('div', { class: 'spacer' }),
-          h('span', { class: 'note', style: 'margin:0' }, t('編集中だけ')),
-        ));
-        rows.push(h('div', { class: 'row tight' },
-          ...[[1, t('正転 ↻')], [-1, t('逆転 ↺')]].map(([d, label]) => h('button', {
-            class: part.spin.dir === d ? 'active' : '',
-            onClick: () => {
-              app.editor.setEquipSpinSelected({ dir: d });
-              this.renderInspector(app.editor.selectedParts());
-            },
-          }, label))));
-        rows.push(slider(t('速さ'), {
-          min: SPIN_RPM_MIN, max: SPIN_RPM_MAX, step: 5, value: part.spin.rpm, unit: ' rpm',
-        }, (v) => app.editor.setEquipSpinSelected({ rpm: v })));
-        if (meta.ring) {
-          rows.push(slider(t('半径'), {
-            min: CIRCLE_RADIUS_MIN, max: CIRCLE_RADIUS_MAX, step: CIRCLE_RADIUS_STEP,
-            value: part.ringRadius, fixed: 2, unit: ' m',
-          }, (v) => app.editor.setEquipRingSelected(v)));
-
-          // Which way the circle lies. Without this the answer is decided
-          // entirely by which face the plate went on, and a plate on a chest
-          // draws its circle standing on edge — where nothing is standing.
-          rows.push(h('h3', { class: 'inline' }, t('円線の向き')));
-          rows.push(h('div', { class: 'row tight' },
-            ...RING_PLANES.map((planeOpt) => h('button', {
-              class: (part.ringPlane ?? RING_PLANE_DEFAULT) === planeOpt.id ? 'active' : '',
-              title: t(planeOpt.note),
-              onClick: () => {
-                app.editor.setEquipRingPlaneSelected(planeOpt.id);
-                this.renderInspector(app.editor.selectedParts());
-              },
-            }, t(planeOpt.label)))));
-
-          const riders = app.editor.rig.nodes.get(part.id)?.ring?.members?.length ?? 0;
-          rows.push(h('div', { class: 'stat' },
-            h('span', { class: 'k' }, t('回るパーツ')),
-            h('span', { class: `v ${riders ? 'good' : 'warn'}` }, `${riders}`)));
-
-          // Zero riders is the one state that reads as "broken", so it says
-          // what would fix it instead of just showing a 0.
-          if (!riders) {
-            rows.push(h('div', { class: 'inspector-empty warn' },
-              t('線の上にパーツがありません。よくある原因は4つ:'),
-              h('br'), t('① 円線の向きが違う（上のボタンで変える）'),
-              h('br'), t('② 円の'), h('b', {}, t('中')), t('に置いてある（線の上に動かすか半径を合わせる）'),
-              h('br'), t('③ 線から'), h('b', {}, t('軸の方向に離れている')),
-              t('（半径は合っていても、線の高さから外れていると乗りません）'),
-              h('br'), t('④ 回したいパーツが、プレートより先の'),
-              h('b', {}, t('関節にぶら下がっている')),
-              t('（関節から先は、その関節が動かすので巻き取りません）'),
-              h('br'), t('パーツを先に置いてからプレートを貼ると、'),
-              h('b', {}, t('半径はそれに合わせて決まります')), '。'));
-          }
-
-          rows.push(h('div', { class: 'note' },
-            t('円線に触れているパーツが回ります。'),
-            h('br'), t('円の中に置いただけ・線から高さがずれているものは回りません。'),
-            h('br'), t('線の上に立っていれば、足元が触れているので、'),
-            h('br'), t('高く伸びたパーツもまるごと一緒に回ります。'),
-            h('br'), t('円線は編集画面だけの表示です（左パネルで消せます）。')));
-        } else {
-          rows.push(h('div', { class: 'note' },
-            t('貼った面の向きが回転軸。')));
-        }
-        if (parent?.kind === 'bone' && !meta.ring) {
-          rows.push(h('div', { class: 'inspector-empty warn' },
-            t('ボーンに貼っても回りません。ブロックに貼ってください。')));
-        } else if (part.parent === app.assembly.rootId) {
-          rows.push(h('div', { class: 'inspector-empty warn' },
-            t('コアは回せません（機体ごと回ってしまうため）。')));
-        }
-      }
-
-      rows.push(h('h3', { class: 'inline' }, t('弾の色')));
-      if (meta.colorable) {
-        rows.push(h('div', { class: 'palette' },
-          ...BULLET_COLORS.map((hex) => h('button', {
-            class: `swatch${part.bulletColor === hex ? ' active' : ''}`,
-            style: `background:${hexToCss(hex)}`,
-            title: hexToCss(hex),
-            onClick: () => app.setBulletColor(hex),
-          }))));
-        rows.push(h('label', { class: 'field' },
-          h('span', {}, t('自由な色')),
-          h('input', {
-            type: 'color', value: hexToCss(part.bulletColor ?? meta.bullet),
-            onInput: (ev) => app.setBulletColor(parseInt(ev.target.value.slice(1), 16)),
-          })));
-      } else {
-        rows.push(h('div', { class: 'inspector-empty' },
-          t('{0}は弾の色を変えられません。', [t(meta.label)])));
-      }
-    } else {
-      rows.push(h('h3', { class: 'inline' }, t('寸法')));
-      rows.push(vectorField(t('数値'), part.size, SIZE_STEP,
-        (v) => app.editor.resizeSelected(v)));
-      rows.push(h('div', { class: 'row tight' },
-        h('button', { onClick: () => app.editor.scaleSelected(1.1) }, '× 1.1'),
-        h('button', { onClick: () => app.editor.scaleSelected(1 / 1.1) }, '÷ 1.1'),
-      ));
-      ['X', 'Y', 'Z'].forEach((axis, i) => {
-        rows.push(slider(axis, {
-          min: SIZE_MIN, max: SIZE_MAX, step: SIZE_STEP, value: part.size[i], fixed: 2,
-        }, (v) => {
-          const next = part.size.slice();
-          next[i] = v;
-          app.editor.resizeSelected(next);
-        }));
-      });
-      rows.push(h('div', { class: 'row tight' },
-        h('button', { onClick: () => app.uniformSize(1) }, '1.0'),
-        h('button', { onClick: () => app.uniformSize(2) }, '2.0'),
-        h('button', { onClick: () => app.uniformSize(0.5) }, '0.5'),
-      ));
-
-      // Twenty buttons is most of the panel's height, and a block's shape is
-      // settled long before its size is. Say what it IS, and open the rack
-      // on request.
-      const now = part.shape ?? SHAPE_DEFAULT;
-      const label = (open) => t('形: {0} {1}', [SHAPES[now]?.label ?? now, open ? '▴' : '▾']);
-      const shapeGrid = h('div', { class: 'collapsed' },
-        ...this._shapeGrid(
-          () => now,
-          (id) => {
-            app.editor.setBlockShapeSelected(id);
-            this.renderInspector(app.editor.selectedParts());
-          },
-        ),
-
-      );
-      const shapeBtn = h('button', { class: 'ghost wide' }, label(false));
-      shapeBtn.addEventListener('click', () => {
-        shapeBtn.textContent = label(!shapeGrid.classList.toggle('collapsed'));
-      });
-      rows.push(h('h3', { class: 'inline' }, t('形')), shapeBtn, shapeGrid);
-
-      rows.push(h('h3', { class: 'inline' }, t('中身')));
-      const vox = part.vox;
-      rows.push(h('div', { class: 'stat' },
-        h('span', { class: 'k' }, `1/${vox.n}`),
-        h('span', { class: 'v' }, t('{0}% 充填', [Math.round((vox.solid / vox.total) * 100)]))));
-      rows.push(h('div', { class: 'meter' }, h('i', { style: `width:${(vox.solid / vox.total) * 100}%` })));
-      rows.push(h('div', { class: 'row tight' },
-        h('button', { onClick: () => app.fillSelected() }, t('全埋め')),
-        h('button', { onClick: () => app.bevelSelected() }, t('角落とし')),
-        h('button', { onClick: () => app.repaintSelected() }, t('全塗り')),
-      ));
-    }
+    if (part.kind === 'bone') this._inspectBone(part, rows);
+    else if (part.kind === 'equip') this._inspectPlate(part, rows);
+    else this._inspectBlock(part, rows);
 
     if (!isCore) {
       rows.push(h('div', { class: 'row tight', style: 'margin-top:8px' },
@@ -2409,6 +2210,252 @@ export class EditorUI {
         t('コアブロックは削除できません。前面 (+Z) が進行方向です。')));
     }
 
+    return rows;
+  }
+
+  /** A bone: how long, how thick, how far it swings. */
+  _inspectBone(part, rows) {
+    const app = this.app;
+    rows.push(h('h3', { class: 'inline' }, t('寸法')));
+    rows.push(slider(t('長さ'), {
+      min: BONE_LENGTH_MIN, max: BONE_LENGTH_MAX, step: 0.25, value: part.length, fixed: 2,
+    }, (v) => app.editor.setBoneShapeSelected({ length: v })));
+    rows.push(slider(t('太さ'), {
+      min: BONE_RADIUS_MIN, max: BONE_RADIUS_MAX, step: 0.01, value: part.radius, fixed: 2,
+    }, (v) => app.editor.setBoneShapeSelected({ radius: v })));
+    rows.push(h('label', { class: 'checkline' },
+      h('input', {
+        type: 'checkbox', ...(part.invert ? { checked: 'checked' } : {}),
+        onChange: (ev) => { part.invert = ev.target.checked; app.editor.rebuild(); },
+      }), t('動きを反転')));
+
+    rows.push(h('button', {
+      class: 'ghost wide',
+      title: t('選んだ他のボーンを、このボーンの長さと太さに揃えます'),
+      onClick: () => app.editor.matchBoneSelected(),
+    }, t('他のボーンをこれに揃える')));
+
+    rows.push(...this._boneTravel(part));
+    rows.push(...this._boneMotion(part));
+
+    rows.push(h('h3', { class: 'inline' }, t('つなげる')));
+    rows.push(h('button', {
+      class: 'ghost wide',
+      title: t('このボーンの先端に、もう1本つなげます'),
+      onClick: () => app.editor.addBoneOnTipSelected(),
+    }, t('＋ 先端に{0}', [t(BONE_META[part.boneType].label)])));
+    rows.push(...this._boneLink(part));
+
+    if (part.boneType === 'custom') rows.push(...this._customMotion(part));
+    if (part.boneType === 'weapon') rows.push(...this._weaponMotion(part));
+    if (part.boneType === 'custom' || part.boneType === 'weapon') {
+      rows.push(...this._bonePreview(part));
+    }
+    return rows;
+  }
+
+  /** A plate: what it does, what it costs, and what colour it fires. */
+  _inspectPlate(part, rows) {
+    const app = this.app;
+    const meta = EQUIP_META[part.equipType];
+
+    rows.push(h('div', { class: 'note' }, t(meta.blurb)));
+
+    rows.push(h('h3', { class: 'inline' }, t('種類')));
+    const swap = (type) => h('button', {
+      class: part.equipType === type ? 'active' : '',
+      title: t(EQUIP_META[type].blurb),
+      onClick: () => app.editor.setEquipTypeSelected(type),
+    }, t(EQUIP_META[type].label));
+    rows.push(h('div', { class: 'equipgrid' }, ...WEAPON_TYPES.map(swap)));
+    rows.push(h('div', { class: 'equipgrid' }, ...SYSTEM_TYPES.map(swap)));
+
+    rows.push(h('h3', { class: 'inline' }, t('大きさ')));
+    rows.push(slider(t('径'), {
+      min: EQUIP_SIZE_MIN, max: EQUIP_SIZE_MAX, step: EQUIP_SIZE_STEP,
+      value: part.size, fixed: 2,
+    }, (v) => app.editor.setEquipSizeSelected(v)));
+
+    if (meta.category === 'weapon' && meta.ammo) {
+      rows.push(h('div', { class: 'stat' },
+        h('span', { class: 'k' }, t('装弾 / リロード')),
+        h('span', { class: 'v' }, t('{0} 発 / {1}s', [meta.ammo, meta.reload.toFixed(1)]))));
+    }
+    if (meta.dps) {
+      rows.push(h('div', { class: 'stat' },
+        h('span', { class: 'k' }, t('接触ダメージ')),
+        h('span', { class: 'v' }, `${meta.dps}/s`)));
+    }
+
+    if (part.spin) {
+      const parent = app.assembly.get(part.parent);
+      rows.push(h('h3', { class: 'inline' }, t('回転')));
+
+      // A gimmick that never stops is a gimmick you cannot build on: the
+      // ring carries its riders out from under the cursor. This stops it
+      // here and only here — in the field it turns regardless.
+      const running = app.editor.gimmickRunning(part.id);
+      rows.push(h('div', { class: 'row tight' },
+        ...[[true, t('動かす')], [false, t('止める')]].map(([on, label]) => h('button', {
+          class: running === on ? 'active' : '',
+          onClick: () => {
+            app.editor.setGimmickRunning(part.id, on);
+            this.renderInspector(app.editor.selectedParts());
+          },
+        }, label)),
+        h('div', { class: 'spacer' }),
+        h('span', { class: 'note', style: 'margin:0' }, t('編集中だけ')),
+      ));
+      rows.push(h('div', { class: 'row tight' },
+        ...[[1, t('正転 ↻')], [-1, t('逆転 ↺')]].map(([d, label]) => h('button', {
+          class: part.spin.dir === d ? 'active' : '',
+          onClick: () => {
+            app.editor.setEquipSpinSelected({ dir: d });
+            this.renderInspector(app.editor.selectedParts());
+          },
+        }, label))));
+      rows.push(slider(t('速さ'), {
+        min: SPIN_RPM_MIN, max: SPIN_RPM_MAX, step: 5, value: part.spin.rpm, unit: ' rpm',
+      }, (v) => app.editor.setEquipSpinSelected({ rpm: v })));
+      if (meta.ring) {
+        rows.push(slider(t('半径'), {
+          min: CIRCLE_RADIUS_MIN, max: CIRCLE_RADIUS_MAX, step: CIRCLE_RADIUS_STEP,
+          value: part.ringRadius, fixed: 2, unit: ' m',
+        }, (v) => app.editor.setEquipRingSelected(v)));
+
+        // Which way the circle lies. Without this the answer is decided
+        // entirely by which face the plate went on, and a plate on a chest
+        // draws its circle standing on edge — where nothing is standing.
+        rows.push(h('h3', { class: 'inline' }, t('円線の向き')));
+        rows.push(h('div', { class: 'row tight' },
+          ...RING_PLANES.map((planeOpt) => h('button', {
+            class: (part.ringPlane ?? RING_PLANE_DEFAULT) === planeOpt.id ? 'active' : '',
+            title: t(planeOpt.note),
+            onClick: () => {
+              app.editor.setEquipRingPlaneSelected(planeOpt.id);
+              this.renderInspector(app.editor.selectedParts());
+            },
+          }, t(planeOpt.label)))));
+
+        const riders = app.editor.rig.nodes.get(part.id)?.ring?.members?.length ?? 0;
+        rows.push(h('div', { class: 'stat' },
+          h('span', { class: 'k' }, t('回るパーツ')),
+          h('span', { class: `v ${riders ? 'good' : 'warn'}` }, `${riders}`)));
+
+        // Zero riders is the one state that reads as "broken", so it says
+        // what would fix it instead of just showing a 0.
+        if (!riders) {
+          rows.push(h('div', { class: 'inspector-empty warn' },
+            t('線の上にパーツがありません。よくある原因は4つ:'),
+            h('br'), t('① 円線の向きが違う（上のボタンで変える）'),
+            h('br'), t('② 円の'), h('b', {}, t('中')), t('に置いてある（線の上に動かすか半径を合わせる）'),
+            h('br'), t('③ 線から'), h('b', {}, t('軸の方向に離れている')),
+            t('（半径は合っていても、線の高さから外れていると乗りません）'),
+            h('br'), t('④ 回したいパーツが、プレートより先の'),
+            h('b', {}, t('関節にぶら下がっている')),
+            t('（関節から先は、その関節が動かすので巻き取りません）'),
+            h('br'), t('パーツを先に置いてからプレートを貼ると、'),
+            h('b', {}, t('半径はそれに合わせて決まります')), '。'));
+        }
+
+        rows.push(h('div', { class: 'note' },
+          t('円線に触れているパーツが回ります。'),
+          h('br'), t('円の中に置いただけ・線から高さがずれているものは回りません。'),
+          h('br'), t('線の上に立っていれば、足元が触れているので、'),
+          h('br'), t('高く伸びたパーツもまるごと一緒に回ります。'),
+          h('br'), t('円線は編集画面だけの表示です（左パネルで消せます）。')));
+      } else {
+        rows.push(h('div', { class: 'note' },
+          t('貼った面の向きが回転軸。')));
+      }
+      if (parent?.kind === 'bone' && !meta.ring) {
+        rows.push(h('div', { class: 'inspector-empty warn' },
+          t('ボーンに貼っても回りません。ブロックに貼ってください。')));
+      } else if (part.parent === app.assembly.rootId) {
+        rows.push(h('div', { class: 'inspector-empty warn' },
+          t('コアは回せません（機体ごと回ってしまうため）。')));
+      }
+    }
+
+    rows.push(h('h3', { class: 'inline' }, t('弾の色')));
+    if (meta.colorable) {
+      rows.push(h('div', { class: 'palette' },
+        ...BULLET_COLORS.map((hex) => h('button', {
+          class: `swatch${part.bulletColor === hex ? ' active' : ''}`,
+          style: `background:${hexToCss(hex)}`,
+          title: hexToCss(hex),
+          onClick: () => app.setBulletColor(hex),
+        }))));
+      rows.push(h('label', { class: 'field' },
+        h('span', {}, t('自由な色')),
+        h('input', {
+          type: 'color', value: hexToCss(part.bulletColor ?? meta.bullet),
+          onInput: (ev) => app.setBulletColor(parseInt(ev.target.value.slice(1), 16)),
+        })));
+    } else {
+      rows.push(h('div', { class: 'inspector-empty' },
+        t('{0}は弾の色を変えられません。', [t(meta.label)])));
+    }
+    return rows;
+  }
+
+  /** A block, or the core: three dimensions and a shape. */
+  _inspectBlock(part, rows) {
+    const app = this.app;
+    rows.push(h('h3', { class: 'inline' }, t('寸法')));
+    rows.push(vectorField(t('数値'), part.size, SIZE_STEP,
+      (v) => app.editor.resizeSelected(v)));
+    rows.push(h('div', { class: 'row tight' },
+      h('button', { onClick: () => app.editor.scaleSelected(1.1) }, '× 1.1'),
+      h('button', { onClick: () => app.editor.scaleSelected(1 / 1.1) }, '÷ 1.1'),
+    ));
+    ['X', 'Y', 'Z'].forEach((axis, i) => {
+      rows.push(slider(axis, {
+        min: SIZE_MIN, max: SIZE_MAX, step: SIZE_STEP, value: part.size[i], fixed: 2,
+      }, (v) => {
+        const next = part.size.slice();
+        next[i] = v;
+        app.editor.resizeSelected(next);
+      }));
+    });
+    rows.push(h('div', { class: 'row tight' },
+      h('button', { onClick: () => app.uniformSize(1) }, '1.0'),
+      h('button', { onClick: () => app.uniformSize(2) }, '2.0'),
+      h('button', { onClick: () => app.uniformSize(0.5) }, '0.5'),
+    ));
+
+    // Twenty buttons is most of the panel's height, and a block's shape is
+    // settled long before its size is. Say what it IS, and open the rack
+    // on request.
+    const now = part.shape ?? SHAPE_DEFAULT;
+    const label = (open) => t('形: {0} {1}', [SHAPES[now]?.label ?? now, open ? '▴' : '▾']);
+    const shapeGrid = h('div', { class: 'collapsed' },
+      ...this._shapeGrid(
+        () => now,
+        (id) => {
+          app.editor.setBlockShapeSelected(id);
+          this.renderInspector(app.editor.selectedParts());
+        },
+      ),
+
+    );
+    const shapeBtn = h('button', { class: 'ghost wide' }, label(false));
+    shapeBtn.addEventListener('click', () => {
+      shapeBtn.textContent = label(!shapeGrid.classList.toggle('collapsed'));
+    });
+    rows.push(h('h3', { class: 'inline' }, t('形')), shapeBtn, shapeGrid);
+
+    rows.push(h('h3', { class: 'inline' }, t('中身')));
+    const vox = part.vox;
+    rows.push(h('div', { class: 'stat' },
+      h('span', { class: 'k' }, `1/${vox.n}`),
+      h('span', { class: 'v' }, t('{0}% 充填', [Math.round((vox.solid / vox.total) * 100)]))));
+    rows.push(h('div', { class: 'meter' }, h('i', { style: `width:${(vox.solid / vox.total) * 100}%` })));
+    rows.push(h('div', { class: 'row tight' },
+      h('button', { onClick: () => app.fillSelected() }, t('全埋め')),
+      h('button', { onClick: () => app.bevelSelected() }, t('角落とし')),
+      h('button', { onClick: () => app.repaintSelected() }, t('全塗り')),
+    ));
     return rows;
   }
 

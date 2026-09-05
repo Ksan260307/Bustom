@@ -167,4 +167,10 @@ export const SCREENS = {
   '削除を取り消しました': 'The recording is back',
   '取り消せる削除がありません': 'Nothing to put back',
   '削除しました（取り消せます）': 'Deleted — you can put it back',
+
+  // ---- the three numbers a machine is chosen by, on the sortie screen
+  '{0} — 耐久 {1} / 推力比 {2} / 脚 {3}': '{0} — {1} hp / {2} thrust-to-weight / {3} legs',
+  '{0}脚': '{0} legs',
+  '浮': 'hover',
+  '推力比': 'THRUST',
 };

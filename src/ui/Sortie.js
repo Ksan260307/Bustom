@@ -6,7 +6,7 @@ import {
 } from '../game/SoloRun.js';
 import { ARENAS } from '../game/Arenas.js';
 import { EQUIP_META } from '../core/constants.js';
-import { t } from './i18n.js';
+import { t, num } from './i18n.js';
 
 // ============================================================
 //  The last screen before a run.
@@ -236,17 +236,65 @@ export class SortieScreen {
     // Everything that could go out: what is on the bench, what has been
     // saved, and everything the game ships.
     const slots = this.app.slots();
-    const entry = (label, sub, json, from, on) => h('button', {
-      class: `sortiepick${on ? ' active' : ''}`,
-      title: label,
-      onClick: () => this.pick(json, from),
-    },
-      machinePortrait(json, 52),
-      h('span', { class: 'pl' }, label),
-      h('span', { class: 'ps' }, sub),
-    );
+    /*
+     * ---- and what each of them IS
+     *
+     * The spec panel showed one machine: whichever was open on the bench.
+     * Eight saved slots and twenty-three presets, and the only way to find
+     * out which was heavy and which was quick was to open them one at a
+     * time and remember. That is the exact question this screen exists to
+     * answer, and it was showing a picture and a size class.
+     *
+     * Three numbers, because three is what fits and because these are the
+     * three the choice actually turns on: how much it can take, how much
+     * of a hurry it is in, and whether it walks. The size class it used to
+     * show is already in the picture.
+     */
+    const compare = (json) => {
+      try {
+        const st = computeStats(Assembly.fromJSON(json));
+        return {
+          hp: Math.round(st.durability),
+          tw: st.thrust / st.mass,
+          legs: st.legs,
+          mass: st.mass,
+        };
+      } catch {
+        // A slot written by an older build might not open. It is still a
+        // row on this screen; it just has nothing to say about itself.
+        return null;
+      }
+    };
 
+    const entry = (label, sub, json, from, on) => {
+      const c = compare(json);
+      return h('button', {
+        class: `sortiepick${on ? ' active' : ''}`,
+        title: c
+          ? t('{0} — 耐久 {1} / 推力比 {2} / 脚 {3}',
+            [label, num(c.hp), c.tw.toFixed(1), c.legs || t('なし')])
+          : label,
+        onClick: () => this.pick(json, from),
+      },
+        machinePortrait(json, 52),
+        h('span', { class: 'pl' }, label),
+        h('span', { class: 'ps' }, sub),
+        c ? h('span', { class: 'pstats' },
+          h('b', {}, num(c.hp)),
+          h('i', {}, c.tw.toFixed(1)),
+          h('u', {}, c.legs ? t('{0}脚', [c.legs]) : t('浮')),
+        ) : null,
+      );
+    };
+
+    // The heading for the three columns, so the numbers are numbers of
+    // something rather than three numbers.
     this.pickerEl.replaceChildren(
+      h('div', { class: 'sortiehead' },
+        h('span', { class: 'pl' }, t('機体')),
+        h('span', { class: 'pstats' },
+          h('b', {}, t('耐久')), h('i', {}, t('推力比')), h('u', {}, t('脚'))),
+      ),
       entry(this.app.mainAssembly.name, t('編集中'), this.app.mainAssembly.toJSON(), 'bench',
         this.pickedFrom === 'bench'),
       ...slots.map((sl) => entry(sl.name, t('保存'), sl.json, 'slot',
