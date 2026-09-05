@@ -17,7 +17,7 @@ const SIZE_HELP = {
 };
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { ASSEMBLE_TOOLS, SCULPT_LIST } from './EditorUI.js';
-import { t } from './i18n.js';
+import { t, num } from './i18n.js';
 
 // ============================================================
 //  Help.
@@ -421,9 +421,21 @@ export class Help {
       // Generated from the arenas themselves, so adding a place adds a row
       // here rather than leaving this list quietly out of date.
       h('h4', {}, t('戦う場所')),
-      para(t('テストフィールドでは、上部バーか一時停止画面から場所を選べます。')
-        + t('重力も場所ごとに違います。')),
-      keyTable(ARENA_ORDER.map((id) => [t(ARENAS[id].label), t(ARENAS[id].blurb)])),
+      /*
+       * This paragraph used to end "gravity is different in each place
+       * too", which was prose — and prose in a help screen generated from
+       * tables is prose that goes out of date without anybody noticing. It
+       * had: five of the seven arenas ran at exactly 22, so the sentence
+       * was true of two places out of seven.
+       *
+       * They differ now, all seven of them. So the sentence is gone and the
+       * NUMBER is in the table instead, which cannot be wrong about itself.
+       */
+      para(t('テストフィールドでは、上部バーか一時停止画面から場所を選べます。')),
+      keyTable(ARENA_ORDER.map((id) => [
+        t(ARENAS[id].label),
+        `${t(ARENAS[id].blurb)}（${t('重力')} ${num(ARENAS[id].gravity)}）`,
+      ])),
       h('h4', {}, t('撃たせない')),
       para(t('テストフィールドでは、敵に撃たせないようにできます。')
         + t('敵は動きも回避もしますが、引き金だけ引きません。歩き方や見た目を')

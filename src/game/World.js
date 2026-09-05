@@ -16,6 +16,7 @@ import { buildProp, variantAt } from './Props.js';
 // ============================================================
 
 const _size = new THREE.Vector3();
+const _at = new THREE.Vector3();
 
 /**
  * How a surface takes the light.
@@ -115,6 +116,19 @@ export class World {
      * @type {{mesh: THREE.Object3D[], box: THREE.Box3, hp: number, maxHp: number}[]}
      */
     this.pillars = [];
+    /**
+     * Cover that travels, and the clock it travels on.
+     *
+     * Position is a pure function of `moverTime`, which only ever advances
+     * by the fixed fight step — so two machines on two computers put the
+     * gantry in the same place, and a replay puts it back there. Nothing
+     * about a mover is decided at draw time.
+     * @type {{mesh: THREE.Object3D[], box: THREE.Box3, base: THREE.Vector3,
+     *   axis: THREE.Vector3, travel: number, period: number, phase: number,
+     *   half: number, vel: THREE.Vector3}[]}
+     */
+    this.movers = [];
+    this.moverTime = 0;
     this.group = new THREE.Group();
     scene.add(this.group);
     this._build();
@@ -188,6 +202,8 @@ export class World {
     this.floorY = arena.floorY ?? 0;
     this.colliders = [];
     this.pillars = [];
+    this.movers = [];
+    this.moverTime = 0;
     this.group = new THREE.Group();
     this.scene.add(this.group);
     this._build();
@@ -233,14 +249,70 @@ export class World {
     return null;
   }
 
+  /**
+   * Walk the clock the moving cover runs on.
+   *
+   * Called once per FIGHT step, never from the draw: a platform that moved
+   * with the frame rate would put a machine somewhere different on a fast
+   * computer, and a fixed step exists precisely so that it does not.
+   *
+   * @param {number} dt seconds of simulation
+   */
+  advanceMovers(dt) {
+    if (!this.movers.length) return this;
+    this.moverTime += dt;
+    const TAU = Math.PI * 2;
+    for (const m of this.movers) {
+      const w = TAU / m.period;
+      const t = this.moverTime * w + m.phase * TAU;
+      _at.copy(m.axis).multiplyScalar(m.travel * Math.sin(t)).add(m.base);
+      // How fast it is travelling RIGHT NOW, which is what anything
+      // standing on it is carried by. The derivative of the line above,
+      // rather than a difference between frames — a difference is zero on
+      // the first step and wrong on any step that got skipped.
+      m.vel.copy(m.axis).multiplyScalar(m.travel * w * Math.cos(t));
+      for (const mesh of m.mesh) {
+        mesh.position.set(_at.x, _at.y + (mesh.userData.offY ?? 0), _at.z);
+      }
+      m.box.min.set(_at.x - m.half, _at.y - 0.6, _at.z - m.half);
+      m.box.max.set(_at.x + m.half, _at.y + 0.6, _at.z + m.half);
+    }
+    return this;
+  }
+
+  /**
+   * How fast the thing under this point is travelling, if it travels at all.
+   *
+   * Null nearly everywhere, which is nearly everywhere: three arenas of the
+   * seven have anything that moves, and most of those three do not.
+   *
+   * @param {number} x
+   * @param {number} z
+   * @param {number} topY the surface the machine believes it is standing on
+   * @returns {THREE.Vector3|null}
+   */
+  carryAt(x, z, topY) {
+    for (const m of this.movers) {
+      if (Math.abs(m.box.max.y - topY) > 0.05) continue;
+      if (x < m.box.min.x || x > m.box.max.x) continue;
+      if (z < m.box.min.z || z > m.box.max.z) continue;
+      return m.vel;
+    }
+    return null;
+  }
+
   /** Is this point inside a piece of cover that is still standing? */
   blocksAt(point) {
     for (const box of this.colliders) if (box.containsPoint(point)) return true;
     return false;
   }
 
-  /** Put every pillar back. A new match is a new arena. */
+  /** Put every pillar back — and every gantry. A new match is a new arena. */
   resetCover() {
+    // The clock too. A round that opens with the lift halfway up because
+    // the last round left it there opened differently from the one before.
+    this.moverTime = 0;
+    this.advanceMovers(0);
     for (const pillar of this.pillars) {
       if (pillar.hp > 0) continue;
       pillar.hp = pillar.maxHp;
@@ -578,6 +650,39 @@ export class World {
       this.group.add(edge);
       this.colliders.push(new THREE.Box3().setFromObject(m));
     }
+
+    // ---- and the ones that do not stay put
+    for (const spec of arena.movers ?? []) {
+      const half = spec.half;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 1.2, half * 2), pillarMat);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      deck.userData.offY = 0;
+      const edge = new THREE.Mesh(
+        new THREE.BoxGeometry(half * 2.12, 0.22, half * 2.12), accentMat,
+      );
+      edge.userData.offY = 0.34;
+      this.group.add(deck);
+      this.group.add(edge);
+      const box = new THREE.Box3();
+      this.colliders.push(box);
+      this.movers.push({
+        mesh: [deck, edge],
+        box,
+        base: new THREE.Vector3(spec.x, spec.y, spec.z),
+        axis: new THREE.Vector3(
+          spec.axis === 'x' ? 1 : 0, spec.axis === 'y' ? 1 : 0, spec.axis === 'z' ? 1 : 0,
+        ),
+        travel: spec.travel,
+        period: spec.period,
+        phase: spec.phase ?? 0,
+        half,
+        vel: new THREE.Vector3(),
+      });
+    }
+    // Put them where the clock says before anything looks at them: a mover
+    // built at its written position and moved on the first step jumps.
+    this.advanceMovers(0);
     return this;
   }
 

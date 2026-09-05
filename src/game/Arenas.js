@@ -40,6 +40,21 @@
 //  flat is nearly bare, and that is what tells them apart. What does not
 //  vary any more is the grain inside one place.
 //
+//  ---- and one thing in three of them moves
+//
+//  Every piece of every arena was static. Seven places, and all seven were
+//  a still photograph you fought inside: nothing opened, nothing closed,
+//  nothing arrived. Whatever ground you took at the start of a round was
+//  ground that would still be there at the end of it, so there was never a
+//  reason to leave somewhere good.
+//
+//  `movers` are platforms that travel. They are deterministic — position
+//  is a function of the fight clock and nothing else, so a replay of a
+//  fight on a moving gantry is the same fight — and a machine standing on
+//  one is carried by it. Three arenas have them and four do not, because a
+//  feature every place has is a feature that tells you nothing about any
+//  place.
+//
 // ============================================================
 
 /**
@@ -73,6 +88,11 @@
  * @property {number[][]} pillars   [x, z, half-width, height] — on the floor
  * @property {number[][]} [floaters] [x, y, z, half-width, height] — in the air
  * @property {number[][]} platforms [x, y, z, half-width]
+ * @property {object[]} [movers] platforms that do not stay where they are.
+ *   `{ x, y, z, half, axis, travel, period, phase }` — it slides `travel`
+ *   metres either side of where it is written, along one axis, once every
+ *   `period` seconds. `phase` (0..1) offsets it in that cycle so a pair of
+ *   them can pass rather than march
  */
 
 // ------------------------------------------------------------ layout kit
@@ -199,6 +219,24 @@ function turn4y(spec) {
 }
 
 // ------------------------------------------------------------ the places
+//
+//  ---- on gravity, and on how nearly this table lied
+//
+//  Five of the seven ran at exactly 22. Written out as a column it was
+//  22, 22, 22, 22, 22, 0, 1.62 — three distinct values across seven places,
+//  and the help screen told the player in as many words that "gravity is
+//  different in each place", which was true of two of them.
+//
+//  Seven places that handle identically are one place with seven
+//  backdrops. The number is now part of what somewhere IS: how high a jump
+//  goes, how long a fall lasts, how much thrust it takes to hold station,
+//  how far a grenade carries. It is the cheapest difference in the file and
+//  it was the one not being used.
+//
+//  The spread is deliberate rather than decorative — 15 to 27 on the
+//  ground, and the two airless places at either end of everything — and
+//  tests/game.arenas.test.js holds both that they differ and that every
+//  machine in the roster can still stand up and fly at both extremes.
 
 export const ARENAS = {
   // ---- the one everything else is measured against
@@ -207,6 +245,8 @@ export const ARENAS = {
     blurb: '広くて見通しがよく、遮蔽もひと通りある。基準になる場所。',
     gravity: 22,
     radius: 120,
+    ambient: 0.42,
+    key: 2.5,
     ceiling: 95,
     sky: { top: '#03050a', horizon: '#0a1220', glow: '#183246', bottom: '#05070c' },
     // What the metal reflects. The painted sky above is what the camera
@@ -254,8 +294,10 @@ export const ARENAS = {
   city: {
     label: '市街地',
     blurb: '高い建物が密に立つ。撃ち合いは短く、角の取り合いになる。',
-    gravity: 22,
+    gravity: 25,
     radius: 96,
+    ambient: 0.3,
+    key: 2.1,
     ceiling: 110,
     sky: { top: '#050710', horizon: '#101a2e', glow: '#2a4a6e', bottom: '#080a12' },
     // What the metal reflects. The painted sky above is what the camera
@@ -301,14 +343,23 @@ export const ARENAS = {
       ...one(0, 0, GAUGE.wide, 52),
     ],
     platforms: [...turn4y([[24, 38, 24, 8], [0, 52, 56, 7]])],
+    // Lifts. The towers are the tallest cover in the game and there was no
+    // way onto them that did not cost a tank of fuel.
+    movers: [
+      { x: 0, y: 40, z: 0, half: 7, axis: 'y', travel: 26, period: 18 },
+      { x: 56, y: 34, z: -56, half: 6, axis: 'y', travel: 20, period: 13, phase: 0.35 },
+      { x: -56, y: 34, z: 56, half: 6, axis: 'y', travel: 20, period: 13, phase: 0.85 },
+    ],
   },
 
   // ---- dense low cover: everything is a corner, nothing is safe for long
   works: {
     label: '廃工場',
     blurb: '低い遮蔽が一面に散る。しゃがんで撃ち、すぐ移る場所。',
-    gravity: 22,
+    gravity: 19,
     radius: 88,
+    ambient: 0.55,
+    key: 1.7,
     ceiling: 70,
     sky: { top: '#080a0b', horizon: '#1a221f', glow: '#3c5248', bottom: '#0a0d0c' },
     // What the metal reflects. The painted sky above is what the camera
@@ -349,14 +400,22 @@ export const ARENAS = {
       ]),
     ],
     platforms: [...turn4y([[24, 16, 24, 6], [0, 24, 56, 7]])],
+    // Two gantries still running the length of the shop. High ground here
+    // is on a timetable: it comes to you, and then it leaves.
+    movers: [
+      { x: -40, y: 30, z: 0, half: 6, axis: 'z', travel: 48, period: 15 },
+      { x: 40, y: 30, z: 0, half: 6, axis: 'z', travel: 48, period: 15, phase: 0.5 },
+    ],
   },
 
   // ---- open, and the only cover is where the ground itself rises
   canyon: {
     label: '峡谷',
     blurb: '遮蔽は少なく、距離が出る。長射程が効き、逃げ場は限られる。',
-    gravity: 22,
+    gravity: 27,
     radius: 140,
+    ambient: 0.24,
+    key: 3.1,
     ceiling: 80,
     sky: { top: '#0a0710', horizon: '#2e1a18', glow: '#7a3a22', bottom: '#120a08' },
     // What the metal reflects. The painted sky above is what the camera
@@ -404,8 +463,10 @@ export const ARENAS = {
   flats: {
     label: '塩湖',
     blurb: '遮蔽がほぼない。撃たれたら避けるしかない、機動力の試験場。',
-    gravity: 22,
+    gravity: 15,
     radius: 150,
+    ambient: 0.62,
+    key: 3.6,
     ceiling: 100,
     sky: { top: '#04080c', horizon: '#123040', glow: '#2f7f9e', bottom: '#071016' },
     // What the metal reflects. The painted sky above is what the camera
@@ -482,8 +543,8 @@ export const ARENAS = {
     grid: 0x2f4a72,
     accent: 0x74c9ff,
     // Unfiltered sun, and no air to soften what it misses.
-    key: 3.4,
-    ambient: 0.14,
+    key: 4.4,
+    ambient: 0.05,
     backdrop: {
       stars: 2200,
       starColor: 0xe6ecff,
@@ -522,6 +583,15 @@ export const ARENAS = {
     // crossing between two pieces is a decision rather than a step.
     pillars: [],
     platforms: [],
+    // Nothing out here is bolted down. Slow, long drifts — a station in
+    // pieces rather than a machine shop, so the period is twice anything
+    // on the ground and the travel is much further. Weightless and
+    // floorless: these are not high ground, they are the only ground.
+    movers: [
+      { x: -60, y: 34, z: 0, half: 9, axis: 'x', travel: 64, period: 34 },
+      { x: 0, y: 58, z: 60, half: 8, axis: 'z', travel: 56, period: 27, phase: 0.25 },
+      { x: 70, y: 12, z: -40, half: 7, axis: 'x', travel: 44, period: 22, phase: 0.6 },
+    ],
     symmetry: 'turn4',
     floaters: [
       // A column through the middle of the volume: the vertical thread the
@@ -557,8 +627,8 @@ export const ARENAS = {
     ground: 0x6b6862,
     grid: 0x8f8d86,
     accent: 0xdfe6f2,
-    key: 3.1,
-    ambient: 0.20,
+    key: 4.0,
+    ambient: 0.1,
     backdrop: {
       stars: 1500,
       starColor: 0xf0f4ff,

@@ -258,7 +258,12 @@ export class SortieScreen {
       }),
     );
 
-    this.stagesEl.replaceChildren(...SOLO_STAGES.map((st, i) => h('div', { class: 'sortiestage' },
+    // The road THIS run will walk, drawn when this screen opened. It used
+    // to be the module's fixed ladder, which was also the only ladder there
+    // was; now that the order is drawn, showing anything but the actual
+    // draw would be showing a route nobody is going to take.
+    const road = this.app.soloRoad ?? SOLO_STAGES;
+    this.stagesEl.replaceChildren(...road.map((st, i) => h('div', { class: 'sortiestage' },
       h('span', { class: 'sn' }, String(i + 1).padStart(2, '0')),
       h('span', { class: 'sl' }, t(ARENAS[st.arena].label)),
       h('span', { class: 'sw' }, `${st.waves}W`))));

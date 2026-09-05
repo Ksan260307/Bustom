@@ -106,6 +106,21 @@ describe('the rules are what two people have to agree about', () => {
     // These arrive over a wire from somebody else's copy of the game.
     expect(normaliseRules({ wins: 0 }).wins).toBe(1);
     expect(normaliseRules({ wins: 99 }).wins).toBe(5);
+  });
+
+  it('where the fight happens is part of what was agreed', () => {
+    // It was not. A match used whatever arena the player had last wandered
+    // into in free play — so the one mode where the choice has stakes was
+    // the one mode that could not make it, and two people could not even
+    // discuss it.
+    expect(DEFAULT_RULES.arena, 'somewhere real').toBe('proving');
+    expect(normaliseRules({ arena: 'orbit' }).arena).toBe('orbit');
+    // A name off the wire is checked against the list rather than trusted:
+    // a build with one more arena in it must not be able to put this one
+    // somewhere it cannot build.
+    expect(normaliseRules({ arena: 'atlantis' }).arena).toBe(DEFAULT_RULES.arena);
+    expect(normaliseRules({ arena: 42 }).arena).toBe(DEFAULT_RULES.arena);
+    expect(normaliseRules({ arena: null }).arena).toBe(DEFAULT_RULES.arena);
     expect(normaliseRules({ roundSeconds: -1 }).roundSeconds).toBe(60);
     expect(normaliseRules({ roundSeconds: 'nonsense' }).roundSeconds)
       .toBe(DEFAULT_RULES.roundSeconds);

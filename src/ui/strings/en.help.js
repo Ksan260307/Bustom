@@ -317,7 +317,6 @@ export const HELP = {
   '戦う場所': 'Where you fight',
   'テストフィールドでは、上部バーか一時停止画面から場所を選べます。':
     'In the test field the arena is chosen from the top bar or the pause screen.',
-  '重力も場所ごとに違います。': 'Gravity differs from place to place too.',
   '撃たせない': 'Holding fire',
   'テストフィールドでは、敵に撃たせないようにできます。':
     'In the test field the opponents can be told not to shoot.',

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   SOLO_STAGES, SOLO_WAVES, SoloRun, SOLO_RULES, OPPONENTS,
-  DIFFICULTIES, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY, powerAt,
+  DIFFICULTIES, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY, powerAt, soloLadder,
 } from '../src/game/SoloRun.js';
+import { Random } from '../src/core/Random.js';
 
 // ============================================================
 //  The rules of a run, with a paper arena underneath.
@@ -549,5 +550,58 @@ describe('a solo run', () => {
       return { wave: run.wave, score: run.score, kills: run.kills };
     };
     expect(play(1 / 120)).toEqual(play(1 / 60));
+  });
+});
+
+describe('the road a run walks', () => {
+  it('is drawn, not fixed', () => {
+    // Every run went proving, city, works, canyon, flats, moon, orbit, in
+    // that order, forever. The opponents came from the seed and the road
+    // did not, so the thing a player learned after three runs was the road.
+    const roads = [1, 2, 3, 4, 5, 6, 7, 8].map(
+      (seed) => soloLadder(new Random(seed)).map((st) => st.arena).join(' '),
+    );
+    expect(new Set(roads).size, 'eight seeds, more than one road')
+      .toBeGreaterThan(3);
+  });
+
+  it('but the same seed walks the same road', () => {
+    const a = soloLadder(new Random(4242)).map((st) => st.arena).join(' ');
+    const b = soloLadder(new Random(4242)).map((st) => st.arena).join(' ');
+    expect(a).toBe(b);
+  });
+
+  it('opens where everything is measured against and ends at the top', () => {
+    for (const seed of [1, 99, 5150, 77777]) {
+      const road = soloLadder(new Random(seed));
+      expect(road[0].arena, 'the proving ground first').toBe('proving');
+      expect(road[road.length - 1].arena, 'weightless last').toBe('orbit');
+    }
+  });
+
+  it('visits everywhere, once each, in the same number of waves', () => {
+    for (const seed of [1, 99, 5150]) {
+      const road = soloLadder(new Random(seed));
+      expect(road).toHaveLength(SOLO_STAGES.length);
+      expect(new Set(road.map((st) => st.arena)).size, 'no place twice')
+        .toBe(road.length);
+      // The climb keeps its shape: rung two is three waves wherever rung
+      // two happens to be, so two runs are still comparable on the board.
+      expect(road.reduce((n, st) => n + st.waves, 0)).toBe(SOLO_WAVES);
+      expect(road.map((st) => st.waves)).toEqual(SOLO_STAGES.map((st) => st.waves));
+    }
+  });
+
+  it('a run walks the road it was handed', () => {
+    const road = soloLadder(new Random(31337));
+    const field = paperField();
+    const run = new SoloRun(field, { ladder: road });
+    run.begin();
+    expect(field.arenas[0], 'starts where the road starts').toBe(road[0].arena);
+    expect(run.stageSpec.arena).toBe(road[0].arena);
+    run.stage = 3;
+    expect(run.stageSpec.arena, 'and follows it').toBe(road[3].arena);
+    run.stage = road.length;
+    expect(run.cleared).toBe(true);
   });
 });

@@ -1278,8 +1278,41 @@ export function computeStats(assembly, rig = null) {
      * bought eight times the hit points of a normal machine, and the only
      * price was agility — which does not matter much when the thing you are
      * buying is ninety seconds of standing still and winning.
+     *
+     * ---- and then the two halves of the trade were measured against
+     *      each other, which had never been done
+     *
+     * Across the twenty shipped machines, end to end:
+     *
+     *     durability      12.5x     what being heavy BUYS
+     *     thrust/weight    3.1x     what being heavy COSTS
+     *
+     * The reward was four times the price. There was no number anywhere in
+     * the game that made "light and quick" the better answer to anything,
+     * which is a strange state for a game whose entire subject is the
+     * machine you chose to build.
+     *
+     * Two things were wrong, and the second one is the interesting one:
+     *
+     *   1. `mass * 5` is LINEAR, so hit points tracked weight exactly while
+     *      the cost of weight flattened out. Sub-linear now — the square
+     *      root, near enough — so the tenth tonne is worth less than the
+     *      first, which is how armour actually works.
+     *
+     *   2. The core term was not weak. It was CONSTANT. Every one of the
+     *      twenty presets ships a 1x1x1 core, so `coreScale ** 1.4 * 60`
+     *      evaluated to exactly 60 on all of them — an axis the roster
+     *      never once demonstrates. Raising it to 90 makes it 15–52% of a
+     *      machine's toughness instead of 4–50%, and the presets now vary
+     *      the core so the axis can at least be SEEN. A number nothing
+     *      exercises is a number nobody knows about.
+     *
+     * The span is now 3.4x against a cost of 3.1x, which is the same trade
+     * read from either end. A bare maximum core still lands near where it
+     * used to (864 against 778), so the slider has not been handed back its
+     * old power on the way past.
      */
-    durability: Math.round(40 + coreScale ** 1.4 * 60 + mass * 5),
+    durability: Math.round(40 + coreScale ** 1.4 * 90 + mass ** 0.55 * 20),
     /**
      * 0 = feather, 1 = siege frame. Drives drag, spool, turn rate and camera.
      *

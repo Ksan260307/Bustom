@@ -1129,14 +1129,66 @@ describe('which way a circle lies', () => {
 });
 
 describe('the size classes are facts, not labels', () => {
-  it('has twenty machines across five classes', () => {
-    expect(PRESET_LIST).toHaveLength(20);
+  it('every machine has its own id and a class it belongs to', () => {
+    expect(PRESET_LIST.length, 'the roster').toBeGreaterThanOrEqual(23);
     for (const size of SIZE_CLASSES) {
       expect(presetsOfSize(size).length, `${size} has some`).toBeGreaterThanOrEqual(3);
     }
-    // Every id unique, and every one actually in a listed class.
-    expect(new Set(PRESET_LIST.map((p) => p.id)).size).toBe(20);
+    // Derived from the list rather than written down twice: the count used
+    // to be spelled out in two places, which is two things to forget and
+    // one of them silently passing.
+    expect(new Set(PRESET_LIST.map((p) => p.id)).size).toBe(PRESET_LIST.length);
     for (const p of PRESET_LIST) expect(SIZE_CLASSES).toContain(p.size);
+  });
+
+  it('every machine says what it is for', () => {
+    // Weapons, arenas, bones and difficulties all carry a line of prose.
+    // The machines — which are the thing the game is about choosing — did
+    // not, so twenty silhouettes had to be flown to be told apart.
+    for (const p of PRESET_LIST) {
+      expect(typeof p.blurb, `${p.id} has a line`).toBe('string');
+      expect(p.blurb.length, `${p.id} says something`).toBeGreaterThan(6);
+      expect(p.blurb.length, `${p.id} says it briefly`).toBeLessThan(40);
+    }
+    expect(new Set(PRESET_LIST.map((p) => p.blurb)).size,
+      'no two machines share a description').toBe(PRESET_LIST.length);
+  });
+
+  it('the roster demonstrates the size of machine it allows', () => {
+    // The limits are 80 blocks / 32 bones / 16 plates and the largest thing
+    // that shipped used 48 / 16 / 7, so a player could build almost twice
+    // the machine any example showed and had nothing to judge it against.
+    const most = { block: 0, bone: 0, equip: 0 };
+    for (const p of PRESET_LIST) {
+      const seen = { block: 0, bone: 0, equip: 0 };
+      PRESETS[p.id].build().walk((q) => {
+        if (q.kind === 'bone') seen.bone++;
+        else if (q.kind === 'equip') seen.equip++;
+        else seen.block++;
+      });
+      for (const k of ['block', 'bone', 'equip']) most[k] = Math.max(most[k], seen[k]);
+    }
+    for (const k of ['block', 'bone', 'equip']) {
+      expect(most[k] / BUDGET[k], `${k}: something shows what the ceiling looks like`)
+        .toBeGreaterThan(0.6);
+      // And nothing ships AT the cap: a limit wants headroom above the
+      // biggest example, or it stops being a limit and becomes a target.
+      expect(most[k], `${k}: the examples leave room to design past them`)
+        .toBeLessThan(BUDGET[k]);
+    }
+  });
+
+  it('most of the roster walks', () => {
+    // Seven of twenty had no legs, so a third of the machines on offer
+    // never exercised the most worked-on system in the game — the gait
+    // calibration, the ground solve, the leg-through, the side-slip.
+    const legged = PRESET_LIST
+      .filter((p) => computeStats(PRESETS[p.id].build()).legs > 0).length;
+    expect(legged / PRESET_LIST.length, 'walkers as a share of the roster')
+      .toBeGreaterThan(0.65);
+    // The ones that hover are a real class and are not the problem: some
+    // of them must survive this rule.
+    expect(legged, 'and some of it flies').toBeLessThan(PRESET_LIST.length);
   });
 
   it('no class overlaps the one below it, by mass', () => {

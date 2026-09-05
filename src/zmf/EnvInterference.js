@@ -87,6 +87,29 @@ export class EnvironmentInterference {
     const feet = position.y - rideHeight;
     const gap = feet - groundY;
 
+    /*
+     * Standing on something that is moving.
+     *
+     * Without this a machine on a travelling gantry stays exactly where it
+     * was in the world while the deck slides out from under it, which reads
+     * as the platform being a hologram. Applied to the POSITION rather than
+     * to the velocity on purpose: stepping off the end should let you off,
+     * not throw you, and a carried machine that also kept the momentum
+     * would be launched by the one thing in the arena that was supposed to
+     * be a lift.
+     *
+     * Costs nothing in the four arenas that have nothing moving in them —
+     * `carryAt` returns on an empty list.
+     */
+    if (gap < 0.15 && this.world.carryAt) {
+      const carry = this.world.carryAt(position.x, position.z, groundY);
+      if (carry) {
+        position.x += carry.x * dt;
+        position.y += carry.y * dt;
+        position.z += carry.z * dt;
+      }
+    }
+
     let groundedNow = 0;
     if (gap <= 0.02) {
       groundedNow = 1;

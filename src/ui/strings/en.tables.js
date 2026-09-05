@@ -75,10 +75,11 @@ export const TABLES = {
   '長く細い一線を撃つビームライフル。連射は効かない':
     'A beam rifle: one long thin line at a time. Not for rapid fire',
   'ガトリング': 'Gatling',
-  '押しっぱなしで連射。30発でリロード3秒': 'Hold it down. 30 rounds, then 3s to reload',
+  '押しっぱなしで連射。近いほど効く。30発でリロード3秒':
+    'Hold the trigger. Heavier the closer you are. Thirty rounds, then three seconds',
   'ショット': 'Burst',
-  '3発をまとめて撃つ。中距離向き。6発でリロード3秒':
-    'Three at once, for the middle distance. 6 rounds, 3s reload',
+  '3発をまとめて撃つ。中距離向き。遠いと威力が落ちる':
+    'Three slugs at once. Middle distance — it thins out further off',
   '押している間ブロックが光り、触れた敵にダメージ。ENを消費する':
     'The block lights while held and cuts whatever it touches. Drains energy',
   'ミサイル': 'Missile',

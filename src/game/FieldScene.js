@@ -1528,6 +1528,10 @@ export class FieldScene {
     if (!this.active) return;
     if (this.paused) return;
     this.time += dt;
+    // Cover that travels moves on the FIGHT clock. Here, at the top of the
+    // step, so everything below — collision, the ground the legs find, the
+    // line of sight the AI tests — reads one position for it.
+    this.world?.advanceMovers?.(dt);
     const p = this.player;
 
     /*
