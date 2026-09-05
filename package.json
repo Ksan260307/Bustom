@@ -48,6 +48,7 @@
     "productName": "BLOSTOM",
     "executableName": "BLOSTOM",
     "asar": true,
+    "electronLanguages": ["en-US", "ja"],
     "directories": {
       "output": "release",
       "buildResources": "build"

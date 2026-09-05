@@ -2091,3 +2091,10 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .firstpick:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--accent); }
 .firstpick b { font-size: 11px; letter-spacing: 0.06em; min-width: 74px; }
 .firstpick span { font-size: 10px; opacity: 0.6; }
+
+/* Where the crash was written. The dialog offered "copy" and nothing else,
+   so a player who closed it instead left no trace anywhere. */
+.crashpath {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10px; opacity: 0.75; margin-top: 8px; word-break: break-all;
+}

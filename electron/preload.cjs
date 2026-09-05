@@ -24,15 +24,34 @@ contextBridge.exposeInMainWorld('desktop', {
   /** Toggle fullscreen; resolves to whether it ended up fullscreen. */
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
 
+  /*
+   * Somewhere to put a crash that happened in the page.
+   *
+   * The shell already keeps a file for the failures it can see. The ones
+   * it cannot — an uncaught exception, an unhandled rejection, the GPU
+   * going away — are the common ones, and they left nothing behind at all
+   * unless somebody pressed Copy before closing the dialog.
+   *
+   * Both resolve to the path of the file, so the dialog can say where it
+   * is rather than only offering to put it on the clipboard.
+   */
+  reportCrash: (kind, detail) => ipcRenderer.invoke('crash:report', kind, detail),
+  crashPath: () => ipcRenderer.invoke('crash:path'),
+
   /** Whether the window is fullscreen right now. */
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
 
   /*
    * A fight against somebody on another machine.
    *
-   * `send` carries whatever the game put in it and nothing else — no
-   * address, no path. Where it goes was decided when a person hosted or
-   * joined a game, and no message can change that.
+   * `join` takes an address, because joining a game on a local network IS
+   * naming a machine, and a person types it. Everything after that does
+   * not: `send` carries whatever the game put in the message and nothing
+   * else — no address, no path — so once a connection exists, no message
+   * can move it.
+   *
+   * (This note used to say "no address" about the whole object, which was
+   * true of `send` and plainly false of the line under it.)
    */
   net: {
     host: (port) => ipcRenderer.invoke('net:host', port),
