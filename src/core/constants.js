@@ -422,7 +422,16 @@ export const EQUIP_META = {
   },
   [EQUIP.BLADE]: {
     label: 'ブレード', en: 'BLADE', category: 'weapon', plate: 0x2b3a49, accent: 0xff5c7a,
-    colorable: false, bullet: 0xff5c7a,
+    colorable: true, bullet: 0xff5c7a,
+    /*
+     * The colour is the player's, like every other weapon's.
+     *
+     * Nine of the eleven were `colorable` and this was one of the two that
+     * were not — and it is the one with the least to identify it: a blade
+     * has no round in flight, no trail and no report of its own, so the
+     * lit edge is the whole of what says a blade is out. Refusing to let
+     * that be chosen was the wrong two to pick.
+     */
     ammo: 0, reload: 0, interval: 0, auto: true,
     dps: 42, reach: 1.35, mass: 0.3,
     /**
@@ -440,7 +449,11 @@ export const EQUIP_META = {
   },
   [EQUIP.MISSILE]: {
     label: 'ミサイル', en: 'MISSILE', category: 'weapon', plate: 0x2b3a49, accent: 0xb98cff,
-    colorable: false, bullet: 0xe8e2ff,
+    // The white trail is its own identity, so this one had the least to
+    // gain — but "which nine of the eleven" was not a rule anybody stated,
+    // and a rack where two plates cannot be told from a distance because
+    // of a decision nobody wrote down is worse than a consistent one.
+    colorable: true, bullet: 0xe8e2ff,
     // Five small ones thrown wide, each homing back in: the spread is what
     // makes a salvo read as a salvo rather than one fat round.
     ammo: 2, reload: 3.4, interval: 0.5, auto: false,
@@ -1177,6 +1190,21 @@ export const BUDGET = {
    * carved machine is a smaller one.
    */
   voxel: 4000000,
+  /**
+   * Travelling platforms in one arena.
+   *
+   * Every other line in this table has a reason written under it about
+   * what a frame costs. `movers` arrived with none — it was the only
+   * entry in the arena data that could be increased without anybody
+   * having to say why, which is the shape of the problem this whole table
+   * exists to prevent.
+   *
+   * Each one is two meshes, a box rebuilt every fight step, and a
+   * `carryAt` check per machine per step. Three is what the three arenas
+   * that have them use; four leaves headroom to design past, on the same
+   * principle as the rest of this table.
+   */
+  mover: 4,
 };
 
 /** What each budget is called where a player will read it. */

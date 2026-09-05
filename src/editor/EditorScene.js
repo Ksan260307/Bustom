@@ -16,6 +16,7 @@ import {
   FACE_NORMAL, FACE_AXIS, WEAPON_SLOTS, WEAPON_SAME_MAX, BUDGET, BUDGET_LABEL, BONE,
 } from '../core/constants.js';
 import { t } from '../ui/i18n.js';
+import { copyParts, pasteParts } from './Clipboard.js';
 
 // ============================================================
 //  Editor : place parts anywhere, drag them anywhere, carve them.
@@ -1435,23 +1436,7 @@ export class EditorScene {
    * a paste is just a graft — the same code path the part library uses.
    * @returns {Array<{json:object, parent:string, mount:object}>}
    */
-  copySelected() {
-    const out = [];
-    for (const id of this._dragRoots()) {
-      const part = this.assembly.get(id);
-      const doc = this.assembly.extract(id);
-      if (!part || !doc) continue;
-      out.push({
-        json: doc.toJSON(),
-        parent: part.parent,
-        // A block's size is three numbers; a plate's is one. Spreading the
-        // one throws, and copying a plate is a perfectly ordinary thing to do.
-        size: Array.isArray(part.size) ? [...part.size] : (part.size ?? null),
-        mount: part.mount ? { ...part.mount, pos: [...part.mount.pos], rot: [...part.mount.rot] } : null,
-      });
-    }
-    return out;
-  }
+  copySelected() { return copyParts(this.assembly, this._dragRoots()); }
 
   /**
    * Paste clipboard entries back in, nudged off the original so the copy is
@@ -1459,30 +1444,13 @@ export class EditorScene {
    * @returns {string[]} the ids of the pasted roots
    */
   paste(entries, { offset = null } = {}) {
-    if (!entries?.length) return [];
-    const fallback = this.selected ?? this.assembly.rootId;
-    const made = [];
-
-    for (const entry of entries) {
-      const parent = this.assembly.get(entry.parent) ? entry.parent : fallback;
-      const base = entry.mount ?? { pos: [0, 0, 0], rot: [0, 0, 0, 1] };
-      // Clear of the original rather than a fixed quarter of a metre. A
-      // copy of a two-metre block landed all but exactly on top of the block
-      // it came from, and a paste you cannot see is a paste you press again.
-      const span = Array.isArray(entry.size)
-        ? ((entry.size[0] ?? 1) + (entry.size[2] ?? 1)) / 2
-        : (entry.size ?? 1);
-      const step = offset ?? Math.max(SIZE_STEP, span * 0.7);
-      const mount = {
-        ...base,
-        pos: [base.pos[0] + step, base.pos[1], base.pos[2] + step],
-        rot: [...base.rot],
-      };
-      const doc = Assembly.fromJSON(JSON.parse(JSON.stringify(entry.json)));
-      const root = this.assembly.graft(doc, parent, mount);
-      if (root) made.push(root.id);
-    }
-    return made;
+    // The arithmetic and the bookkeeping live in Clipboard.js, where they
+    // can be checked without a scene. What stays here is what the SCENE
+    // knows: where a clipping goes when the part it hung off is gone.
+    return pasteParts(this.assembly, entries, {
+      fallback: this.selected ?? this.assembly.rootId,
+      offset,
+    });
   }
 
   /** Arm the stamp tool with a part document from the library. */

@@ -16,6 +16,21 @@ import { t } from '../ui/i18n.js';
 //  gets a new one instead of a silent misread.
 // ============================================================
 
+/*
+ * ---- where "what format is this" is answered
+ *
+ * In three files, none of which knew about the others:
+ *
+ *     Assembly.js   ASSEMBLY_FORMAT   'blostom.assembly'  the document tag
+ *     Share.js      SHARE_PREFIX      'BLO1:'             a pasted code
+ *     Codec.js      DOC_PREFIX        'BLOZ1:'            a stored document
+ *
+ * Each with its own `_WAS` twin from the rename, so six constants across
+ * three files describe one decision: this is ours, and this is how it is
+ * packed. They are listed together here because the prefixes are what a
+ * person actually sees, and because the next rename should have one place
+ * to look rather than three to remember.
+ */
 export const SHARE_PREFIX = 'BLO1:';
 /** Uncompressed fallback, for environments with no CompressionStream. */
 export const SHARE_PREFIX_RAW = 'BLO0:';

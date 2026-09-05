@@ -311,6 +311,7 @@ export class App {
     });
     this.overlay.append(this.crash.el);
     this._wireInterfaceSound();
+    this._wireDocumentState();
 
     /** The frame-rate read-out. Off by default; see the options screen. */
     this.fpsEl = h('div', { id: 'fps', class: 'hidden' });
@@ -406,14 +407,6 @@ export class App {
     this.resize();
 
     this.clock = new THREE.Clock();
-    /** True while there are changes nobody has saved. */
-    this.dirty = false;
-    /** Seconds until the safety-net draft is written. */
-    this._draftIn = 0;
-    /** How long the next draft may make us wait, in seconds. */
-    this._draftDue = DRAFT_AFTER;
-    /** What the last one actually cost. */
-    this._draftCost = 0;
     /** Real time owed to the simulation but not yet stepped. */
     this.stepBank = 0;
     this.stepsThisFrame = 0;
@@ -723,6 +716,32 @@ export class App {
    */
   _savedFire() {
     return readFlag(FIRE_KEY);
+  }
+
+  /**
+   * The editor's document, and everything that watches it change.
+   *
+   * Lifted out of the constructor, which was 227 lines of six unrelated
+   * jobs in a row: the renderer, the input, the sound, the interface, the
+   * scenes and this. The reason that matters is the one finding 41 named
+   * last time — a file where every job runs through one function is a file
+   * where no change can be separated from any other.
+   *
+   * This is the piece with a boundary: what is on the bench, its undo
+   * history, and the autosave clock.
+   */
+  _wireDocumentState() {
+    /** Nothing has been changed since the last deliberate save. */
+    this.dirty = false;
+    /** Seconds until the autosave may write again; see `touch`. */
+    this._draftIn = 0;
+    /** What the last write cost, so the next one can wait for it. */
+    this._draftCost = 0;
+    this._draftDue = DRAFT_AFTER;
+    this._draftWriting = false;
+    /** One save at a time; see `save`. */
+    this._saving = null;
+    return this;
   }
 
   /**
