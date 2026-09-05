@@ -7,6 +7,7 @@ import { SyntheticInput } from '../src/game/Robot.js';
 import { PRESETS, computeStats } from '../src/core/Assembly.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 import { World } from '../src/game/World.js';
+import { BUDGET } from '../src/core/constants.js';
 
 const STATS = computeStats(stripEquips(PRESETS.biped.build()));
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -154,6 +155,17 @@ describe('the places a fight happens', () => {
       // any place. It must be somewhere, and it must not be everywhere.
       expect(withMovers.length, 'somewhere moves').toBeGreaterThan(0);
       expect(withMovers.length, 'somewhere does not').toBeLessThan(ARENA_ORDER.length);
+    });
+
+    it('no arena has more of them than the budget allows', () => {
+      // Every other line in BUDGET has a reason under it about what a
+      // frame costs; `movers` arrived with none, which made it the one
+      // entry in the arena data that could grow without anybody saying
+      // why. Two meshes, a box rebuilt every step and a carry check per
+      // machine per step, each.
+      for (const id of ARENA_ORDER) {
+        expect((ARENAS[id].movers ?? []).length, id).toBeLessThanOrEqual(BUDGET.mover);
+      }
     });
 
     it('every mover is a platform that travels a real distance', () => {

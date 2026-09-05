@@ -10,6 +10,7 @@ import {
   EQUIP, EQUIP_META, EQUIP_SIZE_MIN, EQUIP_SIZE_MAX, equipShape,
   SPIN_RPM_MIN, SPIN_RPM_MAX, CUSTOM_DEFAULT, BONE_GAIN_MAX, BONE_LAG_MAX,
   BUDGET,
+  WEAPON_TYPES, SYSTEM_TYPES,
 } from '../src/core/constants.js';
 import { STANDARD_COLORS } from '../src/core/Palette.js';
 import { SHAPE, SHAPE_DEFAULT, shapeMask } from '../src/core/Shapes.js';
@@ -388,28 +389,73 @@ describe('equipment plates', () => {
   });
 
   it('gives recolourable weapons a bullet colour and the rest none', () => {
-    expect(a.addEquipOnFace(a.rootId, 2, EQUIP.BEAM).bulletColor).toBe(EQUIP_META.beam.bullet);
-    expect(a.addEquipOnFace(a.rootId, 3, EQUIP.BLADE).bulletColor).toBeNull();
-    expect(a.addEquipOnFace(a.rootId, 0, EQUIP.MISSILE).bulletColor).toBeNull();
+    /*
+     * Read off the table rather than naming weapons.
+     *
+     * This used to assert that the BLADE and the MISSILE were the two that
+     * could not be recoloured, which was true and stopped being true —
+     * "which nine of the eleven" was never a rule anybody stated, and the
+     * blade is the weapon with the least else to identify it: no round in
+     * flight, no trail, no report of its own.
+     *
+     * The rule is what matters and the rule has not changed: `colorable`
+     * decides, and a plate that may not be recoloured carries no colour
+     * at all rather than a colour that does nothing.
+     */
+    for (const type of WEAPON_TYPES) {
+      const plate = a.addEquipOnFace(a.rootId, 2, type);
+      if (EQUIP_META[type].colorable) {
+        expect(plate.bulletColor, type).toBe(EQUIP_META[type].bullet);
+      } else {
+        expect(plate.bulletColor, type).toBeNull();
+      }
+      a.remove(plate.id);
+    }
   });
 
   it('only recolours the weapons whose table says it may', () => {
-    const beam = a.addEquipOnFace(a.rootId, 2, EQUIP.BEAM);
-    const blade = a.addEquipOnFace(a.rootId, 3, EQUIP.BLADE);
-    expect(a.setBulletColor(beam.id, 0x6bff6b)).toBe(true);
-    expect(beam.bulletColor).toBe(0x6bff6b);
-    expect(a.setBulletColor(blade.id, 0x6bff6b)).toBe(false);
-    expect(blade.bulletColor).toBeNull();
+    for (const type of WEAPON_TYPES) {
+      const plate = a.addEquipOnFace(a.rootId, 2, type);
+      const may = !!EQUIP_META[type].colorable;
+      expect(a.setBulletColor(plate.id, 0x6bff6b), type).toBe(may);
+      expect(plate.bulletColor, type).toBe(may ? 0x6bff6b : null);
+      a.remove(plate.id);
+    }
     expect(a.setBulletColor(a.rootId, 0x6bff6b), 'a block has no bullets').toBe(false);
   });
 
-  it('swaps type in place, and drops the colour when the new type cannot use it', () => {
+  it('and a system plate is never one of them', () => {
+    // The rule is about weapons. A float or a tank has nothing in flight
+    // to colour, and nothing in the table should ever say it has.
+    for (const type of SYSTEM_TYPES) {
+      expect(EQUIP_META[type].colorable ?? false, type).toBe(false);
+    }
+  });
+
+  it('swaps type in place and keeps a colour the new type can use', () => {
+    /*
+     * Every weapon is recolourable now, so the branch this used to test —
+     * dropping the colour on the way to a plate that cannot carry one —
+     * has nothing to exercise it. Both halves of the rule are still here:
+     * a colour somebody chose survives a swap between two weapons that can
+     * both wear it, and it is dropped for one that cannot, whenever the
+     * table next says there is such a weapon.
+     */
     const e = a.addEquipOnFace(a.rootId, 2, EQUIP.BEAM, { bulletColor: 0x123456 });
-    expect(a.setEquipType(e.id, EQUIP.BLADE)).toBe(true);
-    expect(e.equipType).toBe(EQUIP.BLADE);
-    expect(e.bulletColor).toBeNull();
-    a.setEquipType(e.id, EQUIP.SHOT);
-    expect(e.bulletColor).toBe(EQUIP_META.shot.bullet);
+    expect(a.setEquipType(e.id, EQUIP.SHOT)).toBe(true);
+    expect(e.equipType).toBe(EQUIP.SHOT);
+    expect(e.bulletColor, 'the colour you chose is yours').toBe(0x123456);
+
+    const plain = WEAPON_TYPES.find((tp) => !EQUIP_META[tp].colorable);
+    if (plain) {
+      a.setEquipType(e.id, plain);
+      expect(e.bulletColor, `${plain} cannot wear one`).toBeNull();
+    }
+
+    // And a plate that was never given one takes the weapon's own.
+    const fresh = a.addEquipOnFace(a.rootId, 3, EQUIP.BEAM);
+    a.setEquipType(fresh.id, EQUIP.SHOT);
+    expect(fresh.bulletColor).toBe(EQUIP_META.shot.bullet);
   });
 
   it('resizes a plate but leaves it alone through setSize', () => {

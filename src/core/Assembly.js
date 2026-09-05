@@ -589,8 +589,24 @@ export class Assembly {
     if (!part || part.kind !== 'equip' || !meta) return false;
     if (part.equipType === type) return true;
     if (this.blockedBy(type)) return false;
+    /*
+     * A colour somebody CHOSE follows the plate; a default follows the
+     * weapon.
+     *
+     * `part.bulletColor ?? meta.bullet` kept whatever was there, and a
+     * fresh plate's colour is its own type's default — indistinguishable
+     * from a deliberate choice. So swapping a beam plate to a shot left
+     * the rounds beam-cyan, which was a small oddity when colour was
+     * decoration and is not one now that it is the only thing saying what
+     * is coming at you.
+     *
+     * Compared against the OLD type's default: equal means nobody picked
+     * it, and the new weapon's own colour is the right answer.
+     */
+    const chosen = part.bulletColor != null
+      && part.bulletColor !== EQUIP_META[part.equipType]?.bullet;
     part.equipType = type;
-    part.bulletColor = meta.colorable ? (part.bulletColor ?? meta.bullet) : null;
+    part.bulletColor = meta.colorable ? (chosen ? part.bulletColor : meta.bullet) : null;
     part.spin = meta.spins ? normaliseSpin(part.spin, meta) : null;
     part.ringRadius = meta.ring
       ? snapCircleRadius(part.ringRadius ?? CIRCLE_RADIUS_DEFAULT)

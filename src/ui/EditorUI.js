@@ -409,285 +409,8 @@ export class EditorUI {
   _build() {
     const app = this.app;
 
-    // ---------------------------------------------------- top bar
-    this.nameInput = h('input', {
-      type: 'text', value: app.assembly.name,
-      onInput: (e) => { app.assembly.name = e.target.value.toUpperCase(); },
-    });
-
-    // A dot beside the name, lit while there is unsaved work. There was no
-    // sign at all: the only way to know whether the last hour was safe was
-    // to remember whether you had pressed the button.
-    this.dirtyDot = h('span', { class: 'dirtydot hidden', title: t('保存していない変更があります') });
-
-    this.slotList = h('div', { class: 'slotlist' });
-
-    /**
-     * Narrow the parts list to one kind of thing.
-     *
-     * The list was the tree and only the tree, so "every plate on this
-     * machine" meant reading forty rows looking for the plate icon.
-     */
-    this.treeFilter = h('select', {
-      onChange: (e) => { this.treeKind = e.target.value; this.renderTree(); },
-    },
-      h('option', { value: '' }, t('すべて')),
-      h('option', { value: 'block' }, t('ブロックだけ')),
-      h('option', { value: 'bone' }, t('ボーンだけ')),
-      h('option', { value: 'equip' }, t('装備プレートだけ')),
-      h('option', { value: 'color' }, t('選択中と同じ色だけ')),
-      h('option', { value: 'picked' }, t('選択中のものだけ')),
-    );
-    this.treeKind = '';
-
-    /**
-     * Find a row by what it is called or what it is cut from.
-     *
-     * On a machine of forty parts the list is a wall, and the thing you want
-     * is usually one you named — but naming it bought you nothing, because
-     * there was no way to ask for it back.
-     */
-    this.treeSearch = h('input', {
-      type: 'search', placeholder: t('名前・形で探す'), 'aria-label': t('パーツを探す'),
-      onInput: (e) => { this.treeQuery = e.target.value.trim().toLowerCase(); this.renderTree(); },
-    });
-    this.treeQuery = '';
-
-    /** Whether typing one size changes the other two to match. */
-    this.keepAspect = h('input', { type: 'checkbox' });
-
-    /** Named selections: the row of them, and the verb that makes one. */
-    this.setRow = h('div', { class: 'row tight wrap' });
-
-    /** The last few colours used, most recent first. */
-    this.recentColors = [];
-    this.recentEl = h('div', { class: 'swatches hidden' });
-
-    /** Says how much is out of sight, because hidden work is easy to forget. */
-    this.hiddenNote = h('div', { class: 'note hidden' });
-
-    /** Where the weight sits, when somebody asks. */
-    this.balanceNote = h('div', { class: 'note hidden' });
-
-    /** Mixes worth keeping: shape, size and colour together. */
-    this.recipeRow = h('div', { class: 'row tight recipes' });
-
-    /** The rectangle drawn while Shift-dragging a selection. */
-    this.marquee = h('div', { class: 'marquee hidden' });
-
-    this.draftWhen = h('span', { class: 'k' }, '');
-    /*
-     * The first time anybody opens the workbench.
-     *
-     * The help screen is good and generated from the real tables — and it
-     * is behind F1, which somebody who has never played has no reason to
-     * press. So the hardest question in this game (「何を作ればいいのか」,
-     * not 「どのボタンか」) was answered nowhere anyone would look.
-     *
-     * Four lines, once, dismissed for ever. Not a tutorial: a tutorial that
-     * takes the mouse away from somebody who wants to build a robot is
-     * worse than nothing.
-     */
-    this.firstRun = h('div', {
-      id: 'firstrun',
-      class: 'hidden',
-      onClick: (e) => { if (e.target === this.firstRun) this.foldFirstRun(); },
-    },
-      h('div', { class: 'draftbox' },
-        h('div', { class: 'drafthead' }, t('ようこそ')),
-        h('div', { class: 'firstlist' },
-          h('p', {}, t('① 上の「プリセット」から機体を選ぶ。まずはそれで十分です')),
-          h('p', {}, t('② 左のツールでブロックを足し、ボーンで関節を作る')),
-          h('p', {}, t('③ 「装備プレート」で武器とブーストを貼る')),
-          h('p', {}, t('④ 右上の「テスト」で動かしてみる')),
-        ),
-        /*
-         * And an actual answer to the hard part.
-         *
-         * The four lines above say WHICH BUTTON. The difficult question in
-         * this game is what to build, and it went unanswered — the twenty
-         * presets were the answer and they said nothing about themselves,
-         * so "pick one from the menu" meant opening them one at a time.
-         *
-         * They carry a line each now, so three of them can be offered here
-         * with the reason to take one. Loading one is the same thing the
-         * preset menu does; what is new is knowing why.
-         */
-        h('div', { class: 'firstpicks' },
-          h('div', { class: 'k' }, t('迷ったら、ここから')),
-          ...FIRST_PICKS.map((id) => {
-            const p = PRESET_LIST.find((x) => x.id === id);
-            if (!p) return null;
-            return h('button', {
-              class: 'firstpick',
-              title: t(p.blurb),
-              onClick: () => { this.app.loadPreset(id); this.foldFirstRun(); },
-            }, h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
-          }),
-        ),
-        h('div', { class: 'row draftrow' },
-          h('button', { title: t('案内を閉じて編集をはじめる'),
-            class: 'primary',
-            onClick: () => this.foldFirstRun(),
-          }, t('はじめる')),
-          h('button', { title: t('使い方の画面を開く'),
-            onClick: () => { this.foldFirstRun(); this.help.show('start'); },
-          }, t('もっと詳しく')),
-        ),
-      ),
-    );
-
-    this.draftBar = h('div', {
-      id: 'draftbar',
-      class: 'hidden',
-      // Clicking off it is the same as 「あとで」: the draft keeps, and the
-      // file menu still has it. Only a click on the dimmed part counts, or
-      // every button inside would close the window under its own answer.
-      onClick: (e) => { if (e.target === this.draftBar) this.foldDraft(); },
-    },
-      h('div', { class: 'draftbox' },
-        h('div', { class: 'drafthead' }, t('前回の作業が残っています')),
-        this.draftWhen,
-        h('div', { class: 'row draftrow' },
-          h('button', { title: t('保存せずに閉じたときの続きから再開する'),
-            class: 'primary',
-            // Folded only if it worked: a restore that failed used to hide
-            // the offer to try again.
-            onClick: async () => { if (await this.app.restoreDraft()) this.foldDraft(); },
-          }, t('復元する')),
-          h('button', { title: t('この案内をいまは閉じる。作業を始めると自動で消える'), onClick: () => this.foldDraft() }, t('あとで')),
-          h('button', { title: t('前回の作業を捨てて、まっさらから始める'),
-            class: 'danger',
-            onClick: () => { this.app.forgetDraft(); this.foldDraft(); },
-          }, t('破棄')),
-        ),
-      ),
-    );
-
-    /**
-     * The undo stack, as a list.
-     *
-     * Sixty snapshots were kept and none could be seen: going back twenty
-     * steps meant pressing Ctrl+Z twenty times and watching for the moment
-     * it looked right.
-     */
-    this.historyList = h('div', { class: 'historylist' });
-    this.historyMenu = h('div', { class: 'menupop hidden' }, this.historyList);
-    this.historyBtn = h('button', {
-      class: 'icon', title: t('編集の履歴'),
-      onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.historyMenu); this.renderHistory(); },
-    }, '⋮');
-
-    this.presetSelect = h('select', {
-      onChange: (e) => { if (e.target.value) { app.loadPreset(e.target.value); e.target.value = ''; } },
-    },
-      h('option', { value: '' }, t('プリセット…')),
-      // Grouped by size, because twenty names in a flat list is a list you
-      // scroll rather than read — and size is the first thing anybody wants
-      // to choose by.
-      ...SIZE_CLASSES.map((size) => h('optgroup', { label: SIZE_LABEL[size] },
-        ...PRESET_LIST.filter((p) => p.size === size)
-          .map((p) => h('option', { value: p.id }, t(p.label))))),
-      h('optgroup', { label: t('まっさら') }, h('option', { value: 'core' }, t('コアのみ'))),
-    );
-
-    /*
-     * The way back to the front page.
-     *
-     * It was a house glyph and nothing else, which is a symbol you have to
-     * already know. Everything either side of it in that bar is a word, so
-     * this is one too — a picture among words reads as decoration.
-     */
-    this.titleBtn = h('button', {
-      class: 'ghost', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
-    }, t('⌂ タイトル'));
-    this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active', onClick: () => app.setMode('edit') }, 'EDIT');
-    this.partBtn = h('button', { title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
-    this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
-
-    this.undoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
-    this.redoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
-
-    this.fileMenu = h('div', { class: 'menupop hidden' },
-      h('button', { title: t('編集中の機体を上書き保存（Ctrl+S）'),
-        onClick: async () => { await app.save(); this._closeMenus(); },
-      }, t('保存（上書き）')),
-      h('button', { title: t('名前を付けて別枠に保存する。8枠まで'),
-        onClick: () => {
-          const name = window.prompt(t('名前を付けて保存'), app.assembly.name);
-          if (name !== null) app.saveAs(name);
-          this._closeMenus();
-        },
-      }, t('名前を付けて保存…')),
-      h('button', { title: t('最後に上書き保存した機体を開く'), onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
-      h('button', { title: t('保存せずに閉じたときの続きから開く'),
-        onClick: async () => {
-          const ok = await app.restoreDraft();
-          if (ok) this.foldDraft();
-          this._closeMenus();
-        },
-      }, t('前回の作業を復元')),
-      h('div', { class: 'k', style: 'padding:6px 8px 2px' }, t('保存したもの')),
-      this.slotList,
-      h('button', { title: t('機体を .json ファイルとして保存する'), onClick: () => { app.exportJson(); this._closeMenus(); } }, t('ファイルに書き出す')),
-      h('button', { title: t('.json ファイルから機体を開く'), onClick: () => { app.importJson(); this._closeMenus(); } }, t('ファイルから読み込む')),
-      h('button', { title: t('機体をQRコードにして渡す、または受け取る'), onClick: () => { this.share.show(); this._closeMenus(); } }, t('QRで共有 / 読み込み')),
-    );
-    this.fileBtn = h('button', {
-      onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.fileMenu); this.renderSlots(); },
-    }, t('ファイル ▾'));
-
-    this.topbar = h('div', { id: 'topbar' },
-      h('div', { class: 'brand' }, 'BLOSTOM', h('small', {}, 'BLOCK ROBO ARENA')),
-      h('div', { class: 'sep' }),
-      this.nameInput,
-      this.dirtyDot,
-      this.presetSelect,
-      h('div', { class: 'sep' }),
-      this.undoBtn,
-      this.redoBtn,
-      this.historyBtn,
-      h('div', { class: 'sep' }),
-      // Sixteen controls in one undifferentiated row is sixteen things to
-      // read every time you want one of them. Everything to do with keeping
-      // the machine now lives behind one word.
-      h('div', { class: 'menuwrap' }, this.fileBtn, this.fileMenu),
-      h('button', {
-        class: 'icon', title: t('使い方 (F1)'), onClick: () => this.help.toggle(),
-      }, '？'),
-      h('button', { class: 'icon', title: t('設定'), onClick: () => app.openOptions() }, '⚙'),
-      h('button', { class: 'icon', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
-      h('div', { class: 'spacer' }),
-      this.titleBtn,
-      this.editBtn,
-      this.partBtn,
-      this.testBtn,
-    );
-
-    // ---------------------------------------------------- part workbench bar
-    this.partNameInput = h('input', {
-      type: 'text', value: app.partAssembly.name,
-      onInput: (e) => { app.partAssembly.name = e.target.value.toUpperCase(); },
-    });
-
-    this.partUndoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
-    this.partRedoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
-
-    this.partBar = h('div', { id: 'partbar', class: 'hidden' },
-      h('div', { class: 'brand' }, 'PART', h('small', {}, 'WORKBENCH')),
-      h('div', { class: 'sep' }),
-      this.partNameInput,
-      h('div', { class: 'sep' }),
-      this.partUndoBtn,
-      this.partRedoBtn,
-      h('div', { class: 'sep' }),
-      h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
-      h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
-      h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
-      h('div', { class: 'spacer' }),
-      h('span', { class: 'note', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
-      h('button', { title: t('パーツ編集をやめて機体の編集に戻る'), onClick: () => app.setMode('edit') }, t('← メイン編集')),
-    );
+    // The machine bar and the part-bench bar: see `_buildTopBars`.
+    this._buildTopBars();
 
     // ---------------------------------------------------- left panel
     this.toolButtons = new Map();
@@ -772,165 +495,8 @@ export class EditorUI {
       }, t('パーツの向き')),
     ];
 
-    // ============================================================
-    //  What you can do to whatever is selected.
-    //
-    //  This was one unbroken column of about sixty controls under a heading
-    //  that said "ギズモ" — snapping, hiding, aligning, limb-building, camera
-    //  angles and the clipboard, in the order they happened to be written.
-    //  Nothing said what any group was for, so finding a verb meant reading
-    //  all of them, and it sat behind the select tool even though most of it
-    //  applies whatever tool is in hand.
-    //
-    //  Now it is five groups named after what you are trying to DO, with the
-    //  two reached for constantly open and the rest folded. The contents are
-    //  unchanged: this is about being able to find them.
-    // ============================================================
-    const row = (...kids) => h('div', { class: 'row tight' }, ...kids);
-    const btn = (label, title, onClick) => h('button', { title, onClick }, label);
-
-    // ---- 動かす : the gizmo, and the rules it snaps to
-    this.moveGroup = collapsible(t('動かす'), h('div', { class: 'body' },
-      row(...this.gizmoButtons),
-      row(...this.spaceButtons),
-      h('label', { class: 'checkline' }, this.snapToggle, t('グリッドと角度にスナップ')),
-      h('label', { class: 'field' }, h('span', {}, t('グリッド')), this.snapStep),
-      h('label', { class: 'field' }, h('span', {}, t('角度')), this.turnStep),
-      slider(t('面からの隙間'), {
-        min: 0, max: 0.3, step: 0.01, value: 0, unit: ' m', fixed: 2,
-      }, (v) => { app.editor.placeGap = v; }),
-      row(
-        btn(t('中心へ'), t('えらんだパーツを機体の中心線に戻します'),
-          () => app.editor.centreSelected()),
-        btn(t('傾きを戻す'), t('親から受け継いだ傾きを打ち消して、まっすぐにします'),
-          () => app.editor.straightenSelected()),
-        btn(t('その場で反転'), t('コピーせず、その場で向きを反転します（⇧F）'),
-          () => app.editor.flipSelected('x')),
-      ),
-      row(
-        btn(t('あいだに置く'), t('最初に選んだ2つの中間に、残りを置きます'),
-          () => app.editor.centreBetween()),
-        btn(t('面いっぱい'), t('ついている面いっぱいの大きさにします'),
-          () => app.editor.fitToHost()),
-      ),
-    ));
-
-    // ---- 選ぶ : getting hold of the right parts in the first place
-    this.pickGroup = collapsible(t('選ぶ'), h('div', { class: 'body' },
-      row(
-        btn(t('全選択'), null, () => app.editor.selectAll()),
-        btn(t('配下ごと'), t('選んだパーツの下にあるもの全部を足します（削除で消えるのと同じ範囲）'),
-          () => app.editor.selectSubtree()),
-        btn(t('同じ種類'), t('同じ形のブロック・同じ種類のプレートを全部足します'),
-          () => app.editor.selectSimilar()),
-      ),
-      row(
-        btn(t('同じ色'), t('同じ色のブロックを全部選びます'), () => app.editor.selectByColor()),
-        btn(t('反対側'), t('反対側の相棒に飛びます'), () => app.editor.selectTwin()),
-        btn(t('選択を戻す'), t('ひとつ前の選択に戻ります'), () => app.editor.selectBack()),
-      ),
-      row(
-        btn(t('最後に置いたもの'), t('最後に置いたパーツに戻ります'),
-          () => app.editor.selectLastPlaced()),
-        btn(t('名前を付ける'), t('えらんだパーツに名前を付けます'), () => this.askName()),
-      ),
-      h('h3', { class: 'inline' }, t('まとまりとして残す')),
-      this.setRow,
-      row(btn(t('今の選択を残す'), t('選び出すのに手間のかかる組を、名前を付けて残します'),
-        () => this.keepSelectionSet())),
-    ));
-
-    // ---- ふやす : anything that ends with more parts than it started with
-    this.growGroup = collapsible(t('ふやす'), h('div', { class: 'body' },
-      row(
-        btn(t('コピー'), null, () => app.copySelected()),
-        btn(t('切取'), null, () => app.copySelected({ cut: true })),
-        btn(t('貼付'), t('Shift+V でカーソルの面に貼れます'), () => app.pasteClipboard()),
-        btn(t('複製'), null, () => app.editor.duplicateSelected()),
-      ),
-      row(
-        btn(t('左右反転コピー'), t('選択したパーツを、機体の中心線の反対側にコピーします'),
-          () => app.editor.mirrorSelected()),
-        btn(t('もう一度'), t('直前の操作をもう一度（Ctrl+R）'), () => app.editor.repeatLast()),
-      ),
-      h('h3', { class: 'inline' }, t('肢をつくる')),
-      row(
-        btn(t('脚'), null, () => app.editor.addLimb('leg', { segments: 2 })),
-        btn(t('腕'), null, () => app.editor.addLimb('arm', { segments: 2, foot: false })),
-        btn(t('脚（3節）'), null, () => app.editor.addLimb('leg', { segments: 3 })),
-      ),
-      h('h3', { class: 'inline' }, t('円周にならべる')),
-      row(...[4, 6, 8].map((n) => btn(n + t('個'), null, () => app.editor.repeatAround(n, 'y')))),
-      h('h3', { class: 'inline' }, t('つなぐ')),
-      row(
-        btn(t('連結 (J)'), null, () => app.connectSelected()),
-        btn(t('解除 (⇧J)'), null, () => app.disconnectSelected()),
-        btn(t('つなぎ替え'), t('クリックしたパーツを新しい連結先にします'),
-          () => app.editor.beginReparent()),
-      ),
-    ), { open: false });
-
-    // ---- そろえる : two or more parts, made to agree with each other
-    this.alignGroup = collapsible(t('そろえる'), h('div', { class: 'body' },
-      ...['x', 'y', 'z'].map((axis) => row(
-        h('span', { class: 'k', style: 'width:14px' }, axis.toUpperCase()),
-        btn(t('揃える'), t('平均の位置へ。いちばん動かす距離が短くなります'),
-          () => app.editor.arrangeSelected(axis, 'align')),
-        btn(t('手前で'), t('いちばん手前のものに合わせます'),
-          () => app.editor.arrangeSelected(axis, 'min')),
-        btn(t('奥で'), t('いちばん奥のものに合わせます'),
-          () => app.editor.arrangeSelected(axis, 'max')),
-        btn(t('均等'), null, () => app.editor.arrangeSelected(axis, 'spread')),
-        btn('×4', t('この向きに、自分の幅ぶんずつ繰り返します'),
-          () => app.editor.repeatSelected(axis, 3)),
-      )),
-      h('h3', { class: 'inline' }, t('基準に合わせる')),
-      h('div', { class: 'note' }, t('基準は最後に選んだパーツ（水色の枠）。')),
-      row(
-        btn(t('傾き'), t('最後に選んだパーツの傾きを、他の全部に写します'),
-          () => app.editor.matchRotationSelected()),
-        btn(t('見た目'), t('最後に選んだブロックの形と色を、他の全部に写します'),
-          () => app.editor.matchLookSelected()),
-        btn(t('骨の太さ'), t('ボーンの長さと太さを、最後に選んだものに揃えます'),
-          () => app.editor.matchBoneSelected()),
-      ),
-    ), { open: false });
-
-    // ---- 見る・確かめる : nothing in here changes the machine
-    this.viewGroup = collapsible(t('見る・確かめる'), h('div', { class: 'body' },
-      row(...[['front', t('正面')], ['left', t('側面')], ['top', t('上')], ['iso', t('斜め')]]
-        .map(([id, label]) => btn(label, null, () => app.editor.setView(id)))),
-      h('h3', { class: 'inline' }, t('中を見る')),
-      h('label', { class: 'field' }, h('span', {}, t('断面')), this.sectionAxis),
-      this.sectionAt,
-      h('label', { class: 'checkline' }, this.seeThrough, t('機体を透かす')),
-      h('h3', { class: 'inline' }, t('隠す・固定')),
-      row(
-        btn(t('隠す'), null, () => app.editor.hideSelected()),
-        btn(t('選択だけ'), null, () => app.editor.isolateSelected()),
-        btn(t('全部出す'), null, () => app.editor.showAll()),
-      ),
-      row(
-        btn(t('固定する'), t('選んだパーツを、クリックでもギズモでも掴めなくします'),
-          () => app.editor.lockSelected(true)),
-        btn(t('固定を解除'), null, () => app.editor.unlockAll()),
-      ),
-      this.hiddenNote,
-      h('h3', { class: 'inline' }, t('調べる')),
-      row(
-        btn(t('左右の食い違い'), t('左右で相方のいないパーツをえらびます'),
-          () => app.editor.findAsymmetry()),
-        btn(t('埋まったブロック'), t('他のブロックの中に完全に埋まっているものを探します'),
-          () => app.editor.findBuried()),
-        btn(t('重心'), t('重心の位置を出します'), () => this.showBalance()),
-      ),
-      this.balanceNote,
-    ), { open: false });
-
-    this.editGroups = [
-      this.moveGroup, this.pickGroup, this.growGroup,
-      this.alignGroup, this.viewGroup,
-    ];
+    // Move, pick, grow, align, look: see `_buildEditGroups`.
+    this._buildEditGroups();
 
     // --- new block size
     /** Linked by default: most blocks anyone places are cubes. */
@@ -1397,6 +963,473 @@ export class EditorUI {
     this.syncTool(app.editor.tool);
     this.syncResolution(app.assembly.voxRes);
     this.syncFieldHint();
+  }
+
+  /**
+   * The two strips across the top: the machine, and the part bench.
+   *
+   * More of `_build`, along the section banner it already carried. It
+   * was 991 lines; the last pass called it the longest method in the
+   * file at 960 and then wrote thirty more into it.
+   */
+  _buildTopBars() {
+    const app = this.app;
+  // ---------------------------------------------------- top bar
+  this.nameInput = h('input', {
+    type: 'text', value: app.assembly.name,
+    onInput: (e) => { app.assembly.name = e.target.value.toUpperCase(); },
+  });
+
+  // A dot beside the name, lit while there is unsaved work. There was no
+  // sign at all: the only way to know whether the last hour was safe was
+  // to remember whether you had pressed the button.
+  this.dirtyDot = h('span', { class: 'dirtydot hidden', title: t('保存していない変更があります') });
+
+  this.slotList = h('div', { class: 'slotlist' });
+
+  /**
+   * Narrow the parts list to one kind of thing.
+   *
+   * The list was the tree and only the tree, so "every plate on this
+   * machine" meant reading forty rows looking for the plate icon.
+   */
+  this.treeFilter = h('select', {
+    onChange: (e) => { this.treeKind = e.target.value; this.renderTree(); },
+  },
+    h('option', { value: '' }, t('すべて')),
+    h('option', { value: 'block' }, t('ブロックだけ')),
+    h('option', { value: 'bone' }, t('ボーンだけ')),
+    h('option', { value: 'equip' }, t('装備プレートだけ')),
+    h('option', { value: 'color' }, t('選択中と同じ色だけ')),
+    h('option', { value: 'picked' }, t('選択中のものだけ')),
+  );
+  this.treeKind = '';
+
+  /**
+   * Find a row by what it is called or what it is cut from.
+   *
+   * On a machine of forty parts the list is a wall, and the thing you want
+   * is usually one you named — but naming it bought you nothing, because
+   * there was no way to ask for it back.
+   */
+  this.treeSearch = h('input', {
+    type: 'search', placeholder: t('名前・形で探す'), 'aria-label': t('パーツを探す'),
+    onInput: (e) => { this.treeQuery = e.target.value.trim().toLowerCase(); this.renderTree(); },
+  });
+  this.treeQuery = '';
+
+  /** Whether typing one size changes the other two to match. */
+  this.keepAspect = h('input', { type: 'checkbox' });
+
+  /** Named selections: the row of them, and the verb that makes one. */
+  this.setRow = h('div', { class: 'row tight wrap' });
+
+  /** The last few colours used, most recent first. */
+  this.recentColors = [];
+  this.recentEl = h('div', { class: 'swatches hidden' });
+
+  /** Says how much is out of sight, because hidden work is easy to forget. */
+  this.hiddenNote = h('div', { class: 'note hidden' });
+
+  /** Where the weight sits, when somebody asks. */
+  this.balanceNote = h('div', { class: 'note hidden' });
+
+  /** Mixes worth keeping: shape, size and colour together. */
+  this.recipeRow = h('div', { class: 'row tight recipes' });
+
+  /** The rectangle drawn while Shift-dragging a selection. */
+  this.marquee = h('div', { class: 'marquee hidden' });
+
+  this.draftWhen = h('span', { class: 'k' }, '');
+  /*
+   * The first time anybody opens the workbench.
+   *
+   * The help screen is good and generated from the real tables — and it
+   * is behind F1, which somebody who has never played has no reason to
+   * press. So the hardest question in this game (「何を作ればいいのか」,
+   * not 「どのボタンか」) was answered nowhere anyone would look.
+   *
+   * Four lines, once, dismissed for ever. Not a tutorial: a tutorial that
+   * takes the mouse away from somebody who wants to build a robot is
+   * worse than nothing.
+   */
+  this.firstRun = h('div', {
+    id: 'firstrun',
+    class: 'hidden',
+    onClick: (e) => { if (e.target === this.firstRun) this.foldFirstRun(); },
+  },
+    h('div', { class: 'draftbox' },
+      h('div', { class: 'drafthead' }, t('ようこそ')),
+      h('div', { class: 'firstlist' },
+        h('p', {}, t('① 上の「プリセット」から機体を選ぶ。まずはそれで十分です')),
+        h('p', {}, t('② 左のツールでブロックを足し、ボーンで関節を作る')),
+        h('p', {}, t('③ 「装備プレート」で武器とブーストを貼る')),
+        h('p', {}, t('④ 右上の「テスト」で動かしてみる')),
+      ),
+      /*
+       * And an actual answer to the hard part.
+       *
+       * The four lines above say WHICH BUTTON. The difficult question in
+       * this game is what to build, and it went unanswered — the twenty
+       * presets were the answer and they said nothing about themselves,
+       * so "pick one from the menu" meant opening them one at a time.
+       *
+       * They carry a line each now, so three of them can be offered here
+       * with the reason to take one. Loading one is the same thing the
+       * preset menu does; what is new is knowing why.
+       */
+      h('div', { class: 'firstpicks' },
+        h('div', { class: 'k' }, t('迷ったら、ここから')),
+        ...FIRST_PICKS.map((id) => {
+          const p = PRESET_LIST.find((x) => x.id === id);
+          if (!p) return null;
+          return h('button', {
+            class: 'firstpick',
+            title: t(p.blurb),
+            onClick: () => { this.app.loadPreset(id); this.foldFirstRun(); },
+          }, h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
+        }),
+      ),
+      h('div', { class: 'row draftrow' },
+        h('button', { title: t('案内を閉じて編集をはじめる'),
+          class: 'primary',
+          onClick: () => this.foldFirstRun(),
+        }, t('はじめる')),
+        h('button', { title: t('使い方の画面を開く'),
+          onClick: () => { this.foldFirstRun(); this.help.show('start'); },
+        }, t('もっと詳しく')),
+      ),
+    ),
+  );
+
+  this.draftBar = h('div', {
+    id: 'draftbar',
+    class: 'hidden',
+    // Clicking off it is the same as 「あとで」: the draft keeps, and the
+    // file menu still has it. Only a click on the dimmed part counts, or
+    // every button inside would close the window under its own answer.
+    onClick: (e) => { if (e.target === this.draftBar) this.foldDraft(); },
+  },
+    h('div', { class: 'draftbox' },
+      h('div', { class: 'drafthead' }, t('前回の作業が残っています')),
+      this.draftWhen,
+      h('div', { class: 'row draftrow' },
+        h('button', { title: t('保存せずに閉じたときの続きから再開する'),
+          class: 'primary',
+          // Folded only if it worked: a restore that failed used to hide
+          // the offer to try again.
+          onClick: async () => { if (await this.app.restoreDraft()) this.foldDraft(); },
+        }, t('復元する')),
+        h('button', { title: t('この案内をいまは閉じる。作業を始めると自動で消える'), onClick: () => this.foldDraft() }, t('あとで')),
+        h('button', { title: t('前回の作業を捨てて、まっさらから始める'),
+          class: 'danger',
+          onClick: () => { this.app.forgetDraft(); this.foldDraft(); },
+        }, t('破棄')),
+      ),
+    ),
+  );
+
+  /**
+   * The undo stack, as a list.
+   *
+   * Sixty snapshots were kept and none could be seen: going back twenty
+   * steps meant pressing Ctrl+Z twenty times and watching for the moment
+   * it looked right.
+   */
+  this.historyList = h('div', { class: 'historylist' });
+  this.historyMenu = h('div', { class: 'menupop hidden' }, this.historyList);
+  this.historyBtn = h('button', {
+    class: 'icon', title: t('編集の履歴'),
+    onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.historyMenu); this.renderHistory(); },
+  }, '⋮');
+
+  this.presetSelect = h('select', {
+    onChange: (e) => { if (e.target.value) { app.loadPreset(e.target.value); e.target.value = ''; } },
+  },
+    h('option', { value: '' }, t('プリセット…')),
+    // Grouped by size, because twenty names in a flat list is a list you
+    // scroll rather than read — and size is the first thing anybody wants
+    // to choose by.
+    ...SIZE_CLASSES.map((size) => h('optgroup', { label: SIZE_LABEL[size] },
+      ...PRESET_LIST.filter((p) => p.size === size)
+        .map((p) => h('option', { value: p.id }, t(p.label))))),
+    h('optgroup', { label: t('まっさら') }, h('option', { value: 'core' }, t('コアのみ'))),
+  );
+
+  /*
+   * The way back to the front page.
+   *
+   * It was a house glyph and nothing else, which is a symbol you have to
+   * already know. Everything either side of it in that bar is a word, so
+   * this is one too — a picture among words reads as decoration.
+   */
+  this.titleBtn = h('button', {
+    class: 'ghost', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
+  }, t('⌂ タイトル'));
+  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active', onClick: () => app.setMode('edit') }, 'EDIT');
+  this.partBtn = h('button', { title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
+  this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
+
+  this.undoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
+  this.redoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
+
+  this.fileMenu = h('div', { class: 'menupop hidden' },
+    h('button', { title: t('編集中の機体を上書き保存（Ctrl+S）'),
+      onClick: async () => { await app.save(); this._closeMenus(); },
+    }, t('保存（上書き）')),
+    h('button', { title: t('名前を付けて別枠に保存する。8枠まで'),
+      onClick: () => {
+        const name = window.prompt(t('名前を付けて保存'), app.assembly.name);
+        if (name !== null) app.saveAs(name);
+        this._closeMenus();
+      },
+    }, t('名前を付けて保存…')),
+    h('button', { title: t('最後に上書き保存した機体を開く'), onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
+    h('button', { title: t('保存せずに閉じたときの続きから開く'),
+      onClick: async () => {
+        const ok = await app.restoreDraft();
+        if (ok) this.foldDraft();
+        this._closeMenus();
+      },
+    }, t('前回の作業を復元')),
+    h('div', { class: 'k', style: 'padding:6px 8px 2px' }, t('保存したもの')),
+    this.slotList,
+    h('button', { title: t('機体を .json ファイルとして保存する'), onClick: () => { app.exportJson(); this._closeMenus(); } }, t('ファイルに書き出す')),
+    h('button', { title: t('.json ファイルから機体を開く'), onClick: () => { app.importJson(); this._closeMenus(); } }, t('ファイルから読み込む')),
+    h('button', { title: t('機体をQRコードにして渡す、または受け取る'), onClick: () => { this.share.show(); this._closeMenus(); } }, t('QRで共有 / 読み込み')),
+  );
+  this.fileBtn = h('button', {
+    onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.fileMenu); this.renderSlots(); },
+  }, t('ファイル ▾'));
+
+  this.topbar = h('div', { id: 'topbar' },
+    h('div', { class: 'brand' }, 'BLOSTOM', h('small', {}, 'BLOCK ROBO ARENA')),
+    h('div', { class: 'sep' }),
+    this.nameInput,
+    this.dirtyDot,
+    this.presetSelect,
+    h('div', { class: 'sep' }),
+    this.undoBtn,
+    this.redoBtn,
+    this.historyBtn,
+    h('div', { class: 'sep' }),
+    // Sixteen controls in one undifferentiated row is sixteen things to
+    // read every time you want one of them. Everything to do with keeping
+    // the machine now lives behind one word.
+    h('div', { class: 'menuwrap' }, this.fileBtn, this.fileMenu),
+    h('button', {
+      class: 'icon', title: t('使い方 (F1)'), onClick: () => this.help.toggle(),
+    }, '？'),
+    h('button', { class: 'icon', title: t('設定'), onClick: () => app.openOptions() }, '⚙'),
+    h('button', { class: 'icon', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
+    h('div', { class: 'spacer' }),
+    this.titleBtn,
+    this.editBtn,
+    this.partBtn,
+    this.testBtn,
+  );
+
+  // ---------------------------------------------------- part workbench bar
+  this.partNameInput = h('input', {
+    type: 'text', value: app.partAssembly.name,
+    onInput: (e) => { app.partAssembly.name = e.target.value.toUpperCase(); },
+  });
+
+  this.partUndoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
+  this.partRedoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
+
+  this.partBar = h('div', { id: 'partbar', class: 'hidden' },
+    h('div', { class: 'brand' }, 'PART', h('small', {}, 'WORKBENCH')),
+    h('div', { class: 'sep' }),
+    this.partNameInput,
+    h('div', { class: 'sep' }),
+    this.partUndoBtn,
+    this.partRedoBtn,
+    h('div', { class: 'sep' }),
+    h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
+    h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
+    h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
+    h('div', { class: 'spacer' }),
+    h('span', { class: 'note', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
+    h('button', { title: t('パーツ編集をやめて機体の編集に戻る'), onClick: () => app.setMode('edit') }, t('← メイン編集')),
+  );
+
+    return this;
+  }
+
+  /**
+   * The five things you can do to parts that are already there.
+   *
+   * Lifted out of `_build`, which was 960 lines when the last pass
+   * called it the longest method in the file and 991 after that pass
+   * added tooltips and the first-run picks to it — writing more into
+   * the place it had just said was too long.
+   *
+   * The cut is the section banner that was already there. Nothing about
+   * the panels changed.
+   */
+  _buildEditGroups() {
+    const app = this.app;
+  // ============================================================
+  //  What you can do to whatever is selected.
+  //
+  //  This was one unbroken column of about sixty controls under a heading
+  //  that said "ギズモ" — snapping, hiding, aligning, limb-building, camera
+  //  angles and the clipboard, in the order they happened to be written.
+  //  Nothing said what any group was for, so finding a verb meant reading
+  //  all of them, and it sat behind the select tool even though most of it
+  //  applies whatever tool is in hand.
+  //
+  //  Now it is five groups named after what you are trying to DO, with the
+  //  two reached for constantly open and the rest folded. The contents are
+  //  unchanged: this is about being able to find them.
+  // ============================================================
+  const row = (...kids) => h('div', { class: 'row tight' }, ...kids);
+  const btn = (label, title, onClick) => h('button', { title, onClick }, label);
+
+  // ---- 動かす : the gizmo, and the rules it snaps to
+  this.moveGroup = collapsible(t('動かす'), h('div', { class: 'body' },
+    row(...this.gizmoButtons),
+    row(...this.spaceButtons),
+    h('label', { class: 'checkline' }, this.snapToggle, t('グリッドと角度にスナップ')),
+    h('label', { class: 'field' }, h('span', {}, t('グリッド')), this.snapStep),
+    h('label', { class: 'field' }, h('span', {}, t('角度')), this.turnStep),
+    slider(t('面からの隙間'), {
+      min: 0, max: 0.3, step: 0.01, value: 0, unit: ' m', fixed: 2,
+    }, (v) => { app.editor.placeGap = v; }),
+    row(
+      btn(t('中心へ'), t('えらんだパーツを機体の中心線に戻します'),
+        () => app.editor.centreSelected()),
+      btn(t('傾きを戻す'), t('親から受け継いだ傾きを打ち消して、まっすぐにします'),
+        () => app.editor.straightenSelected()),
+      btn(t('その場で反転'), t('コピーせず、その場で向きを反転します（⇧F）'),
+        () => app.editor.flipSelected('x')),
+    ),
+    row(
+      btn(t('あいだに置く'), t('最初に選んだ2つの中間に、残りを置きます'),
+        () => app.editor.centreBetween()),
+      btn(t('面いっぱい'), t('ついている面いっぱいの大きさにします'),
+        () => app.editor.fitToHost()),
+    ),
+  ));
+
+  // ---- 選ぶ : getting hold of the right parts in the first place
+  this.pickGroup = collapsible(t('選ぶ'), h('div', { class: 'body' },
+    row(
+      btn(t('全選択'), null, () => app.editor.selectAll()),
+      btn(t('配下ごと'), t('選んだパーツの下にあるもの全部を足します（削除で消えるのと同じ範囲）'),
+        () => app.editor.selectSubtree()),
+      btn(t('同じ種類'), t('同じ形のブロック・同じ種類のプレートを全部足します'),
+        () => app.editor.selectSimilar()),
+    ),
+    row(
+      btn(t('同じ色'), t('同じ色のブロックを全部選びます'), () => app.editor.selectByColor()),
+      btn(t('反対側'), t('反対側の相棒に飛びます'), () => app.editor.selectTwin()),
+      btn(t('選択を戻す'), t('ひとつ前の選択に戻ります'), () => app.editor.selectBack()),
+    ),
+    row(
+      btn(t('最後に置いたもの'), t('最後に置いたパーツに戻ります'),
+        () => app.editor.selectLastPlaced()),
+      btn(t('名前を付ける'), t('えらんだパーツに名前を付けます'), () => this.askName()),
+    ),
+    h('h3', { class: 'inline' }, t('まとまりとして残す')),
+    this.setRow,
+    row(btn(t('今の選択を残す'), t('選び出すのに手間のかかる組を、名前を付けて残します'),
+      () => this.keepSelectionSet())),
+  ));
+
+  // ---- ふやす : anything that ends with more parts than it started with
+  this.growGroup = collapsible(t('ふやす'), h('div', { class: 'body' },
+    row(
+      btn(t('コピー'), null, () => app.copySelected()),
+      btn(t('切取'), null, () => app.copySelected({ cut: true })),
+      btn(t('貼付'), t('Shift+V でカーソルの面に貼れます'), () => app.pasteClipboard()),
+      btn(t('複製'), null, () => app.editor.duplicateSelected()),
+    ),
+    row(
+      btn(t('左右反転コピー'), t('選択したパーツを、機体の中心線の反対側にコピーします'),
+        () => app.editor.mirrorSelected()),
+      btn(t('もう一度'), t('直前の操作をもう一度（Ctrl+R）'), () => app.editor.repeatLast()),
+    ),
+    h('h3', { class: 'inline' }, t('肢をつくる')),
+    row(
+      btn(t('脚'), null, () => app.editor.addLimb('leg', { segments: 2 })),
+      btn(t('腕'), null, () => app.editor.addLimb('arm', { segments: 2, foot: false })),
+      btn(t('脚（3節）'), null, () => app.editor.addLimb('leg', { segments: 3 })),
+    ),
+    h('h3', { class: 'inline' }, t('円周にならべる')),
+    row(...[4, 6, 8].map((n) => btn(n + t('個'), null, () => app.editor.repeatAround(n, 'y')))),
+    h('h3', { class: 'inline' }, t('つなぐ')),
+    row(
+      btn(t('連結 (J)'), null, () => app.connectSelected()),
+      btn(t('解除 (⇧J)'), null, () => app.disconnectSelected()),
+      btn(t('つなぎ替え'), t('クリックしたパーツを新しい連結先にします'),
+        () => app.editor.beginReparent()),
+    ),
+  ), { open: false });
+
+  // ---- そろえる : two or more parts, made to agree with each other
+  this.alignGroup = collapsible(t('そろえる'), h('div', { class: 'body' },
+    ...['x', 'y', 'z'].map((axis) => row(
+      h('span', { class: 'k', style: 'width:14px' }, axis.toUpperCase()),
+      btn(t('揃える'), t('平均の位置へ。いちばん動かす距離が短くなります'),
+        () => app.editor.arrangeSelected(axis, 'align')),
+      btn(t('手前で'), t('いちばん手前のものに合わせます'),
+        () => app.editor.arrangeSelected(axis, 'min')),
+      btn(t('奥で'), t('いちばん奥のものに合わせます'),
+        () => app.editor.arrangeSelected(axis, 'max')),
+      btn(t('均等'), null, () => app.editor.arrangeSelected(axis, 'spread')),
+      btn('×4', t('この向きに、自分の幅ぶんずつ繰り返します'),
+        () => app.editor.repeatSelected(axis, 3)),
+    )),
+    h('h3', { class: 'inline' }, t('基準に合わせる')),
+    h('div', { class: 'note' }, t('基準は最後に選んだパーツ（水色の枠）。')),
+    row(
+      btn(t('傾き'), t('最後に選んだパーツの傾きを、他の全部に写します'),
+        () => app.editor.matchRotationSelected()),
+      btn(t('見た目'), t('最後に選んだブロックの形と色を、他の全部に写します'),
+        () => app.editor.matchLookSelected()),
+      btn(t('骨の太さ'), t('ボーンの長さと太さを、最後に選んだものに揃えます'),
+        () => app.editor.matchBoneSelected()),
+    ),
+  ), { open: false });
+
+  // ---- 見る・確かめる : nothing in here changes the machine
+  this.viewGroup = collapsible(t('見る・確かめる'), h('div', { class: 'body' },
+    row(...[['front', t('正面')], ['left', t('側面')], ['top', t('上')], ['iso', t('斜め')]]
+      .map(([id, label]) => btn(label, null, () => app.editor.setView(id)))),
+    h('h3', { class: 'inline' }, t('中を見る')),
+    h('label', { class: 'field' }, h('span', {}, t('断面')), this.sectionAxis),
+    this.sectionAt,
+    h('label', { class: 'checkline' }, this.seeThrough, t('機体を透かす')),
+    h('h3', { class: 'inline' }, t('隠す・固定')),
+    row(
+      btn(t('隠す'), null, () => app.editor.hideSelected()),
+      btn(t('選択だけ'), null, () => app.editor.isolateSelected()),
+      btn(t('全部出す'), null, () => app.editor.showAll()),
+    ),
+    row(
+      btn(t('固定する'), t('選んだパーツを、クリックでもギズモでも掴めなくします'),
+        () => app.editor.lockSelected(true)),
+      btn(t('固定を解除'), null, () => app.editor.unlockAll()),
+    ),
+    this.hiddenNote,
+    h('h3', { class: 'inline' }, t('調べる')),
+    row(
+      btn(t('左右の食い違い'), t('左右で相方のいないパーツをえらびます'),
+        () => app.editor.findAsymmetry()),
+      btn(t('埋まったブロック'), t('他のブロックの中に完全に埋まっているものを探します'),
+        () => app.editor.findBuried()),
+      btn(t('重心'), t('重心の位置を出します'), () => this.showBalance()),
+    ),
+    this.balanceNote,
+  ), { open: false });
+
+  this.editGroups = [
+    this.moveGroup, this.pickGroup, this.growGroup,
+    this.alignGroup, this.viewGroup,
+  ];
+    return this.editGroups;
   }
 
   /**
