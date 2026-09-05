@@ -260,7 +260,7 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 | ビルド `dist/` | 37.8 MB |
 | うちソースマップ | 4.9 MB |<!-- /counted:size -->
 
-日英の対訳は <!-- counted:strings -->1,324件<!-- /counted:strings -->。
+日英の対訳は <!-- counted:strings -->1,320件<!-- /counted:strings -->。
 `npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
 
 **ブラウザ実行は廃止しています。** Electron が唯一の実行形態です。
