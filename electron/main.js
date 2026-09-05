@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openSteam } from './steam.js';
 import { loadWindowState, trackWindowState, writeCrash, crashLogPath } from './session.js';
+import { inside, sameApp, mayOpenExternally } from './guards.js';
 
 // ============================================================
 //  BLOSTOM — the desktop shell.
@@ -37,6 +38,16 @@ const DIST = path.join(ROOT, 'dist');
 /** Where the game is served from once it is packaged. */
 const SCHEME = 'game';
 const HOME = `${SCHEME}://app/index.html`;
+
+/**
+ * Hosts the game is allowed to open in the player's browser.
+ *
+ * Empty, because the game links nowhere. It exists so that adding one is a
+ * visible decision rather than a regular expression that lets everything
+ * through — which is what was here before.
+ * @type {string[]}
+ */
+const EXTERNAL_HOSTS = [];
 
 /**
  * Point the shell at a running Vite server instead of the build.
@@ -73,7 +84,7 @@ function serveBuild() {
     const url = new URL(request.url);
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const file = path.join(DIST, rel || 'index.html');
-    if (!file.startsWith(DIST)) return new Response('no', { status: 403 });
+    if (!inside(DIST, file)) return new Response('no', { status: 403 });
     return net.fetch(pathToFileURL(file).toString());
   });
 }
@@ -108,6 +119,33 @@ function wireBridge(steam) {
   }));
 
   ipcMain.on('steam:unlock', (event, id) => { steam.unlock(id); });
+
+  /*
+   * A crash that happened inside the PAGE.
+   *
+   * The shell writes a file for the three failures it can see itself — the
+   * renderer going away, the window going unresponsive, a preload that
+   * would not load. The three that actually happen most — an uncaught
+   * exception, a rejected promise nobody caught, the GPU context going
+   * away — happen inside the page, where the shell sees nothing, and the
+   * page's own reporter drew a dialog and wrote nothing anywhere.
+   *
+   * So "it crashed", from a player who closed the dialog without pressing
+   * Copy, left no trace at all. It writes to the same file now, and the
+   * dialog is told the path so it can say where to look.
+   *
+   * Text only, and capped: this takes a message from the renderer, which
+   * is the one thing in this process that runs somebody else's shared
+   * document.
+   */
+  ipcMain.handle('crash:report', (event, kind, detail) => {
+    writeCrash(app, String(kind ?? 'renderer').slice(0, 40), {
+      detail: String(detail ?? '').slice(0, 8000),
+    });
+    return crashLogPath(app);
+  });
+
+  ipcMain.handle('crash:path', () => crashLogPath(app));
 
   /*
    * The socket a networked fight runs over.
@@ -304,15 +342,30 @@ Your work was saved automatically.
     }
   });
 
-  // Nothing in this game navigates anywhere. Anything that tries is either a
-  // mistake or something we did not write, and both should stay out.
+  /*
+   * Nothing in this game navigates anywhere. Anything that tries is either a
+   * mistake or something we did not write, and both should stay out.
+   *
+   * The line under that comment used to read
+   *
+   *     if (/^https?:/.test(url)) shell.openExternal(url);
+   *
+   * which handed the page's own string to the player's browser. The comment
+   * is right and the code disagreed with it: the game does not link
+   * anywhere, so there is nothing for this to open, and an allowlist of
+   * nothing is the honest expression of that. If a credits link is ever
+   * wanted, its host goes in EXTERNAL_HOSTS and the decision is visible.
+   */
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    if (mayOpenExternally(url, EXTERNAL_HOSTS)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    const home = devServerUrl() || HOME;
-    if (!url.startsWith(home.replace(/index\.html$/, ''))) event.preventDefault();
+    // Prefix matching again, and wrong for the same reason as `inside`
+    // above: with a dev server at http://localhost:3000, the string
+    // http://localhost:30000/anything starts with it. Compared as an
+    // ORIGIN and a path, which is what "the same place" actually means.
+    if (!sameApp(url, devServerUrl() || HOME)) event.preventDefault();
   });
 
   // A window that shows nothing and says nothing is the worst way to fail.

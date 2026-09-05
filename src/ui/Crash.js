@@ -47,10 +47,12 @@ export class CrashReporter {
     this.bodyEl = h('div', { class: 'crashbody' });
     this.detailEl = h('pre', { class: 'crashdetail' });
     this.actionsEl = h('div', { class: 'crashactions' });
+    /** Where the shell put the file, once it has told us. */
+    this.pathEl = h('div', { class: 'crashpath hidden' });
 
     this.el = h('div', { id: 'crash', class: 'hidden' },
       h('div', { class: 'crashbox' },
-        this.titleEl, this.bodyEl, this.detailEl, this.actionsEl));
+        this.titleEl, this.bodyEl, this.detailEl, this.pathEl, this.actionsEl));
 
     this._onError = (e) => this.record('error', e?.error ?? e?.message ?? e, {
       at: `${e?.filename ?? ''}:${e?.lineno ?? ''}`,
@@ -127,6 +129,8 @@ export class CrashReporter {
     this.actionsEl.replaceChildren(...actions);
     this.el.classList.remove('hidden');
     this.shown = true;
+    // On the disk, whether or not anybody presses anything.
+    this._keep();
     return this;
   }
 
@@ -168,6 +172,30 @@ export class CrashReporter {
         h('button', { class: 'primary', onClick: () => this.onReload() }, t('再起動')),
       ],
     );
+  }
+
+  /**
+   * Put this on the disk, and remember where.
+   *
+   * Called once per crash, from `_render`, so the file exists whether or
+   * not anybody presses anything — which was the gap: the dialog offered
+   * "copy", and a player who closed it instead left no record anywhere.
+   *
+   * Best effort and silent on failure. A reporter that throws while
+   * reporting is worse than one that misses a file.
+   */
+  _keep() {
+    const bridge = globalThis.desktop;
+    if (!bridge?.reportCrash || this._kept) return this;
+    this._kept = true;
+    Promise.resolve(bridge.reportCrash('renderer', this.report()))
+      .then((where) => {
+        if (!where) return;
+        this.pathEl.textContent = t('記録：{0}', [where]);
+        this.pathEl.classList.remove('hidden');
+      })
+      .catch(() => { /* the dialog is still up; that is the important half */ });
+    return this;
   }
 
   async _copy() {

@@ -188,4 +188,7 @@ export const SCREENS = {
   '撃った': 'fired',
   '当てた': 'landed',
   '落とした': 'downed',
+  // ---- where the crash was written down, so closing the dialog is not
+  //      the same as losing it
+  '記録：{0}': 'Written to: {0}',
 };
