@@ -22,6 +22,7 @@ import { packDoc } from '../core/Codec.js';
 import { Session, PHASE, MAX_PLAYERS } from '../net/Session.js';
 import { DEFAULT_RULES, RULE_LIMITS } from '../game/Match.js';
 import { t } from './i18n.js';
+import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 
 /**
  * Getting into a fight with somebody who is not in the room.
@@ -165,6 +166,14 @@ export class VersusScreen {
       h('button', { class: 'tiny', onClick: inc }, '+'),
       note ? h('span', { class: 'vs-rulenote' }, note) : null);
 
+    const cycleArena = (by) => {
+      const at = ARENA_ORDER.indexOf(this.rules.arena);
+      const next = (at + by + ARENA_ORDER.length) % ARENA_ORDER.length;
+      this.rules.arena = ARENA_ORDER[next];
+      this.session?.setRules?.(this.rules);
+      this._renderRules();
+    };
+
     const bump = (key, by) => {
       const [lo, hi] = RULE_LIMITS[key];
       this.rules[key] = Math.min(hi, Math.max(lo, this.rules[key] + by));
@@ -177,6 +186,9 @@ export class VersusScreen {
         () => bump('roundSeconds', -60), () => bump('roundSeconds', 60)),
       row(t('先取'), t('{0}本', [this.rules.wins]),
         () => bump('wins', -1), () => bump('wins', 1)),
+      // Which place, cycled rather than bumped: it is a list, not a dial.
+      row(t('場所'), t(ARENAS[this.rules.arena].label),
+        () => cycleArena(-1), () => cycleArena(1)),
       row(t('人数'), t('{0}人', [this.wantPlayers]), () => {
         this.wantPlayers = Math.max(2, this.wantPlayers - 1); this._renderRules();
       }, () => {

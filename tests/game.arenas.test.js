@@ -6,6 +6,7 @@ import { ZMFBody } from '../src/zmf/ZMFBody.js';
 import { SyntheticInput } from '../src/game/Robot.js';
 import { PRESETS, computeStats } from '../src/core/Assembly.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
+import { World } from '../src/game/World.js';
 
 const STATS = computeStats(stripEquips(PRESETS.biped.build()));
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -80,6 +81,30 @@ describe('the places a fight happens', () => {
     expect(Math.min(...air)).toBe(0);
   });
 
+  it('no two places fall at the same rate', () => {
+    // It was 22, 22, 22, 22, 22, 0, 1.62 — three values across seven
+    // places, while the help screen told the player in as many words that
+    // gravity differed in each of them. Five of the seven handled
+    // identically, so they were one place with five backdrops.
+    const g = ARENA_ORDER.map((id) => ARENAS[id].gravity);
+    expect(new Set(g).size, 'every place falls at its own rate').toBe(ARENA_ORDER.length);
+    // And the ground you can actually walk on spans a real range rather
+    // than a decorative one.
+    const ground = g.filter((v) => v > 5);
+    expect(Math.max(...ground) / Math.min(...ground), 'heaviest against lightest')
+      .toBeGreaterThan(1.5);
+  });
+
+  it('and no two are lit the same way', () => {
+    // Same failure, one layer up: `key` and `ambient` had three distinct
+    // values between them across seven arenas, and the light is most of
+    // what tells one place from another before anything else registers.
+    for (const field of ['key', 'ambient']) {
+      const seen = new Set(ARENA_ORDER.map((id) => ARENAS[id][field]));
+      expect(seen.size, `${field} differs everywhere`).toBe(ARENA_ORDER.length);
+    }
+  });
+
   it('the Moon is light but not weightless; orbit is weightless', () => {
     const g = ARENAS.moon.gravity;
     // Not zero: the Moon is open ground with no ceiling over it, and with
@@ -120,6 +145,94 @@ describe('the places a fight happens', () => {
     // The Moon's ceiling is far enough up that nobody meets it by accident,
     // while still being there as a backstop.
     expect(ARENAS.moon.ceiling).toBeGreaterThan(300);
+  });
+
+  describe('cover that does not stay where it is', () => {
+    it('some places have it and some do not', () => {
+      const withMovers = ARENA_ORDER.filter((id) => (ARENAS[id].movers ?? []).length);
+      // A feature every place has is a feature that tells you nothing about
+      // any place. It must be somewhere, and it must not be everywhere.
+      expect(withMovers.length, 'somewhere moves').toBeGreaterThan(0);
+      expect(withMovers.length, 'somewhere does not').toBeLessThan(ARENA_ORDER.length);
+    });
+
+    it('every mover is a platform that travels a real distance', () => {
+      for (const id of ARENA_ORDER) {
+        for (const m of ARENAS[id].movers ?? []) {
+          expect(['x', 'y', 'z'], `${id}: along one axis`).toContain(m.axis);
+          expect(m.travel, `${id}: goes somewhere`).toBeGreaterThan(8);
+          expect(m.period, `${id}: slow enough to stand on`).toBeGreaterThan(8);
+          expect(m.half, `${id}: big enough to land on`).toBeGreaterThan(4);
+          // It must not travel outside the arena it is in, or it spends
+          // half its cycle inside a wall. Checked at the FAR end of the
+          // swing and on both axes at once — a platform that clears the
+          // wall along the axis it moves on can still be through it on
+          // the axis it does not.
+          const far = (axis, base) => Math.abs(base) + (m.axis === axis ? m.travel : 0);
+          const span = Math.hypot(far('x', m.x), far('z', m.z)) + m.half;
+          expect(span, `${id}: stays inside the wall`).toBeLessThan(ARENAS[id].radius);
+          expect(m.y + (m.axis === 'y' ? m.travel : 0), `${id}: stays under the ceiling`)
+            .toBeLessThan(ARENAS[id].ceiling);
+          // And off the deck, where there is one to be off.
+          if (!ARENAS[id].floorless) {
+            expect(m.y - (m.axis === 'y' ? m.travel : 0), `${id}: stays off the floor`)
+              .toBeGreaterThan(4);
+          }
+        }
+      }
+    });
+
+    it('where it is is decided by the clock and nothing else', () => {
+      const a = new World(new THREE.Scene(), null, 'works');
+      const b = new World(new THREE.Scene(), null, 'works');
+      // One world walked in sixty small steps, the other in six big ones.
+      for (let i = 0; i < 60; i++) a.advanceMovers(1 / 60);
+      for (let i = 0; i < 6; i++) b.advanceMovers(1 / 6);
+      expect(a.moverTime).toBeCloseTo(b.moverTime, 6);
+      for (let i = 0; i < a.movers.length; i++) {
+        expect(a.movers[i].box.min.z, 'same clock, same place')
+          .toBeCloseTo(b.movers[i].box.min.z, 6);
+      }
+      a.dispose();
+      b.dispose();
+    });
+
+    it('a new round puts them back where they started', () => {
+      const w = new World(new THREE.Scene(), null, 'works');
+      const start = w.movers[0].box.min.z;
+      for (let i = 0; i < 200; i++) w.advanceMovers(1 / 60);
+      expect(w.movers[0].box.min.z, 'it moved').not.toBeCloseTo(start, 2);
+      w.resetCover();
+      expect(w.moverTime).toBe(0);
+      expect(w.movers[0].box.min.z, 'and it came back').toBeCloseTo(start, 6);
+      w.dispose();
+    });
+
+    it('carries whatever is standing on it, and only that', () => {
+      const w = new World(new THREE.Scene(), null, 'works');
+      // Part-way through the cycle, where it is actually moving.
+      w.advanceMovers(2.5);
+      const m = w.movers[0];
+      const top = m.box.max.y;
+      const mid = { x: (m.box.min.x + m.box.max.x) / 2, z: (m.box.min.z + m.box.max.z) / 2 };
+      const on = w.carryAt(mid.x, mid.z, top);
+      expect(on, 'standing on it').toBeTruthy();
+      expect(on.length(), 'and being taken along').toBeGreaterThan(0.5);
+      // Standing beside it, and standing under it, are both nothing.
+      expect(w.carryAt(mid.x + m.half * 3, mid.z, top), 'beside it').toBe(null);
+      expect(w.carryAt(mid.x, mid.z, top - 12), 'under it').toBe(null);
+      w.dispose();
+    });
+
+    it('the four places with nothing moving pay nothing for the feature', () => {
+      const w = new World(new THREE.Scene(), null, 'proving');
+      expect(w.movers).toHaveLength(0);
+      const before = w.moverTime;
+      w.advanceMovers(9);
+      expect(w.moverTime, 'the clock does not even start').toBe(before);
+      expect(w.carryAt(0, 0, 0)).toBe(null);
+      w.dispose();
+    });
   });
 
   it('gives every place a dozen silhouettes to furnish itself from', () => {

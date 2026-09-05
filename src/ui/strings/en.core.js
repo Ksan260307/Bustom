@@ -226,4 +226,7 @@ export const CORE = {
     '{0} {1} — hold Alt and drag sideways; sums like “0.5*3” work too',
   'ドラッグでサイズ変更 / ダブルクリックで戻す': 'Drag to resize / double-click to reset',
 
+
+  // ---- the places, as read off the table rather than asserted in prose
+  '重力': 'Gravity',
 };

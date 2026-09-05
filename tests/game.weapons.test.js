@@ -1150,13 +1150,52 @@ describe('a locked shot can be dodged', () => {
     expect(near).toBeLessThan(100);
   });
 
-  it('every other weapon is unaffected', () => {
+  /**
+   * Distance as a design axis, written down.
+   *
+   * Six of the eleven weapons reached 118 metres or more, which crosses most
+   * of the arenas end to end, so for those six "close or far" was not a
+   * decision anybody was making. Three of them now answer to distance, and
+   * this is the table of which way each one leans — kept here rather than
+   * only in the constants so that adding a fourth is a deliberate act.
+   */
+  it('distance decides what three of the weapons are worth', () => {
+    const LEAN = { sniper: 'up', gatling: 'down', shot: 'down' };
     for (const type of WEAPON_TYPES) {
       const meta = EQUIP_META[type];
-      if (type === 'sniper' || !meta.damage) continue;
-      expect(meta.rangeGain, type + ' has no range gain').toBeFalsy();
-      // And a round with none answers with exactly its damage.
-      expect(Projectiles.damageAt({ damage: 42, rangeGain: null }, V(0, 0, 99))).toBe(42);
+      if (!meta.damage) continue;
+      const want = LEAN[type];
+      if (!want) {
+        expect(meta.rangeGain, type + ' is the same everywhere').toBeFalsy();
+        continue;
+      }
+      const g = meta.rangeGain;
+      expect(g, type + ' leans with distance').toBeTruthy();
+      expect(g.far, type + ' spans a real distance').toBeGreaterThan(g.near);
+      if (want === 'up') expect(g.max, type + ' rewards range').toBeGreaterThan(g.min);
+      else expect(g.max, type + ' punishes range').toBeLessThan(g.min);
+      // Nothing may fall to nothing: a weapon you can walk out of the
+      // effect of is a weapon that stops existing rather than one you beat.
+      expect(Math.min(g.min, g.max), type + ' still does something').toBeGreaterThan(0.3);
+    }
+    // A round with no gain answers with exactly its damage, and pays nothing.
+    expect(Projectiles.damageAt({ damage: 42, rangeGain: null }, V(0, 0, 99))).toBe(42);
+  });
+
+  it('the two that fall off still reward closing the distance', () => {
+    for (const type of ['gatling', 'shot']) {
+      const meta = EQUIP_META[type];
+      const at = (d) => Projectiles.damageAt(
+        { damage: meta.damage, rangeGain: meta.rangeGain, origin: V(0, 0, 0) }, V(0, 0, d),
+      );
+      expect(at(5), type + ' is whole up close').toBeCloseTo(meta.damage, 6);
+      expect(at(meta.rangeGain.far * 2), type + ' is clamped past the far end')
+        .toBeCloseTo(meta.damage * meta.rangeGain.max, 6);
+      expect(at(40), type + ' falls as it goes').toBeGreaterThan(at(90));
+      // And it never outruns its own life: falling off past the point the
+      // round stops existing would be a rule nobody could observe.
+      expect(meta.rangeGain.near, type + ' starts falling inside its reach')
+        .toBeLessThan(meta.speed * meta.life);
     }
   });
 

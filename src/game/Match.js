@@ -1,4 +1,5 @@
 import { STEP } from '../core/constants.js';
+import { ARENA_ORDER, DEFAULT_ARENA } from './Arenas.js';
 
 /**
  * What a match is: rounds, a clock, and a number of them to win.
@@ -26,6 +27,17 @@ export const DEFAULT_RULES = {
   breakSeconds: 4,
   /** Whether a machine that is destroyed comes back inside the same round. */
   respawn: false,
+  /**
+   * Where it happens.
+   *
+   * Choosing the place was free play's alone: a match used whatever arena
+   * the player last wandered into on their own, which meant the one mode
+   * where the choice has stakes was the one mode that could not make it.
+   * Now the arenas differ in gravity, light, cover and whether anything in
+   * them moves, "which place" is a real part of agreeing to a fight — so
+   * it travels with the rules, and the host sets it like everything else.
+   */
+  arena: DEFAULT_ARENA,
 };
 
 export const RULE_LIMITS = {
@@ -39,7 +51,12 @@ export function normaliseRules(raw = {}) {
   for (const k of Object.keys(DEFAULT_RULES)) {
     if (raw[k] === undefined) continue;
     if (typeof DEFAULT_RULES[k] === 'boolean') out[k] = !!raw[k];
-    else {
+    else if (typeof DEFAULT_RULES[k] === 'string') {
+      // A name off the wire, checked against the list rather than trusted.
+      // A machine running a build with one more arena in it must not be
+      // able to put this one somewhere it cannot build.
+      out[k] = ARENA_ORDER.includes(raw[k]) ? raw[k] : DEFAULT_RULES[k];
+    } else {
       const [lo, hi] = RULE_LIMITS[k] ?? [0, 1e9];
       const n = Math.round(Number(raw[k]));
       out[k] = Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : DEFAULT_RULES[k];

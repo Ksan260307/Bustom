@@ -11,11 +11,11 @@ import { ARENAS, DEFAULT_ARENA, getArena } from './game/Arenas.js';
 import { loadKit, kitStatus, KIT_SFX, KIT_FX, KIT_LOOPS, sfxName } from './game/Kit.js';
 import { Music } from './game/Music.js';
 import {
-  SoloRun, SOLO_STAGES, DIFFICULTIES, DEFAULT_DIFFICULTY,
+  SoloRun, soloLadder, DIFFICULTIES, DEFAULT_DIFFICULTY,
 } from './game/SoloRun.js';
 import { TitleScene } from './game/TitleScene.js';
 import { PostFX } from './game/PostFX.js';
-import { seedFromClock } from './core/Random.js';
+import { Random, seedFromClock } from './core/Random.js';
 import { EditorUI } from './ui/EditorUI.js';
 import { h } from './ui/dom.js';
 import { InputManager, DEFAULT_BINDINGS } from './zmf/InputManager.js';
@@ -1516,7 +1516,10 @@ export class App {
         const { session, builds, seat, head } = this.pendingVersus;
         this.pendingVersus = null;
         this.field.setEnemyFire(true);
-        this.field.setArena(this._savedArena());
+        // Where the HOST said, not wherever this player last wandered into
+        // on their own. The rules carry it, so both machines build the same
+        // arena and the lockstep has the same world under it.
+        this.field.setArena(session.rules?.arena ?? this._savedArena());
         this.field.restart(session.seed);
         this.field.setNetplay(session, builds, seat);
         // Written down from the first step. One array push a tick, and the
@@ -1539,16 +1542,26 @@ export class App {
       const solo = mode === 'solo';
       // A run sets its own place, stage by stage; free play remembers where
       // the player last chose to be.
-      this.field.setArena(solo ? SOLO_STAGES[0].arena : this._savedArena());
+      // A run that was reached any other way than through the sortie
+      // screen still needs a road under it.
+      if (solo && !this.soloRoad) {
+        this.soloSeed = seedFromClock();
+        this.soloRoad = soloLadder(new Random(this.soloSeed));
+      }
+      this.field.setArena(solo ? this.soloRoad[0].arena : this._savedArena());
       this.field.setEnemyFire(solo ? true : this._savedFire());
       // Free play has no rules in charge; a solo run does, and it is the
       // rules that decide who turns up and when the run is over.
       this.field.setDirector(
-        mode === 'solo' ? new SoloRun(this.field, { difficulty: this.difficulty }) : null,
+        mode === 'solo'
+          ? new SoloRun(this.field, { difficulty: this.difficulty, ladder: this.soloRoad })
+          : null,
       );
       // A fresh draw per run, so two runs are not the same fight — the run
       // is still decided by its seed, it is just a different one each time.
-      if (mode === 'solo') this.field.restart(seedFromClock());
+      // The same seed that drew the road drives the fight, so "this run"
+      // is one number rather than two.
+      if (mode === 'solo') this.field.restart(this.soloSeed ?? seedFromClock());
       this.field.enter();
       this.ui.syncArena(this.field.world.arenaId, this.field.enemyFire, !solo);
       // Straight into the action — the pause menu is for Esc, not for entry.
@@ -1790,6 +1803,12 @@ export class App {
     if (this.mode === 'solo') { this.restartField(); return this; }
     this.ui.result.close();
     this.ui.title.close();
+    // The road is drawn HERE, before the screen that shows it. The sortie
+    // screen has always listed the stages you were about to walk; now that
+    // the order is drawn rather than fixed, it has to be the same draw the
+    // run will use, and the only way to be sure of that is to make it once.
+    this.soloSeed = seedFromClock();
+    this.soloRoad = soloLadder(new Random(this.soloSeed));
     this.ui.sortie.show();
     return this;
   }

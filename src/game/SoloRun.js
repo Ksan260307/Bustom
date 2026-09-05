@@ -232,6 +232,55 @@ export const SOLO_STAGES = [
 /** How many waves the whole ladder is. */
 export const SOLO_WAVES = SOLO_STAGES.reduce((n, s) => n + s.waves, 0);
 
+/**
+ * The road a particular run walks.
+ *
+ * `SOLO_STAGES` above is the reference ladder and it was also the ONLY
+ * ladder: every run, first to hundredth, went proving, city, works, canyon,
+ * flats, moon, orbit, in that order, forever. The opponents were drawn from
+ * the seed and the road was not, so the thing a player learned after three
+ * runs was the road — which is the part that should have stayed worth
+ * finding out.
+ *
+ * What is fixed, and why:
+ *
+ *   FIRST is always the proving ground. It is the place everything else is
+ *   measured against, with ordinary gravity and a full spread of cover, and
+ *   opening somewhere strange means learning the machine and the place at
+ *   once.
+ *
+ *   LAST is always orbit. Weightless, no floor, the widest map in the game
+ *   — it is the hardest thing here and a climb should end at the top of
+ *   itself, not wherever the draw put it.
+ *
+ * Everything between is shuffled. The same seven places, the same twenty
+ * waves, so two runs are still comparable on the scoreboard — but the
+ * fourteenth wave might be in a canyon at 27 m/s^2 or on a salt flat at 15,
+ * and now that the arenas differ in gravity, light and cover that is a
+ * different fourteenth wave.
+ *
+ * @param {import('../core/Random.js').Random} rng
+ * @returns {{arena: string, waves: number}[]}
+ */
+export function soloLadder(rng) {
+  const first = SOLO_STAGES[0];
+  const last = SOLO_STAGES[SOLO_STAGES.length - 1];
+  const middle = SOLO_STAGES.slice(1, -1);
+  // Fisher-Yates, drawn from the run's own generator so the road is part
+  // of what the seed decides — a replayed seed walks the same road.
+  for (let i = middle.length - 1; i > 0; i--) {
+    const j = rng.next() % (i + 1);
+    const t = middle[i];
+    middle[i] = middle[j];
+    middle[j] = t;
+  }
+  // The wave counts stay with their RUNG, not with their place: the second
+  // rung is three waves wherever it happens to be, so the climb is the
+  // same shape however it was drawn.
+  const waves = SOLO_STAGES.map((st) => st.waves);
+  return [first, ...middle, last].map((st, i) => ({ arena: st.arena, waves: waves[i] }));
+}
+
 export const SOLO_RULES = {
   /** Tries you get before the run is over. */
   lives: 3,
@@ -282,7 +331,12 @@ export class SoloRun {
    *   `retireEnemies` and `respawn`. Anything with those four works, which
    *   is what makes this testable without a renderer.
    */
-  constructor(field, { lives = null, difficulty = DEFAULT_DIFFICULTY } = {}) {
+  constructor(field, { lives = null, difficulty = DEFAULT_DIFFICULTY, ladder = null } = {}) {
+    /**
+     * The road this run walks. Handed in so the sortie screen can show the
+     * same one the run will use, rather than drawing a second one.
+     */
+    this.ladder = ladder ?? SOLO_STAGES;
     this.field = field;
     this.difficulty = DIFFICULTIES[difficulty] ? difficulty : DEFAULT_DIFFICULTY;
     // Lives come from the setting unless somebody insists, which is what
@@ -336,19 +390,19 @@ export class SoloRun {
     this.field.retireEnemies();
     // The first rung. Set explicitly rather than assumed, so restarting a
     // run from the last stage puts you back at the bottom of the ladder.
-    this.field.setArena?.(SOLO_STAGES[0].arena);
+    this.field.setArena?.(this.ladder[0].arena);
     this._say(this._stageBanner(), INTRO);
     return this;
   }
 
   /** The place this rung of the ladder happens in. */
-  get stageSpec() { return SOLO_STAGES[Math.min(this.stage, SOLO_STAGES.length - 1)]; }
+  get stageSpec() { return this.ladder[Math.min(this.stage, this.ladder.length - 1)]; }
 
   /** True when the ladder has been walked to the top. */
-  get cleared() { return this.stage >= SOLO_STAGES.length; }
+  get cleared() { return this.stage >= this.ladder.length; }
 
   _stageBanner() {
-    return `STAGE ${this.stage + 1} / ${SOLO_STAGES.length}`;
+    return `STAGE ${this.stage + 1} / ${this.ladder.length}`;
   }
 
   /** True once the run is finished and the result is worth showing. */
@@ -366,7 +420,7 @@ export class SoloRun {
     return {
       wave: this.wave,
       stage: this.stage + 1,
-      stages: SOLO_STAGES.length,
+      stages: this.ladder.length,
       difficulty: this.rules.label,
       power: this.power,
       remaining: this.remaining,
@@ -387,8 +441,8 @@ export class SoloRun {
       wave: this.wave, score: this.score, kills: this.kills, time: this.time,
       difficulty: this.difficulty,
       difficultyLabel: this.rules.label,
-      stage: Math.min(this.stage + 1, SOLO_STAGES.length),
-      stages: SOLO_STAGES.length,
+      stage: Math.min(this.stage + 1, this.ladder.length),
+      stages: this.ladder.length,
       cleared: this.cleared,
     };
   }

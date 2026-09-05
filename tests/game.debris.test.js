@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Debris } from '../src/game/Debris.js';
 import { Robot } from '../src/game/Robot.js';
 import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
+import { PRESET_LIST } from '../src/core/Presets.js';
 import { EQUIP, EQUIP_META } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 
@@ -24,7 +25,33 @@ describe('durability', () => {
   it('is decided by the core and the machine weight, nothing else', () => {
     const s = computeStats(PRESETS.biped.build());
     expect(s.coreScale).toBeCloseTo(1, 6);
-    expect(s.durability).toBe(Math.round(40 + 60 + s.mass * 5));
+    expect(s.durability).toBe(Math.round(40 + 90 + s.mass ** 0.55 * 20));
+  });
+
+  /**
+   * The two things the formula was changed FOR, stated as properties rather
+   * than as a copy of the expression above — a restatement of the line
+   * cannot fail when the line stops meaning what it was supposed to mean.
+   */
+  it('the tenth tonne of armour is worth less than the first', () => {
+    const at = (mass) => 40 + 90 + mass ** 0.55 * 20;
+    const first = at(20) - at(10);
+    const later = at(210) - at(200);
+    expect(later, 'weight has diminishing returns').toBeLessThan(first * 0.5);
+    // It never stops being worth SOMETHING, or armour would be a trap.
+    expect(later).toBeGreaterThan(0);
+  });
+
+  it('what being heavy buys is near what being heavy costs', () => {
+    const stats = PRESET_LIST.map((p) => computeStats(PRESETS[p.id].build()));
+    const dur = stats.map((s) => s.durability);
+    const tw = stats.map((s) => s.thrust / s.mass);
+    const gain = Math.max(...dur) / Math.min(...dur);
+    const cost = Math.max(...tw) / Math.min(...tw);
+    // It was 12.5 against 3.1 — four times the reward for the price. The
+    // two do not have to match, but the reward must not run away from the
+    // price again, which is the only way "light and quick" stays an answer.
+    expect(gain, 'toughness span against mobility span').toBeLessThan(cost * 2);
   });
 
   it('a bigger core is a tougher machine', () => {

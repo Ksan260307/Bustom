@@ -287,6 +287,24 @@ export const snapEquipSize = (v) => Math.min(
  * Rounds travel slowly enough to be SEEN, and a lock leads by less than the
  * intercept it can solve. See WEAPON_LEAD below.
  */
+/*
+ * ---- what a plate WEIGHS
+ *
+ * The eleven weapons used to run from 0.5 to 1.2 — a factor of 2.4 across
+ * the whole table, on machines that run from four tonnes to two hundred and
+ * eighty. Filling all six slots with the heaviest guns in the game instead
+ * of the lightest cost 4.2 tonnes: a rounding error on anything above
+ * medium, and not quite a decision on anything below it. Meanwhile the
+ * SYSTEM plates already spanned 0.35 to 1.6, so the two halves of one table
+ * were playing by different rules.
+ *
+ * Now 0.4 (a blade is a lit edge) to 2.6 (a laser needs a plant to run it),
+ * which is 6.5x, and a full rack of the heavy end costs twelve tonnes more
+ * than a full rack of the light end. On a MITE that is three times the
+ * machine. On a COLOSSUS it is still nothing — and that is the right
+ * answer rather than a failure of the change: the reason to build heavy is
+ * that you stop having to choose.
+ */
 export const EQUIP_META = {
   [EQUIP.BEAM]: {
     label: 'ビーム', en: 'BEAM', category: 'weapon', plate: 0x2b3a49, accent: 0x7fd4ff,
@@ -297,8 +315,22 @@ export const EQUIP_META = {
     // Range brought down to about the width of the arena. At 246 metres it
     // reached further than anything could be, which made the sniper's one
     // advantage over it imaginary.
+    //
+    // That reason was WRONG WHEN IT WAS WRITTEN, and this note is left
+    // standing as the record of it: the sniper's reach had never been
+    // usable either — 768 metres of it, in arenas 176 to 380 across — so
+    // cutting the rifle bought the sniper nothing and cost the rifle a
+    // hundred and twenty metres. For a while this was a nerf with a story
+    // attached.
+    //
+    // The reason is true NOW, which is why the range stays where it is: the
+    // sniper's advantage is no longer reach, it is what reach is WORTH (see
+    // `rangeGain` below), and 123 metres is the distance out to which this
+    // rifle is the better gun. Past it the trade is real and it is supposed
+    // to hurt. The number did not change; the argument under it was
+    // replaced with one that holds.
     ammo: 5, reload: 1.4, interval: 0.55, auto: false,
-    shots: 1, spread: 0, speed: 112, damage: 26, life: 1.1, radius: 0.14, mass: 0.55,
+    shots: 1, spread: 0, speed: 112, damage: 26, life: 1.1, radius: 0.14, mass: 0.9,
     lead: 0.95,   // aimed, and fast enough that the dodge is tight
     shape: 'beam', streak: 6,
     blurb: '長く細い一線を撃つビームライフル。連射は効かない',
@@ -316,9 +348,22 @@ export const EQUIP_META = {
     // for it. A gun whose whole idea is holding the trigger down should not
     // be the worst gun for holding the trigger down.
     ammo: 30, reload: 2.6, interval: 0.07, auto: true,
-    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 0.7,
+    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 1.6,
+    /*
+     * Small rounds, and they do not carry.
+     *
+     * Reach was 167 metres, which crosses most of the arenas end to end, so
+     * "hold it down from wherever you happen to be standing" was the whole
+     * of using this. The rounds still travel that far — walking backwards
+     * out of a stream should not make it stop existing — but past thirty
+     * metres they arrive with less and less behind them, and at the far end
+     * they are noise.
+     *
+     * That is what makes this a gun you push forward with.
+     */
+    rangeGain: { near: 30, far: 150, min: 1.0, max: 0.55 },
     lead: 0.95,   // a stream: what it needs is to be pointed right
-    blurb: '押しっぱなしで連射。30発でリロード3秒',
+    blurb: '押しっぱなしで連射。近いほど効く。30発でリロード3秒',
   },
   [EQUIP.SHOT]: {
     label: 'ショット', en: 'SHOT', category: 'weapon', plate: 0x2b3a49, accent: 0xff9f5c,
@@ -328,15 +373,25 @@ export const EQUIP_META = {
     // the cone came in and the pellets got heavier. Three aimed slugs at
     // middle distance, against nine thrown ones up close.
     ammo: 6, reload: 3.0, interval: 0.42, auto: false,
-    shots: 3, spread: 0.10, speed: 62, damage: 11, life: 1.9, radius: 0.2, mass: 0.6,
+    shots: 3, spread: 0.10, speed: 62, damage: 11, life: 1.9, radius: 0.2, mass: 1.1,
+    /*
+     * Slugs, so they fall off — gently, and over a distance the cone is
+     * still tight enough to land all three across.
+     *
+     * The note above says "three aimed slugs at middle distance, against
+     * nine thrown ones up close", and the reach said otherwise: 118 metres,
+     * flat, which is most of an arena. Middle distance was a statement of
+     * intent with no number behind it. This is the number.
+     */
+    rangeGain: { near: 25, far: 110, min: 1.0, max: 0.6 },
     lead: 0.95,
-    blurb: '3発をまとめて撃つ。中距離向き。6発でリロード3秒',
+    blurb: '3発をまとめて撃つ。中距離向き。遠いと威力が落ちる',
   },
   [EQUIP.BLADE]: {
     label: 'ブレード', en: 'BLADE', category: 'weapon', plate: 0x2b3a49, accent: 0xff5c7a,
     colorable: false, bullet: 0xff5c7a,
     ammo: 0, reload: 0, interval: 0, auto: true,
-    dps: 42, reach: 1.35, mass: 0.5,
+    dps: 42, reach: 1.35, mass: 0.4,
     /**
      * What holding it lit costs, as a fraction of the tank per second.
      *
@@ -356,7 +411,7 @@ export const EQUIP_META = {
     // Five small ones thrown wide, each homing back in: the spread is what
     // makes a salvo read as a salvo rather than one fat round.
     ammo: 2, reload: 3.4, interval: 0.5, auto: false,
-    shots: 5, spread: 0.34, speed: 30, damage: 9, life: 6, radius: 0.17, mass: 0.9,
+    shots: 5, spread: 0.34, speed: 30, damage: 9, life: 6, radius: 0.17, mass: 2.0,
     lead: 0.85,   // it homes; being roughly right is enough
     turn: 2.6,                     // homing authority, rad/s
     shape: 'missile', trail: 0xffffff, scatter: 0.55,
@@ -383,9 +438,11 @@ export const EQUIP_META = {
     //
     // Two limits are NOT crossed, and the suite holds both:
     //
-    //   - 25m must take more than a tenth of a second, or the round cannot
-    //     be seen crossing the gap, let alone avoided. That caps the speed
-    //     at 250 and it sits at 240.
+    //   - a round must take more than a tenth of a second to cross the
+    //     distance at which it does its FULL damage, or the shot that
+    //     matters cannot be seen coming. (This used to read "25 metres",
+    //     from when every weapon hit the same everywhere. The speed note
+    //     below says where it went.)
     //   - lead must stay under 1, or the lock solves the intercept exactly
     //     and the shot goes where the target is going to be whatever the
     //     target does. 0.9 is as close as it is allowed to get, and it is a
@@ -431,7 +488,7 @@ export const EQUIP_META = {
      * reach. The rule has not been dropped; it has been moved to where it
      * matters, which is where the shot hurts.
      */
-    shots: 1, spread: 0, speed: 900, damage: 70, life: 0.5, radius: 0.14, mass: 0.9,
+    shots: 1, spread: 0, speed: 900, damage: 70, life: 0.5, radius: 0.14, mass: 1.8,
     /**
      * Damage by how far the round flew.
      *
@@ -461,7 +518,7 @@ export const EQUIP_META = {
     // No magazine: it burns a charge while held, and needs to cool down.
     ammo: 0, reload: 2.2, interval: 0, auto: true,
     beam: { dps: 46, range: 90, width: 0.55, drain: 0.42 },
-    speed: 0, mass: 1.0,
+    speed: 0, mass: 2.6,
     blurb: '押している間、太いレーザーを撃ち続ける。撃ち続けると過熱する',
   },
   [EQUIP.SPREAD]: {
@@ -471,7 +528,7 @@ export const EQUIP_META = {
     // range: the pellets stop existing at fifty metres. Walk in or do
     // nothing.
     ammo: 8, reload: 2.4, interval: 0.5, auto: false,
-    shots: 9, spread: 0.30, speed: 54, damage: 5, life: 0.9, radius: 0.16, mass: 0.75,
+    shots: 9, spread: 0.30, speed: 54, damage: 5, life: 0.9, radius: 0.16, mass: 1.0,
     lead: 0.95,   // nine pellets, and they all want the same answer
     streak: 1.1,                   // pellets, not tracers
     blurb: '9発を大きく拡散。至近距離なら全弾当たるが、遠くには届かない',
@@ -481,7 +538,7 @@ export const EQUIP_META = {
     colorable: true, bullet: 0xff8a3d,
     // Short life is the range limit: the round simply stops existing.
     ammo: 4, reload: 2.0, interval: 0.7, auto: false,
-    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 0.85,
+    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 1.4,
     lead: 0.95,   // one heavy round, and it should land
     streak: 1.6,                   // a fat slug
     blurb: '至近距離用の一撃。射程は短いが非常に重い',
@@ -490,7 +547,7 @@ export const EQUIP_META = {
     label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x8effc9,
     colorable: true, bullet: 0x8effc9,
     ammo: 3, reload: 2.8, interval: 0.8, auto: false,
-    shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 0.95,
+    shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 1.5,
     lead: 0.88,   // a seven-metre blast forgives the rest
     shape: 'grenade', gravity: 14, blast: { radius: 7, damage: 34 },
     blurb: '山なりに飛ぶ爆弾。着弾点で小爆発を起こす',
@@ -499,7 +556,7 @@ export const EQUIP_META = {
     label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6fb7ff,
     colorable: true, bullet: 0x6fb7ff,
     ammo: 2, reload: 5.0, interval: 1.2, auto: false,
-    speed: 0, mass: 1.2,
+    speed: 0, mass: 2.2,
     shield: { hp: 90, seconds: 7, ram: 26, reach: 1.1 },
     blurb: '機体を覆うバリアを張る。体当たりでダメージ、時間で消える',
   },

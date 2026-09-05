@@ -912,6 +912,139 @@ export function presetFortress() {
  * when done in a hurry. These are ordinary part documents: graft one on and
  * cut it about like anything else.
  */
+/**
+ * QUILL: a small core carried fast, on four thin legs.
+ *
+ * The other end of the core slider, which nothing shipped had ever shown.
+ * Every one of the twenty machines that came before this used a 1x1x1 core,
+ * so the toughest single decision in the editor evaluated to the same
+ * number on all of them and no player had any reason to believe it did
+ * anything. QUILL runs a 0.6m core: the frailest machine in the game for
+ * its weight, and the only one whose answer to being shot is to not be
+ * there.
+ */
+export function presetQuill() {
+  const a = new Assembly('QUILL');
+  const core = a.addCore();
+  a.setSize(core.id, [0.6, 0.6, 0.6]);
+  const body = hull(a, core, [1.1, 0.85, 1.9], SHAPE.HEX, 12, 'BODY');
+  const cowl = a.addBlockOnFace(body.id, 4, 12, {
+    size: [0.8, 0.6, 0.7], shape: SHAPE.WEDGE, label: 'COWL',
+  });
+  a.addEquipOnFace(cowl.id, 4, EQUIP.MAGNUM, { size: 0.4 });
+  a.addEquipOnFace(body.id, 2, EQUIP.SPREAD, { size: 0.4 });
+  a.addEquipOnFace(body.id, 5, EQUIP.BOOST, { size: 0.45 });
+
+  for (const z of [0.5, -0.5]) {
+    const rail = a.addBlock(body.id, { pos: [0, -0.1, z] }, 12, {
+      size: [1.0, 0.3, 0.4], shape: SHAPE.BEVEL, label: 'RAIL',
+    });
+    legs(a, rail.id, {
+      temper: TEMPER.scout,
+      length: 0.95, gauge: 'thin', thigh: 0.3, foot: [0.34, 0.16, 0.5],
+      bend: -18, color: 12,
+    });
+  }
+  return a;
+}
+
+/**
+ * ANVIL: most of a machine is core, and it walks anyway.
+ *
+ * The top of the same slider. A 2.4m core is worth three hundred hit points
+ * on its own — more than a whole MITE — and it costs fourteen tonnes of
+ * dead weight to carry, which is the trade the number was always supposed
+ * to describe. Put ANVIL next to TITAN, which weighs five times as much for
+ * a comparable amount of standing up, and the slider finally means
+ * something you can see.
+ */
+export function presetAnvil() {
+  const a = new Assembly('ANVIL');
+  const core = a.addCore();
+  a.setSize(core.id, [2.4, 2.4, 2.4]);
+  const body = hull(a, core, [3.3, 3.1, 3.3], SHAPE.BEVEL, 4, 'BODY');
+  const brow = a.addBlockOnFace(body.id, 2, 4, {
+    size: [2.6, 0.7, 2.4], shape: SHAPE.FRUSTUM, label: 'BROW',
+  });
+  const mantlet = a.addBlockOnFace(brow.id, 4, 4, {
+    size: [1.8, 1.1, 1.0], shape: SHAPE.BEVEL, label: 'MANTLET',
+  });
+  a.addEquipOnFace(mantlet.id, 4, EQUIP.BEAM, { size: 0.8 });
+  a.addEquipOnFace(brow.id, 0, EQUIP.GATLING, { size: 0.7 });
+  a.addEquipOnFace(brow.id, 1, EQUIP.GRENADE, { size: 0.7 });
+  a.addEquipOnFace(body.id, 5, EQUIP.BOOST, { size: 0.9 });
+  a.addEquipOnFace(body.id, 3, EQUIP.GRAVITY, { size: 0.9 });
+
+  const pelvis = a.addBlockOnFace(body.id, 3, 4, {
+    size: [2.4, 0.8, 1.6], shape: SHAPE.BEVEL, label: 'PELVIS',
+  });
+  legs(a, pelvis.id, {
+    temper: TEMPER.heavy,
+    length: 1.9, gauge: 'thick', thigh: 0.85, foot: [1.0, 0.45, 1.6],
+    bend: -20, color: 4,
+  });
+  return a;
+}
+
+/**
+ * MYRIAPOD: what the budget actually allows, built once so it is not a
+ * rumour.
+ *
+ * The limits are 80 blocks, 32 bones and 16 plates, and the largest machine
+ * that shipped used 48 / 16 / 7 — so a player could build almost twice the
+ * machine any example demonstrated, and had nothing to look at while
+ * deciding whether that was a good idea. This one runs at about four fifths
+ * of every ceiling at once: eight three-jointed legs, which is where the
+ * bone budget goes, and a hull long enough to need them.
+ *
+ * It is deliberately NOT at the cap. A limit wants headroom above the
+ * biggest thing that ships, or it stops being a limit and starts being a
+ * target.
+ */
+export function presetMyriapod() {
+  const a = new Assembly('MYRIAPOD');
+  const core = a.addCore();
+  a.setSize(core.id, [1.8, 1.8, 1.8]);
+  const body = hull(a, core, [4.2, 2.4, 9.5], SHAPE.HEX, 6, 'BODY');
+  const carapace = a.addBlockOnFace(body.id, 2, 6, {
+    size: [3.4, 1.3, 8.2], shape: SHAPE.DOME, label: 'CARAPACE',
+  });
+  const head = a.addBlockOnFace(body.id, 4, 6, {
+    size: [2.0, 1.6, 2.0], shape: SHAPE.WEDGE, label: 'HEAD',
+  });
+  const jaw = a.addBlockOnFace(head.id, 3, 6, {
+    size: [1.6, 0.6, 1.4], shape: SHAPE.FRUSTUM, label: 'JAW',
+  });
+  a.addEquipOnFace(head.id, 4, EQUIP.SNIPER, { size: 0.9 });
+  a.addEquipOnFace(jaw.id, 4, EQUIP.BLADE, { size: 0.7 });
+  a.addEquipOnFace(carapace.id, 2, EQUIP.MISSILE, { size: 1.1 });
+  a.addEquipOnFace(carapace.id, 0, EQUIP.LASER, { size: 0.8 });
+  a.addEquipOnFace(carapace.id, 1, EQUIP.SHOT, { size: 0.8 });
+  a.addEquipOnFace(body.id, 5, EQUIP.BOOST, { size: 1.2 });
+  a.addEquipOnFace(body.id, 3, EQUIP.TANK, { size: 1.0 });
+  a.addEquipOnFace(carapace.id, 4, EQUIP.GRENADE, { size: 0.8 });
+  a.addEquipOnFace(carapace.id, 3, EQUIP.SPREAD, { size: 0.7 });
+  a.addEquipOnFace(jaw.id, 0, EQUIP.MAGNUM, { size: 0.6 });
+  a.addEquipOnFace(jaw.id, 1, EQUIP.SHIELD, { size: 0.6 });
+  a.addEquipOnFace(head.id, 2, EQUIP.BOOST, { size: 0.7 });
+  a.addEquipOnFace(body.id, 0, EQUIP.ROLLING, { size: 0.6 });
+
+  // Four rails, two legs each, three joints apiece. This is where the bone
+  // budget goes and it is the only reason the machine reads as a myriapod
+  // rather than as a long box on stilts.
+  for (const z of [3.4, 1.1, -1.2, -3.5]) {
+    const rail = a.addBlock(body.id, { pos: [0, -0.1, z] }, 6, {
+      size: [4.0, 0.7, 1.0], shape: SHAPE.BEVEL, label: 'RAIL',
+    });
+    legs(a, rail.id, {
+      temper: TEMPER.crawler,
+      length: 2.2, gauge: 'mid', thigh: 0.62, foot: [0.75, 0.35, 1.25],
+      bend: -26, color: 6, segments: 3,
+    });
+  }
+  return a;
+}
+
 export function starterParts() {
   const out = [];
   const take = (assembly, label, name) => {
@@ -940,32 +1073,111 @@ export function starterParts() {
  * machine. It is here so a run can escalate by scale rather than only by
  * numbers, and so the preset menu can be read in an order that means
  * something.
+ *
+ * `blurb` says what the machine is FOR. Weapons carry a line of prose,
+ * arenas carry one, bones carry one, difficulties carry one — the machines,
+ * which are the thing this entire game is about choosing between, carried
+ * none, so a player looking at twenty silhouettes had to fly each of them to
+ * find out which one answered the question they had. One line, about the
+ * job rather than the parts: the picture already covers the parts.
  */
 export const PRESET_LIST = [
-  { id: 'gnat', label: 'GNAT', size: 'tiny', build: presetGnat },
-  { id: 'mite', label: 'MITE', size: 'tiny', build: presetMite },
-  { id: 'spark', label: 'SPARK', size: 'tiny', build: presetSpark },
-  { id: 'tick', label: 'TICK', size: 'tiny', build: presetTick },
+  {
+    id: 'gnat', label: 'GNAT', size: 'tiny', build: presetGnat,
+    blurb: '最小。銃1つと推進だけ。当てられなければ勝てる',
+  },
+  {
+    id: 'mite', label: 'MITE', size: 'tiny', build: presetMite,
+    blurb: '二脚の斥候。軽く、素直に歩く',
+  },
+  {
+    id: 'spark', label: 'SPARK', size: 'tiny', build: presetSpark,
+    blurb: '球体の周りをビットが回る。脚は無い',
+  },
+  {
+    id: 'tick', label: 'TICK', size: 'tiny', build: presetTick,
+    blurb: 'ブレードだけ。近づけなければ何もできない',
+  },
 
-  { id: 'hopper', label: 'POGO', size: 'small', build: presetHopper },
-  { id: 'dart', label: 'DART', size: 'small', build: presetDart },
-  { id: 'scarab', label: 'SCARAB', size: 'small', build: presetScarab },
-  { id: 'pip', label: 'PIP', size: 'small', build: presetPip },
+  {
+    id: 'quill', label: 'QUILL', size: 'tiny', build: presetQuill,
+    blurb: 'コアが小さい。同じ重さで最も脆く、最も身軽',
+  },
+  {
+    id: 'hopper', label: 'POGO', size: 'small', build: presetHopper,
+    blurb: '一本脚で跳ねる。着地の勢いがそのまま次の跳躍になる',
+  },
+  {
+    id: 'dart', label: 'DART', size: 'small', build: presetDart,
+    blurb: '翼のある高速機。地上に降りない',
+  },
+  {
+    id: 'scarab', label: 'SCARAB', size: 'small', build: presetScarab,
+    blurb: '四脚で低く構える。転びにくい',
+  },
+  {
+    id: 'pip', label: 'PIP', size: 'small', build: presetPip,
+    blurb: '動かない砲台。射線を通せる場所を選ぶ機体',
+  },
 
-  { id: 'biped', label: 'STRIDER', size: 'medium', build: presetBiped },
-  { id: 'multileg', label: 'CRAWLER', size: 'medium', build: presetMultileg },
-  { id: 'bits', label: 'FUNNEL', size: 'medium', build: presetBits },
-  { id: 'lance', label: 'LANCE', size: 'medium', build: presetLance },
-  { id: 'turtle', label: 'TURTLE', size: 'medium', build: presetTurtle },
+  {
+    id: 'biped', label: 'STRIDER', size: 'medium', build: presetBiped,
+    blurb: '標準的な二脚。迷ったらこれ',
+  },
+  {
+    id: 'multileg', label: 'CRAWLER', size: 'medium', build: presetMultileg,
+    blurb: '四脚の中型。安定と速さの中間',
+  },
+  {
+    id: 'bits', label: 'FUNNEL', size: 'medium', build: presetBits,
+    blurb: '浮遊ビットが自分で撃つ。本体は逃げに徹する',
+  },
+  {
+    id: 'lance', label: 'LANCE', size: 'medium', build: presetLance,
+    blurb: '突撃用の二脚。前に出るためだけの形',
+  },
+  {
+    id: 'turtle', label: 'TURTLE', size: 'medium', build: presetTurtle,
+    blurb: '厚い甲羅の四脚。削られながら前に出る',
+  },
 
-  { id: 'titan', label: 'TITAN', size: 'large', build: presetTitan },
-  { id: 'spider', label: 'SPIDER', size: 'large', build: presetSpider },
-  { id: 'hauler', label: 'HAULER', size: 'large', build: presetHauler },
-  { id: 'wyvern', label: 'WYVERN', size: 'large', build: presetWyvern },
+  {
+    id: 'titan', label: 'TITAN', size: 'large', build: presetTitan,
+    blurb: '重二脚。踏み出しは遅いが、当たれば終わる',
+  },
+  {
+    id: 'spider', label: 'SPIDER', size: 'large', build: presetSpider,
+    blurb: '六脚。足場を選ばず、どこでも立てる',
+  },
+  {
+    id: 'hauler', label: 'HAULER', size: 'large', build: presetHauler,
+    blurb: '大型の浮遊機。積載を火力に置き換えた形',
+  },
+  {
+    id: 'wyvern', label: 'WYVERN', size: 'large', build: presetWyvern,
+    blurb: '飛行大型機。真上から撃つ',
+  },
+  {
+    id: 'anvil', label: 'ANVIL', size: 'large', build: presetAnvil,
+    blurb: 'ほぼコアだけの二脚。同じ重さで最も硬い',
+  },
+  {
+    id: 'myriapod', label: 'MYRIAPOD', size: 'large', build: presetMyriapod,
+    blurb: '八脚の長胴。作れる上限に近い一機',
+  },
 
-  { id: 'colossus', label: 'COLOSSUS', size: 'huge', build: presetColossus },
-  { id: 'leviathan', label: 'LEVIATHAN', size: 'huge', build: presetLeviathan },
-  { id: 'fortress', label: 'FORTRESS', size: 'huge', build: presetFortress },
+  {
+    id: 'colossus', label: 'COLOSSUS', size: 'huge', build: presetColossus,
+    blurb: '最重量の二脚。近づかれるまでは無敵',
+  },
+  {
+    id: 'leviathan', label: 'LEVIATHAN', size: 'huge', build: presetLeviathan,
+    blurb: '八脚の巨体。歩く要塞',
+  },
+  {
+    id: 'fortress', label: 'FORTRESS', size: 'huge', build: presetFortress,
+    blurb: '不動の要塞。四隅の砲塔で全周を撃つ',
+  },
 ];
 
 /** The size classes, smallest first. */
