@@ -3,7 +3,8 @@ import {
 } from 'vitest';
 import {
   Recorder, Replay, REPLAY_FORMAT, REPLAY_KEEP,
-  listReplays, saveReplay, loadReplayBody, deleteReplay,
+  listReplays, saveReplay, loadReplayBody, deleteReplay, undeleteReplay, canUndelete,
+  _forgetDeleted,
 } from '../src/game/Replay.js';
 import { InputFrame } from '../src/net/InputFrame.js';
 
@@ -36,7 +37,7 @@ const head = () => ({
   mode: 'versus',
 });
 
-beforeEach(() => { globalThis.localStorage = memoryStore(); });
+beforeEach(() => { globalThis.localStorage = memoryStore(); _forgetDeleted(); });
 
 describe('writing a fight down', () => {
   it('keeps one row per step, one frame per seat', () => {
@@ -214,3 +215,58 @@ describe('keeping them', () => {
  * world and its post chain, and a determinism test run against a stand-in
  * renderer would be a test of the stand-in.
  */
+
+describe('a deleted recording can come back', () => {
+  /*
+   * A replay is the only record there is of a fight that happened once, and
+   * the list offered a ✕ per row with no confirmation and nothing behind
+   * it. One slot, in memory, for as long as the program is running: enough
+   * to survive a misclick, which is what this is for, and not a second copy
+   * of everything for ever, which would be its own bug in a store this
+   * small.
+   */
+  it('has nothing to give back before anything is deleted', () => {
+    expect(canUndelete()).toBe(false);
+    expect(undeleteReplay()).toBe(null);
+  });
+
+  it('gives back the head AND the body', () => {
+    const id = 'r1';
+    saveReplay({ id, name: 'ONE', at: 100 }, 'body-one');
+    expect(loadReplayBody(id), 'it was really there').toBeTruthy();
+    deleteReplay(id);
+    expect(listReplays().some((r) => r.id === id), 'and really gone').toBe(false);
+    expect(canUndelete()).toBe(true);
+    const back = undeleteReplay();
+    expect(back.id).toBe(id);
+    expect(listReplays().some((r) => r.id === id)).toBe(true);
+    // The body is the recording. A head with no body is a row that plays
+    // nothing, which is worse than the deletion was.
+    expect(loadReplayBody(id)).toBeTruthy();
+  });
+
+  it('puts it back in its place, not on the end', () => {
+    const older = 'r-old';
+    const newer = 'r-new';
+    saveReplay({ id: older, name: 'OLD', at: 1000 }, 'a');
+    saveReplay({ id: newer, name: 'NEW', at: 9000 }, 'b');
+    deleteReplay(newer);
+    undeleteReplay();
+    // Newest first, the way the list is always ordered. A recording that
+    // jumped to the bottom on being restored would read as a different one.
+    expect(listReplays()[0].id).toBe(newer);
+    expect(listReplays().some((r) => r.id === older)).toBe(true);
+  });
+
+  it('holds one, and only the last one', () => {
+    const a = 'r-a';
+    const b = 'r-b';
+    saveReplay({ id: a, name: 'A', at: 10 }, 'aa');
+    saveReplay({ id: b, name: 'B', at: 20 }, 'bb');
+    deleteReplay(a);
+    deleteReplay(b);
+    expect(undeleteReplay().id, 'the last one deleted').toBe(b);
+    expect(canUndelete(), 'and nothing behind it').toBe(false);
+    expect(listReplays().some((r) => r.id === a), 'the first stays deleted').toBe(false);
+  });
+});

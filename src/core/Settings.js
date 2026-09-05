@@ -104,8 +104,22 @@ const FIELDS = {
   invertStrafe: { def: true, read: (v) => v === true },
 };
 
+/**
+ * How many settings changes can be taken back.
+ *
+ * Twelve, which is more than anybody changes in one visit to this screen
+ * and far less than the editor's sixty. The two are not the same kind of
+ * history: one is a document, this is a row of switches.
+ */
+export const UNDO_DEPTH = 12;
+
 export class Settings {
   constructor(initial = null) {
+    /**
+     * The last few values that were replaced. See `undo`.
+     * @type {{key: string, was: *}[]}
+     */
+    this.undoStack = [];
     this.values = {};
     for (const [k, f] of Object.entries(FIELDS)) this.values[k] = f.def;
     this.listeners = new Set();
@@ -143,11 +157,12 @@ export class Settings {
   get(key) { return this.values[key]; }
 
   /** @returns {boolean} whether anything actually changed */
-  set(key, value) {
+  set(key, value, { undoable = true } = {}) {
     const f = FIELDS[key];
     if (!f) return false;
     const next = f.read(value);
     if (next === this.values[key]) return false;
+    if (undoable) this._remember(key, this.values[key]);
     this.values[key] = next;
     this.save();
     for (const fn of [...this.listeners]) {
@@ -162,7 +177,49 @@ export class Settings {
     return () => this.listeners.delete(fn);
   }
 
+  /**
+   * What the last few settings were before they were changed.
+   *
+   * The editor keeps sixty steps of undo. The settings screen, the key
+   * bindings and the replay list kept none — so moving a key and then
+   * changing your mind meant remembering, unaided, what it used to be.
+   * "Back to defaults" is not the same offer: it throws away everything
+   * else you have set as the price of taking back one thing.
+   *
+   * Shallow on purpose. This is not a document with a history; it is a
+   * handful of switches, and what is wanted is "no, not that" rather than
+   * a walk back through an afternoon.
+   */
+  _remember(key, was) {
+    this.undoStack.push({ key, was });
+    if (this.undoStack.length > UNDO_DEPTH) this.undoStack.shift();
+    return this;
+  }
+
+  /** True if there is anything to take back. */
+  get canUndo() { return this.undoStack.length > 0; }
+
+  /**
+   * Put the last change back, and say which one it was.
+   *
+   * @returns {string|null} the key that moved, so a screen can say so
+   */
+  undo() {
+    const last = this.undoStack.pop();
+    if (!last) return null;
+    // Not undoable itself, or undo would push what it just popped and the
+    // button would flip between two values for ever.
+    this.set(last.key, last.was, { undoable: false });
+    return last.key;
+  }
+
   reset() {
+    // A reset is one change, and it can be taken back like one. Everything
+    // that was set goes on the stack together.
+    const was = { ...this.values };
+    for (const k of Object.keys(FIELDS)) {
+      if (was[k] !== FIELDS[k].def) this._remember(k, was[k]);
+    }
     for (const [k, f] of Object.entries(FIELDS)) this.values[k] = f.def;
     this.save();
     for (const fn of [...this.listeners]) {

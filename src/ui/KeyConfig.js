@@ -41,6 +41,11 @@ export class KeyConfig {
         this.noteEl,
         h('div', { class: 'keyfoot' },
           h('button', { onClick: () => this.reset() }, t('初期設定に戻す')),
+          // Moving a key and changing your mind used to mean remembering,
+          // unaided, what it had been — and "back to defaults" is not the
+          // same offer, since it throws away every other binding as the
+          // price of taking back one.
+          (this.undoBtn = h('button', { onClick: () => this.undo() }, t('元に戻す'))),
           h('div', { class: 'spacer' }),
           h('button', { class: 'primary', onClick: () => this.close() }, t('閉じる')),
         ),
@@ -109,6 +114,8 @@ export class KeyConfig {
      * from a fight row and vice versa; each set is only ever compared with
      * itself.
      */
+    this._remember();
+
     if (TOOL_ACTIONS.includes(action)) {
       const stolen = this.input.bindTool(action, code);
       this.listening = null;
@@ -146,7 +153,10 @@ export class KeyConfig {
   }
 
   remove(action, code) {
+    this._remember();
     if (!this.input.unbind(action, code)) {
+      // Nothing moved, so nothing to take back.
+      this.undoStack.pop();
       this._note(t('最後のひとつは外せません'));
       this.render();
       return;
@@ -157,11 +167,37 @@ export class KeyConfig {
   }
 
   reset() {
+    this._remember();
     this.input.resetBindings();
     this.listening = null;
     this._note(t('初期設定に戻しました'));
     this.render();
     this.onChange();
+  }
+
+  /**
+   * Keep the whole map, not the one row that is about to move.
+   *
+   * A rebind can touch two actions at once — taking a key off whoever had
+   * it — and a reset touches all of them. The map is small and serialises
+   * already, for saving, so the honest snapshot is the cheap one.
+   */
+  _remember() {
+    this.undoStack ??= [];
+    this.undoStack.push(this.input.bindingsToJSON());
+    if (this.undoStack.length > 12) this.undoStack.shift();
+    return this;
+  }
+
+  undo() {
+    const was = this.undoStack?.pop();
+    if (!was) return this;
+    this.input.loadBindings(was);
+    this.listening = null;
+    this._note(t('ひとつ前に戻しました'));
+    this.render();
+    this.onChange();
+    return this;
   }
 
   _note(msg) { this.noteEl.textContent = msg; }

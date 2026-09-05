@@ -273,7 +273,11 @@ export class EditorUI {
     box.replaceChildren(...list.map((entry) => h('div', { class: 'slotrow' },
       h('button', {
         class: 'slotopen', title: new Date(entry.at).toLocaleString(),
-        onClick: () => { this.app.openSlot(entry.id); this._closeMenus(); },
+        // Awaited. All three of these used to close the menu, or fold the
+        // bar, on the way past — while the read was still in flight — so
+        // the thing that says what happened had already gone by the time
+        // anything happened.
+        onClick: async () => { await this.app.openSlot(entry.id); this._closeMenus(); },
       }, entry.name || 'NO NAME'),
       h('button', {
         class: 'danger', title: t('この保存を削除'),
@@ -513,7 +517,9 @@ export class EditorUI {
         h('div', { class: 'row draftrow' },
           h('button', {
             class: 'primary',
-            onClick: () => { this.app.restoreDraft(); this.foldDraft(); },
+            // Folded only if it worked: a restore that failed used to hide
+            // the offer to try again.
+            onClick: async () => { if (await this.app.restoreDraft()) this.foldDraft(); },
           }, t('復元する')),
           h('button', { onClick: () => this.foldDraft() }, t('あとで')),
           h('button', {
@@ -569,7 +575,9 @@ export class EditorUI {
     this.redoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
 
     this.fileMenu = h('div', { class: 'menupop hidden' },
-      h('button', { onClick: () => { app.save(); this._closeMenus(); } }, t('保存（上書き）')),
+      h('button', {
+        onClick: async () => { await app.save(); this._closeMenus(); },
+      }, t('保存（上書き）')),
       h('button', {
         onClick: () => {
           const name = window.prompt(t('名前を付けて保存'), app.assembly.name);
@@ -579,7 +587,11 @@ export class EditorUI {
       }, t('名前を付けて保存…')),
       h('button', { onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
       h('button', {
-        onClick: () => { app.restoreDraft(); this.foldDraft(); this._closeMenus(); },
+        onClick: async () => {
+          const ok = await app.restoreDraft();
+          if (ok) this.foldDraft();
+          this._closeMenus();
+        },
       }, t('前回の作業を復元')),
       h('div', { class: 'k', style: 'padding:6px 8px 2px' }, t('保存したもの')),
       this.slotList,

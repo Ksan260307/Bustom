@@ -227,7 +227,27 @@ export function loadReplayBody(id) {
   }
 }
 
+/**
+ * The last thing deleted, held back from the bin.
+ *
+ * One slot, in memory, for as long as the program is running. A replay is
+ * the only record there is of a fight that happened once, and the list
+ * offered a delete button with no confirmation and no way back — the
+ * editor has sixty steps of undo and this had none.
+ *
+ * Not written to disk: the point is to survive a misclick, not to keep a
+ * second copy of everything for ever, and the store is small enough that
+ * doubling it to hold deletions would be its own bug.
+ * @type {{head: object, body: string|null}|null}
+ */
+let lastDeleted = null;
+
 export function deleteReplay(id) {
+  const head = listReplays().find((r) => r.id === id) ?? null;
+  // Read BEFORE the removal, or there is nothing left to put back.
+  let body = null;
+  try { body = localStorage.getItem(bodyKey(id)); } catch { body = null; }
+
   const list = listReplays().filter((r) => r.id !== id);
   try {
     localStorage.setItem(STORE, JSON.stringify(list));
@@ -235,5 +255,44 @@ export function deleteReplay(id) {
   } catch {
     return false;
   }
+  lastDeleted = head ? { head, body } : null;
   return true;
+}
+
+/** Is there a deletion waiting to be taken back? */
+export function canUndelete() { return lastDeleted !== null; }
+
+/**
+ * Forget the held deletion.
+ *
+ * For tests, which swap the whole store between cases to stand in for
+ * separate sessions — and a slot held in memory from the last one would
+ * then be offering to restore a recording into a store that never had it.
+ * Same idea as `_resetIds` in Assembly.
+ */
+export function _forgetDeleted() { lastDeleted = null; }
+
+/**
+ * Put the last deleted replay back where it was.
+ *
+ * Back in its place in the list rather than on the end of it: the list is
+ * newest first, and a recording that jumped to the bottom on being restored
+ * would look like a different recording.
+ *
+ * @returns {object|null} the head that came back, or null
+ */
+export function undeleteReplay() {
+  if (!lastDeleted) return null;
+  const { head, body } = lastDeleted;
+  const list = listReplays();
+  if (!list.some((r) => r.id === head.id)) list.push(head);
+  list.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  try {
+    localStorage.setItem(STORE, JSON.stringify(list));
+    if (body !== null) localStorage.setItem(bodyKey(head.id), body);
+  } catch {
+    return null;
+  }
+  lastDeleted = null;
+  return head;
 }

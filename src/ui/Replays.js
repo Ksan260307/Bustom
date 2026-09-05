@@ -1,6 +1,6 @@
 import { h, resizable } from './dom.js';
 import {
-  listReplays, loadReplayBody, deleteReplay,
+  listReplays, loadReplayBody, deleteReplay, undeleteReplay, canUndelete,
 } from '../game/Replay.js';
 import { unpackDoc } from '../core/Codec.js';
 import { t, num, clock } from './i18n.js';
@@ -40,6 +40,17 @@ export class Replays {
       this.listEl,
       this.noteEl,
       h('div', { class: 'keyfoot' },
+        // A replay is the only record of a fight that happened once, and
+        // the ✕ beside each row deleted it with no confirmation and no way
+        // back. One slot, held in memory for as long as the program runs:
+        // enough to survive a misclick, which is what this is for.
+        (this.undoBtn = h('button', {
+          onClick: () => {
+            const back = undeleteReplay();
+            this._note(back ? t('削除を取り消しました') : t('取り消せる削除がありません'));
+            this.render();
+          },
+        }, t('削除を取り消す'))),
         h('div', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: () => this.close() }, t('閉じる')),
       ),
@@ -94,6 +105,7 @@ export class Replays {
 
   render() {
     const list = listReplays();
+    if (this.undoBtn) this.undoBtn.disabled = !canUndelete();
     if (!list.length) {
       this.listEl.replaceChildren(
         h('div', { class: 'inspector-empty' }, t('まだ記録がありません。対戦すると自動で残ります。')),
@@ -114,7 +126,11 @@ export class Replays {
         h('button', {
           class: 'tiny danger',
           title: t('この記録を削除'),
-          onClick: () => { deleteReplay(entry.id); this.render(); },
+          onClick: () => {
+            deleteReplay(entry.id);
+            this._note(t('削除しました（取り消せます）'));
+            this.render();
+          },
         }, '✕'),
       ))));
     return this;

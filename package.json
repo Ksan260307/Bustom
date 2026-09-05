@@ -21,6 +21,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "i18n:check": "node tools/check-i18n.mjs",
+    "readme": "node tools/stamp-readme.mjs",
+    "readme:check": "node tools/stamp-readme.mjs --check",
     "check": "npm run lint && npm run i18n:check && npm test",
     "pack:win": "npm run build:release && electron-builder --win",
     "pack:linux": "npm run build:release && electron-builder --linux",

@@ -82,4 +82,11 @@ export const OPTIONS = {
   '描画が停止しました': 'Drawing has stopped',
   'グラフィックドライバがリセットされたようです。': 'The graphics driver appears to have reset.',
 
+
+  // ---- taking one thing back, and reading what the start-up cost
+  '元に戻す': 'Undo',
+  '起動にかかった時間': 'What starting up cost',
+  '計測できませんでした': 'Nothing was measured',
+  '{0} ms': '{0} ms',
+  '合計 {0} ms': '{0} ms in total',
 };
