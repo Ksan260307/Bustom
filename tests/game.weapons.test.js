@@ -5,7 +5,9 @@ import { Robot, SyntheticInput } from '../src/game/Robot.js';
 import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
 import {
   EQUIP, EQUIP_META, WEAPON_TYPES, WEAPON_SLOTS, WEAPON_VOICE, weaponLead,
+  WEAPON_SAME_MAX, PROJECTILE_POOL,
 } from '../src/core/constants.js';
+import { MAX_PLAYERS } from '../src/net/Session.js';
 import { KIT_SFX, sfxName } from '../src/game/Kit.js';
 import { ARENAS, ARENA_ORDER } from '../src/game/Arenas.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
@@ -1629,5 +1631,44 @@ describe('a beam you hold down', () => {
     }
     expect(r.body.bracing, 'still mostly braced a tenth of a second later')
       .toBeGreaterThan(0.4);
+  });
+});
+
+describe('the pool holds what the table allows', () => {
+  /*
+   * It held 220, written where the pool is built and derived from nothing,
+   * and the weapon table allows 309 — so in a busy four-machine fight the
+   * oldest round was overwritten while still in flight. The hit test lives
+   * on the round, so those shots stopped existing on their way to
+   * something: a correctness fault wearing the clothes of a render budget.
+   */
+  const inTheAir = (meta) => {
+    if (!meta.speed || !meta.life) return 0;
+    const cycle = (meta.ammo ?? 1) * (meta.interval || 0.1) + (meta.reload || 0);
+    return (((meta.ammo ?? 1) * (meta.shots ?? 1)) / cycle) * meta.life;
+  };
+
+  it('covers the worst rack the rules permit, on every machine at once', () => {
+    const busiest = WEAPON_TYPES
+      .map((type) => inTheAir(EQUIP_META[type]))
+      .sort((a, b) => b - a);
+    // As many of the busiest as the same-kind rule allows, then the next.
+    const rack = busiest[0] * WEAPON_SAME_MAX
+      + busiest[1] * (WEAPON_SLOTS - WEAPON_SAME_MAX);
+    const worst = rack * MAX_PLAYERS;
+    expect(PROJECTILE_POOL, `${Math.ceil(worst)} rounds can be in the air`)
+      .toBeGreaterThan(worst);
+  });
+
+  it('and says so if it ever has to take a live one', () => {
+    const p = new Projectiles(new THREE.Scene(), testWorld(), { max: 2 });
+    expect(p.starved).toBe(0);
+    const shot = () => p.spawn({
+      position: V(0, 0, 0), direction: V(0, 0, 1), speed: 10, life: 9, damage: 1,
+    });
+    shot(); shot();
+    expect(p.starved, 'two rounds in a pool of two').toBe(0);
+    shot();
+    expect(p.starved, 'the third had to take a live slot').toBe(1);
   });
 });

@@ -1095,6 +1095,34 @@ export const WEAPON_SLOTS = 6;
 export const WEAPON_SAME_MAX = 3;
 
 /**
+ * How many rounds may be in the air at once, across everybody.
+ *
+ * It was 220, written where the pool is built and derived from nothing.
+ * The weapon table allows more than that: taking the busiest plate there
+ * is, filling a rack with as many as the same-kind rule permits, and
+ * putting four machines on the field —
+ *
+ *     rounds in the air per plate, trigger held
+ *       missile 13.6   gatling 12.1   spread 10.1   shot 6.2
+ *       grenade  2.3   beam     1.3   magnum  0.4   sniper 0.1
+ *
+ *     worst legal rack (3 + 3)      77
+ *     four machines doing that     309
+ *     the pool                     220
+ *
+ * `_take()` overwrites the oldest slot when it has no free one, so those
+ * eighty-nine rounds are not dropped at the muzzle — they are deleted IN
+ * FLIGHT, and the hit test lives on the round. Shots stopped existing on
+ * their way to something. That is a correctness fault wearing the clothes
+ * of a rendering budget.
+ *
+ * Set from the table with room to spare, and `tests/game.weapons.test.js`
+ * recomputes the worst case so a new weapon that outruns it fails there
+ * rather than silently eating other people's rounds.
+ */
+export const PROJECTILE_POOL = 420;
+
+/**
  * What one machine is allowed to be made of.
  *
  * Everything on a machine costs something every frame — a block is a mesh
