@@ -145,7 +145,6 @@ function wireBridge(steam) {
     return crashLogPath(app);
   });
 
-  ipcMain.handle('crash:path', () => crashLogPath(app));
 
   /*
    * The socket a networked fight runs over.

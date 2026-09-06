@@ -380,8 +380,8 @@ export const EQUIP_META = {
     // sustained and 4 a trigger — with no advantage anywhere else to show
     // for it. A gun whose whole idea is holding the trigger down should not
     // be the worst gun for holding the trigger down.
-    ammo: 30, reload: 2.6, interval: 0.07, auto: true,
-    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 0.95,
+    ammo: 30, reload: 2, interval: 0.07, auto: true,
+    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 0.7,
     /*
      * Small rounds, and they do not carry.
      *
@@ -433,7 +433,7 @@ export const EQUIP_META = {
      * that be chosen was the wrong two to pick.
      */
     ammo: 0, reload: 0, interval: 0, auto: true,
-    dps: 42, reach: 1.35, mass: 0.3,
+    dps: 42, reach: 1.35, mass: 0.42,
     /**
      * What holding it lit costs, as a fraction of the tank per second.
      *
@@ -456,8 +456,8 @@ export const EQUIP_META = {
     colorable: true, bullet: 0xe8e2ff,
     // Five small ones thrown wide, each homing back in: the spread is what
     // makes a salvo read as a salvo rather than one fat round.
-    ammo: 2, reload: 3.4, interval: 0.5, auto: false,
-    shots: 5, spread: 0.34, speed: 30, damage: 9, life: 6, radius: 0.17, mass: 1.25,
+    ammo: 2, reload: 2.2, interval: 0.6, auto: false,
+    shots: 5, spread: 0.34, speed: 30, damage: 13, life: 6, radius: 0.17, mass: 1.2,
     lead: 0.85,   // it homes; being roughly right is enough
     turn: 2.6,                     // homing authority, rad/s
     shape: 'missile', trail: 0xffffff, scatter: 0.55,
@@ -520,7 +520,7 @@ export const EQUIP_META = {
      * the range now DOES something: the further a round travels, the harder
      * it lands. See `rangeGain` below.
      */
-    ammo: 3, reload: 4.0, interval: 2.0, auto: false,
+    ammo: 3, reload: 3.2, interval: 1.6, auto: false,
     /*
      * 900 m/s, and 0.5s of it — 450 metres, which is just past the widest
      * arena instead of twice it.
@@ -534,7 +534,7 @@ export const EQUIP_META = {
      * reach. The rule has not been dropped; it has been moved to where it
      * matters, which is where the shot hurts.
      */
-    shots: 1, spread: 0, speed: 900, damage: 70, life: 0.5, radius: 0.14, mass: 1.05,
+    shots: 1, spread: 0, speed: 900, damage: 85, life: 0.5, radius: 0.14, mass: 1,
     /**
      * Damage by how far the round flew.
      *
@@ -562,9 +562,9 @@ export const EQUIP_META = {
     label: 'レーザー', en: 'LASER', category: 'weapon', plate: 0x2b3a49, accent: 0xff2fa8,
     colorable: true, bullet: 0xff2fa8,
     // No magazine: it burns a charge while held, and needs to cool down.
-    ammo: 0, reload: 2.2, interval: 0, auto: true,
-    beam: { dps: 46, range: 90, width: 0.55, drain: 0.42 },
-    speed: 0, mass: 1.6,
+    ammo: 0, reload: 1.8, interval: 0, auto: true,
+    beam: { dps: 64, range: 90, width: 0.55, drain: 0.34 },
+    speed: 0, mass: 1.35,
     blurb: '押している間、太いレーザーを撃ち続ける。撃ち続けると過熱する',
   },
   [EQUIP.SPREAD]: {
@@ -574,7 +574,7 @@ export const EQUIP_META = {
     // range: the pellets stop existing at fifty metres. Walk in or do
     // nothing.
     ammo: 8, reload: 2.4, interval: 0.5, auto: false,
-    shots: 9, spread: 0.30, speed: 54, damage: 5, life: 0.9, radius: 0.16, mass: 0.6,
+    shots: 9, spread: 0.30, speed: 54, damage: 4.4, life: 0.9, radius: 0.16, mass: 0.68,
     lead: 0.95,   // nine pellets, and they all want the same answer
     streak: 1.1,                   // pellets, not tracers
     blurb: '9発を大きく拡散。至近距離なら全弾当たるが、遠くには届かない',
@@ -621,9 +621,9 @@ export const EQUIP_META = {
      * thing WEAPON_SAME_MAX was written to leave room for.
      */
     unique: true,
-    ammo: 2, reload: 5.0, interval: 1.2, auto: false,
-    speed: 0, mass: 1.4,
-    shield: { hp: 90, seconds: 7, ram: 26, reach: 1.1 },
+    ammo: 2, reload: 3.4, interval: 1.2, auto: false,
+    speed: 0, mass: 1.1,
+    shield: { hp: 105, seconds: 7, ram: 26, reach: 1.1 },
     blurb: '機体を覆うバリアを張る。体当たりでダメージ、時間で消える',
   },
 
@@ -1464,8 +1464,15 @@ export const equipShape = (type) =>
  */
 export const SEAT_COLORS = [0x4fd2ff, 0xffb454, 0x8effc9, 0xff6a9d];
 
-/** The same, as CSS, for the parts of the read-out drawn in the DOM. */
-export const SEAT_CSS = ['#4fd2ff', '#ffb454', '#8effc9', '#ff6a9d'];
+/**
+ * The same, as CSS, for the parts of the read-out drawn in the DOM.
+ *
+ * Derived rather than typed out again. These were two hand-written lists of
+ * the same four colours, which is one list too many — and it showed: nothing
+ * read SEAT_COLORS at all, so the numbers were free to drift away from the
+ * strings that were actually on screen without anything noticing.
+ */
+export const SEAT_CSS = SEAT_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
 
 /** Lock-on accent colour, used by HUD + world reticle. */
 export const LOCK_COLOR = '#4fd2ff';
@@ -1481,3 +1488,51 @@ export const LOCK_COLOR = '#4fd2ff';
  * left to the machine's own behaviour.
  */
 export const GAITS = ['hover', 'hop', 'walk', 'multileg'];
+
+
+/**
+ * A fingerprint of every number that decides how a fight plays out.
+ *
+ * A fight here is deterministic: one seed, a fixed step, and the same
+ * numbers on both sides. A recording is therefore only meaningful against
+ * the balance it was recorded under — change what a round weighs and the
+ * same presses produce a different fight.
+ *
+ * `REPLAY_FORMAT` did not cover this. It is the version of the CONTAINER,
+ * it has been 1 since recordings existed, and it says nothing about the
+ * contents of this file. So every recording made before a balance pass went
+ * on loading happily and playing back a fight that had never happened, with
+ * nothing anywhere saying so.
+ *
+ * Only numbers go in. Labels and descriptions are translations: changing
+ * the English for "SNIPER" does not change a single trajectory, and must
+ * not throw away somebody's recordings.
+ */
+function numbersIn(value, out) {
+  if (typeof value === 'number') { out.push(value); return out; }
+  if (Array.isArray(value)) { for (const v of value) numbersIn(v, out); return out; }
+  if (value && typeof value === 'object') {
+    // Sorted, so a key order that differs between builds is not a change.
+    for (const k of Object.keys(value).sort()) numbersIn(value[k], out);
+  }
+  return out;
+}
+
+/** FNV-1a over the collected numbers, as eight hex digits. */
+export function balanceStamp() {
+  const nums = [];
+  for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
+  numbersIn([BUDGET, STAGGER, LANDING, DRIFT, FALL, AIR, HOVER, RUN], nums);
+  let h = 0x811c9dc5;
+  for (const n of nums) {
+    // Through a float64 view, so 0.42 and 0.4200000001 are different — which
+    // they are, to a simulation that integrates them sixty times a second.
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, n);
+    for (let i = 0; i < 8; i++) {
+      h ^= view.getUint8(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+  }
+  return h.toString(16).padStart(8, '0');
+}

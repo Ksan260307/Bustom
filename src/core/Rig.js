@@ -168,6 +168,40 @@ export class Rig {
     return ridesFarHalf(part, parentPart) ? pnode.far : pnode.near;
   }
 
+
+  /**
+   * One geometry per distinct block, rather than one per block.
+   *
+   * VoxelBlock already caches the mesh it built, but per INSTANCE — and a
+   * machine is mostly the same few blocks over and over. Measured on the
+   * largest one in the game: 65 blocks, 9 distinct shapes between them, 56
+   * of them a repeat of something already meshed, and 356ms of the 375ms
+   * the whole rig took was that meshing.
+   *
+   * The key is the block's own encoding plus the palette version, which is
+   * everything `geometry()` reads. Two blocks that encode the same and are
+   * painted from the same palette cannot mesh differently.
+   *
+   * Scoped to this rig, deliberately. A geometry shared between two rigs
+   * would outlive whichever was torn down first, and disposal here is a
+   * traverse that frees whatever it finds.
+   */
+  _sharedGeometry(part) {
+    const palette = this.assembly.palette;
+    if (!this._geoCache) this._geoCache = new Map();
+    let key;
+    try {
+      key = `${palette.version}|${part.vox.n}|${JSON.stringify(part.vox.encode())}`;
+    } catch {
+      // A block that will not encode still gets a mesh; it just pays for it.
+      return part.vox.geometry(palette);
+    }
+    const had = this._geoCache.get(key);
+    if (had) return had;
+    const made = part.vox.geometry(palette);
+    this._geoCache.set(key, made);
+    return made;
+  }
   _buildBlock(part, parentGroup, parentPart) {
     const group = new THREE.Group();
     group.name = `block:${part.id}`;
@@ -189,7 +223,7 @@ export class Rig {
     const inner = spin ?? group;
 
     // Cached, unit-cube geometry; size lives on the transform.
-    const geo = part.vox.geometry(this.assembly.palette);
+    const geo = this._sharedGeometry(part);
     const mesh = new THREE.Mesh(geo, this.bodyMaterial);
     const [sx, sy, sz] = part.size;
     mesh.scale.set(sx, sy, sz);

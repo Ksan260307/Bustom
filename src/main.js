@@ -10,6 +10,7 @@ import { FieldScene } from './game/FieldScene.js';
 import { ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
 import { loadKit, kitStatus, KIT_SFX, KIT_FX, KIT_LOOPS, sfxName } from './game/Kit.js';
 import { Music } from './game/Music.js';
+import { clearTextureCache } from './game/Textures.js';
 import {
   SoloRun, soloLadder, DIFFICULTIES, DEFAULT_DIFFICULTY,
 } from './game/SoloRun.js';
@@ -2323,6 +2324,17 @@ export class App {
     this.ui.title.dispose();
     this.post.dispose();
     this.input.dispose();
+    this.music?.dispose?.();
+    /*
+     * The painted surfaces, which nothing was throwing away.
+     *
+     * Every arena's floor and cover are painted into canvases once and kept
+     * in a shared cache so that switching places does not repaint them. The
+     * cache had a clear() written for it and only the tests ever called it,
+     * so a session that had visited all seven arenas held all seven sets on
+     * the GPU until the process ended.
+     */
+    clearTextureCache();
     this.renderer.dispose();
   }
 }

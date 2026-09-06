@@ -250,6 +250,8 @@ export const CORE = {
     'Made by a newer build than this one ({0} > {1})',
   '{0}が多すぎます（{1} / 上限 {2}）': 'Too many {0}: {1}, and the limit is {2}',
   '細かさの値が正しくありません（{0}）': 'That is not a sculpting resolution ({0})',
+  '細かさが上限を超えています（{0} / 上限 {1}）':
+    'Too much detail to build ({0} cells / limit {1})',
 
   // ---- the controller, which could not be changed or even read
   '下ボタン': 'Bottom',

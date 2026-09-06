@@ -36,7 +36,6 @@ contextBridge.exposeInMainWorld('desktop', {
    * is rather than only offering to put it on the clipboard.
    */
   reportCrash: (kind, detail) => ipcRenderer.invoke('crash:report', kind, detail),
-  crashPath: () => ipcRenderer.invoke('crash:path'),
 
   /** Whether the window is fullscreen right now. */
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),

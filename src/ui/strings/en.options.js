@@ -65,6 +65,8 @@ export const OPTIONS = {
   'リプレイ': 'Replays',
   '読み込んでいます…': 'Loading…',
   'この記録は読めません': 'This recording cannot be read',
+  'この記録は、いまとは違うバランスで録られています':
+    'This recording was made under different balance numbers',
   'まだ記録がありません。対戦すると自動で残ります。':
     'No recordings yet. One is kept automatically after every match.',
   '見る': 'Watch',
