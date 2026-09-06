@@ -2955,6 +2955,22 @@ export class EditorUI {
       // Part count, which is what decides how heavy the editor itself feels.
       cell(t('パーツ'), String(this.app.assembly.parts.size),
         this.app.assembly.parts.size > 220 ? 'warn' : ''),
+      /*
+       * And what it costs to DRAW, which no budget counts.
+       *
+       * The limits are all on the document — blocks, bones, plates, cells.
+       * What the graphics card is handed is meshes, and there was nothing
+       * anywhere connecting the two: the largest machine that fits every
+       * limit is 258 of them, and four of those in an arena is a million
+       * triangles. A builder could not see that number and so could not
+       * make a decision about it.
+       *
+       * Warned above 200, which is where four machines start to be a lot
+       * of draw calls for a fight that also has weapons and debris in it.
+       */
+      ...(stats.meshCount
+        ? [cell(t('描画'), String(stats.meshCount), stats.meshCount > 200 ? 'warn' : '')]
+        : []),
     );
     this._lastStats = {
       mass: stats.mass, thrustToMass: stats.thrustToMass, durability: stats.durability,

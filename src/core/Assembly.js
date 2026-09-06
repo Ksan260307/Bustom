@@ -1517,8 +1517,37 @@ export function computeStats(assembly, rig = null) {
      */
     weightClass: clamp01((Math.cbrt(mass) - 1.4) / (Math.cbrt(300) - 1.4)),
     agility: clamp01((thrustToMass - 18) / 42),
+    /**
+     * What this machine costs the renderer, which no budget counts.
+     *
+     * The limits are on blocks, bones, plates and voxel cells — everything
+     * the DOCUMENT is made of. What the graphics card is handed is meshes,
+     * and there is no relationship the builder can see: the largest legal
+     * machine is 258 of them and 250,184 triangles, and four of those on a
+     * field is a million triangles with a draw call each. All of it within
+     * budget, because the budget has never counted this.
+     *
+     * Zero when there is no rig to ask — the stats are computed from the
+     * document alone in plenty of places, and a missing figure is honest.
+     */
+    ...meshCost(rig),
     ...loadout,
   };
+}
+
+/** Meshes and triangles in a built rig, or zeroes when there is no rig. */
+function meshCost(rig) {
+  if (!rig?.root?.traverse) return { meshCount: 0, triangleCount: 0 };
+  let meshCount = 0;
+  let triangleCount = 0;
+  rig.root.traverse((o) => {
+    if (!o.isMesh) return;
+    meshCount++;
+    const g = o.geometry;
+    const verts = g?.index ? g.index.count : (g?.attributes?.position?.count ?? 0);
+    triangleCount += verts / 3;
+  });
+  return { meshCount, triangleCount: Math.round(triangleCount) };
 }
 
 /**

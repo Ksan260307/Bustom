@@ -141,6 +141,16 @@ const KEY_SAVE = 'blostom.keys.v1';
 /** What it was called before the rename. Read as a fallback, never written. */
 const KEY_SAVE_WAS = 'brostom.keys.v1';
 
+/**
+ * Something that went wrong before there was a screen to say it on.
+ *
+ * Boot reads the saved machine and the saved key bindings from storage, and
+ * both of those run before any UI exists — so a failure there had nowhere to
+ * go but the console, and the player simply found themselves on a preset
+ * machine with default controls and no idea why. Held here, shown once.
+ */
+let bootWarning = null;
+
 /** Only the rows the player changed are stored, so new defaults still land. */
 function loadBindings() {
   const raw = readFirst(KEY_SAVE, KEY_SAVE_WAS);
@@ -149,6 +159,7 @@ function loadBindings() {
     return { ...DEFAULT_BINDINGS, ...JSON.parse(raw) };
   } catch (e) {
     console.warn('key bindings could not be read, using the defaults', e);
+    bootWarning = 'キー設定を読めなかったので、初期設定で始めます';
     return null;
   }
 }
@@ -353,6 +364,12 @@ export class App {
     this.mode = null;
     this.setMode('title');
     mark('setMode');
+
+    // Whatever boot could not read, now that there is somewhere to say it.
+    if (bootWarning) {
+      this.ui?.toastMsg?.(t(bootWarning));
+      bootWarning = null;
+    }
 
     /**
      * The files, fetched in the background.
@@ -887,6 +904,8 @@ export class App {
       this._packedSave = raw;
     } catch (e) {
       console.warn('saved build could not be read, falling back to a preset', e);
+      // No UI exists yet — this runs from the constructor. Held until there is.
+      bootWarning = '保存されていた機体を読めませんでした';
     }
     return PRESETS.biped.build();
   }
@@ -901,6 +920,7 @@ export class App {
       asm = Assembly.fromJSON(await unpackDoc(raw));
     } catch (e) {
       console.warn('saved build could not be unpacked, keeping the preset', e);
+      this.ui?.toastMsg?.(t('保存されていた機体を読めませんでした'));
       return false;
     }
     // If the player has already started building in the meantime, their
@@ -1268,7 +1288,9 @@ export class App {
     this.partSourceId = entry.id;
     this.ui.renderLibrary();
     this.ui.syncName(this.partAssembly.name);
-    this.ui.toastMsg(t('パーツ庫に「{0}」を保存しました', [entry.name]));
+    this.ui.toastMsg(entry.stored === false
+      ? t('「{0}」は保存できませんでした。今回だけ使えます', [entry.name])
+      : t('パーツ庫に「{0}」を保存しました', [entry.name]));
     return entry;
   }
 
@@ -1852,7 +1874,8 @@ export class App {
         if (!doc) return PRESETS.biped.build();
         return Assembly.fromJSON(typeof doc === 'string' ? await unpackDoc(doc) : doc);
       } catch (e) {
-        console.warn('a machine did not arrive intact; standing in a preset', e);
+        this.ui?.toastMsg?.(t('相手の機体が届かなかったので、代わりの機体で戦います'));
+      console.warn('a machine did not arrive intact; standing in a preset', e);
         return PRESETS.biped.build();
       }
     }));
@@ -1936,7 +1959,11 @@ export class App {
         score: this._lastMatch?.score ?? null,
       }, packed);
     } catch (e) {
+      // Said out loud, not only to the console. Somebody who has just
+      // finished a fight goes to the recordings list to find it, and an
+      // empty row where they expected one reads as the game losing things.
       console.warn('replay not kept', e);
+      this.ui?.toastMsg?.(t('この試合は記録できませんでした'));
       return false;
     }
   }
@@ -1956,7 +1983,10 @@ export class App {
         return Assembly.fromJSON(typeof entry.machine === 'string'
           ? await unpackDoc(entry.machine) : entry.machine);
       } catch (e) {
+        // Substituting silently means watching a fight between machines
+        // that are not the ones who fought it, with nothing saying so.
         console.warn('a machine in this recording did not open', e);
+        this.ui?.toastMsg?.(t('記録の中の機体が開けなかったので、代わりの機体で再生します'));
         return PRESETS.biped.build();
       }
     }));
