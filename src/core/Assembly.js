@@ -297,6 +297,29 @@ export function assemblyFault(data) {
   if (data.voxRes !== undefined && !VOX_LEVELS.includes(data.voxRes)) {
     return t('細かさの値が正しくありません（{0}）', [String(data.voxRes)]);
   }
+  /*
+   * And the cells, which are the other limit on a block and were the one
+   * nothing checked.
+   *
+   * There is a cap on how MANY blocks a machine has and a separate cap on
+   * how many voxels they add up to. Only the first was enforced anywhere a
+   * stranger's file could reach: eighty blocks — perfectly legal — at the
+   * highest resolution is eighty million cells against a budget of four
+   * million, and it loaded. What that costs is a rig build and a mesh per
+   * block, on the machine of whoever opened the code.
+   */
+  {
+    let cells = 0;
+    for (const o of data.parts) {
+      if (!o?.vox) continue;
+      const n = o.vox.n ?? data.voxRes ?? 0;
+      if (Number.isFinite(n)) cells += n ** 3;
+    }
+    if (cells > BUDGET.voxel) {
+      return t('細かさが上限を超えています（{0} / 上限 {1}）',
+        [String(cells), String(BUDGET.voxel)]);
+    }
+  }
   return null;
 }
 
@@ -560,7 +583,36 @@ export class Assembly {
   hasRoomFor(kind, n = 1) {
     const cap = BUDGET[kind];
     if (!cap) return true;
-    return this.usage()[kind] + n <= cap;
+    if (this.usage()[kind] + n > cap) return false;
+    /*
+     * And the cells, which were counted by nobody at this level.
+     *
+     * There are two limits on blocks — how MANY (80) and how many voxels
+     * they add up to (four million) — and only the first was enforced here.
+     * `fitsAtResolution` knew about the second and had to be called by hand,
+     * so any path that forgot could build a legal-looking machine twenty
+     * times over the cell budget: eighty blocks at 100³ is eighty million
+     * cells, and it assembled without complaint.
+     */
+    if (kind === 'block') return this.cellsFor(n) <= BUDGET.voxel;
+    return true;
+  }
+
+  /**
+   * How many voxel cells this machine would hold with `extra` more blocks,
+   * counting each block at its own resolution rather than assuming one.
+   */
+  cellsFor(extra = 0, res = this.voxRes) {
+    let cells = 0;
+    let blocks = 0;
+    this.walk((p) => {
+      if (!p.vox) return;
+      blocks++;
+      const n = p.vox.n ?? res;
+      cells += n ** 3;
+    });
+    void blocks;
+    return cells + extra * (res ** 3);
   }
 
   /**

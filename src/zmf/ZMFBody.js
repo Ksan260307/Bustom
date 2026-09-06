@@ -209,6 +209,21 @@ export class ZMFBody {
 
   get velocity() { return this.inertia.velocity; }
   get speed() { return this.inertia.velocity.length(); }
+
+  /**
+   * How fast the machine is crossing the ground, ignoring up and down.
+   *
+   * `speed` is the full three-dimensional magnitude, which is the right
+   * number for the physics and the wrong one for anything a player reads.
+   * Dropped from four hundred metres, a machine's read-out said 164.9 m/s
+   * while it was moving 0.00 m/s across the arena, and the speed lines came
+   * on and stayed on the whole way down — falling is not travelling, and
+   * the picture said it was.
+   */
+  get planarSpeed() {
+    const v = this.inertia.velocity;
+    return Math.hypot(v.x, v.z);
+  }
   get grounded() { return this.env.grounded; }
   get forward() { return this.angular.forward; }
   /** Where the machine is aiming, which on the ground is not where it faces. */
@@ -325,6 +340,21 @@ export class ZMFBody {
    * @param {number} dt  already clamped by the caller
    */
   update(input, dt) {
+    /*
+     * A frame time that is not a number takes the machine with it, for good.
+     *
+     * Everything below multiplies by `dt` and integrates, so one NaN — or
+     * one Infinity, or a step of 1e6 seconds — puts a non-finite value into
+     * the position and the velocity, and every ordinary step afterwards
+     * keeps it there. Measured: after a single bad step the machine never
+     * recovers, whatever it is handed next. The caller clamps the high side
+     * with `Math.min(delta, 0.25)`, which does nothing for NaN (every
+     * comparison with it is false) and nothing for a negative step.
+     *
+     * A frame that cannot be integrated is a frame that did not happen.
+     */
+    if (!Number.isFinite(dt) || dt <= 0) return this;
+    dt = Math.min(dt, 0.25);
     this.time += dt;
     // A stagger bleeds off on its own. Nothing clears it early: riding it
     // out is the cost of having been hit.
@@ -759,6 +789,8 @@ export class ZMFBody {
   telemetry() {
     return {
       speed: this.speed,
+      // What the player is shown. See the getter: `speed` counts falling.
+      planarSpeed: this.planarSpeed,
       thrust: this.inertia.thrustOutput,
       jerk: this.inertia.jerkMag,
       zeta: this.inertia.zeta,

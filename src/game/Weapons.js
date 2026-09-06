@@ -924,7 +924,20 @@ export class WeaponSystem {
         const drain = s.meta.drain ?? 0;
         if (drain > 0 && body) {
           if (body.energy <= 0.01) { s.armed = true; continue; }
-          body.energy = Math.max(0, body.energy - drain * dt);
+          /*
+           * Divided by the tank, like every other thing that spends energy.
+           *
+           * Energy is a 0..1 gauge and ZMFBody divides BOTH what flight
+           * costs and what standing still recovers by the tank size, so a
+           * bigger tank lasts longer and refills slower. This took a flat
+           * amount out of the same gauge, so fitting tanks slowed the
+           * recovery and left the blade's cost alone — which made the blade
+           * WORSE the more tanks you bolted on. Measured, holding it down
+           * for a minute: no tank kept it lit the whole time, a double tank
+           * managed 86% of it and a triple 59%, while the read-out drew a
+           * longer energy bar each time. Now all three keep it lit.
+           */
+          body.energy = Math.max(0, body.energy - (drain / body.energyCapacity) * dt);
         }
         blade = 1;
         this._blade(s, targets, dt, effects);

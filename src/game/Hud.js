@@ -189,6 +189,11 @@ export class Hud {
    *
    * The HUD paints thirty-three hard-coded font sizes onto a canvas, the
    * smallest of them 9px, and there is no cascade here to scale them with.
+   *
+   * That "smallest of them 9px" was not true: two labels were drawn at 8px,
+   * under a note claiming the floor was 9. They are 9 now. Anyone reading
+   * the read-out at arm's length wants the scale below, which is the real
+   * answer — this only makes the floor match what the note promised.
    * So the scale goes on the CONTEXT instead: everything is drawn `scale`
    * times bigger and the logical canvas is `scale` times smaller, which
    * means anything anchored to `this.w` is still anchored to the edge. One
@@ -1139,8 +1144,12 @@ export class Hud {
     // thing on the read-out that exists to convey movement and nothing else.
     if (this.speedLines === false) return;
     const tel = s.telemetry;
-    if (tel.speed < 22) return;
-    const a = clamp01((tel.speed - 22) / 26) * 0.20;
+    // Across the ground, not through the air. Streaming lines while a
+    // machine drops straight down told the player they were moving fast
+    // when they were not moving at all.
+    const across = tel.planarSpeed ?? tel.speed;
+    if (across < 22) return;
+    const a = clamp01((across - 22) / 26) * 0.20;
     const g = ctx.createRadialGradient(this.w / 2, this.h / 2, this.h * 0.25, this.w / 2, this.h / 2, this.h * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
     g.addColorStop(1, `rgba(120,200,255,${a})`);
@@ -1172,7 +1181,7 @@ export class Hud {
     ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(tel.layer.key, bx + 20, by + 28);
-    ctx.font = '600 8px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
     ctx.globalAlpha = 0.65;
     ctx.fillText(t(tel.layer.label), bx + 20, by + 50);
 
@@ -1181,10 +1190,13 @@ export class Hud {
     ctx.globalAlpha = 0.95;
     ctx.fillStyle = '#dff0ff';
     ctx.font = '700 30px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText(tel.speed.toFixed(1), bx + 56, by + 30);
+    // The same number the speed lines use: a speedometer that counts a
+    // fall is a speedometer nobody can trust.
+    const shown = tel.planarSpeed ?? tel.speed;
+    ctx.fillText(shown.toFixed(1), bx + 56, by + 30);
     ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
     ctx.globalAlpha = 0.5;
-    ctx.fillText('m/s', bx + 56 + ctx.measureText(tel.speed.toFixed(1)).width * 2.1, by + 30);
+    ctx.fillText('m/s', bx + 56 + ctx.measureText(shown.toFixed(1)).width * 2.1, by + 30);
 
     // ---- energy bar
     //
@@ -1201,7 +1213,7 @@ export class Hud {
     ctx.fillRect(ex, ey, ew * clamp01(tel.energy), eh);
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = '#dff0ff';
-    ctx.font = '600 8px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillText('EN', ex, ey + 15);
 
     // ---- right-hand diagnostics

@@ -27,6 +27,7 @@
 // ============================================================
 
 import { InputFrame } from '../net/InputFrame.js';
+import { balanceStamp } from '../core/constants.js';
 
 /** Bumped when the recorded shape changes in a way that cannot be read. */
 export const REPLAY_FORMAT = 1;
@@ -53,6 +54,17 @@ export class Recorder {
   constructor(head) {
     this.head = {
       format: REPLAY_FORMAT,
+      /*
+       * What the numbers were when this was recorded.
+       *
+       * The format version is the version of the CONTAINER and has been 1
+       * since recordings existed. It does not change when a round's weight
+       * does — and a fight here is deterministic, so the same presses under
+       * different numbers are a different fight. Recordings made before a
+       * balance pass went on loading happily and playing back something
+       * that never happened. See balanceStamp.
+       */
+      balance: balanceStamp(),
       at: Date.now(),
       seed: head.seed >>> 0,
       order: [...(head.order ?? [])],
@@ -110,6 +122,17 @@ export class Replay {
   constructor(doc) {
     if (!doc || doc.format !== REPLAY_FORMAT) {
       throw new Error('この記録は読めません');
+    }
+    /*
+     * Recorded under different numbers, so it cannot be played back.
+     *
+     * Not a corrupt file and worth saying so differently: the recording is
+     * intact, it is simply a fight that today's game would not produce. An
+     * older recording has no stamp at all, which is the same answer — it
+     * predates the balance it would need to be checked against.
+     */
+    if (doc.balance !== balanceStamp()) {
+      throw new Error('この記録は、いまとは違うバランスで録られています');
     }
     this.doc = doc;
     this.seed = doc.seed >>> 0;
