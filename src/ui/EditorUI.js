@@ -33,6 +33,7 @@ import { VersusScreen } from './Versus.js';
 import { Replays } from './Replays.js';
 import { t } from './i18n.js';
 
+import { KEYS } from '../core/Store.js';
 export { h, slider, vectorField };
 
 // ============================================================
@@ -102,7 +103,7 @@ function partName(p) {
 const PANEL_FOLD_BELOW = 1024;
 
 /** Shown once, ever: see offerFirstRun. */
-const FIRST_RUN_KEY = 'blostom.seen.v1';
+const FIRST_RUN_KEY = KEYS.seenWelcome;
 
 export class EditorUI {
   /** @param {HTMLElement} root  @param {object} app */

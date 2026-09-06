@@ -29,6 +29,7 @@
 import { InputFrame } from '../net/InputFrame.js';
 import { balanceStamp } from '../core/constants.js';
 
+import { KEYS, replayBodyKey } from '../core/Store.js';
 /** Bumped when the recorded shape changes in a way that cannot be read. */
 export const REPLAY_FORMAT = 1;
 
@@ -197,7 +198,7 @@ export class Replay {
 
 // ---------------------------------------------------------- storage
 
-const STORE = 'blostom.replays.v1';
+const STORE = KEYS.replays;
 
 /**
  * The saved recordings, newest first, as headers only.
@@ -215,7 +216,8 @@ export function listReplays() {
   }
 }
 
-const bodyKey = (id) => `${STORE}.${id}`;
+// One shape, shared with Store.js, so a test cannot guess it wrong.
+const bodyKey = replayBodyKey;
 
 /**
  * Keep one, and drop the oldest past the limit.

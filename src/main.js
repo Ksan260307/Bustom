@@ -137,7 +137,7 @@ const NUDGE = {
 };
 /** Alt gives a step finer than the placement grid, for the last millimetre. */
 const FINE_STEP = 0.05;
-const KEY_SAVE = 'blostom.keys.v1';
+const KEY_SAVE = KEYS.keys;
 /** What it was called before the rename. Read as a fallback, never written. */
 const KEY_SAVE_WAS = 'brostom.keys.v1';
 

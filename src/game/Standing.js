@@ -1,3 +1,4 @@
+import { KEYS } from '../core/Store.js';
 // ============================================================
 //  What happened in the fights you have had.
 //
@@ -21,7 +22,7 @@
 //  one machine describing what that machine did.
 // ============================================================
 
-const STORE = 'blostom.versus.record.v1';
+const STORE = KEYS.standing;
 
 /** How many recent matches are remembered. Enough to see a run of form. */
 export const KEEP = 20;

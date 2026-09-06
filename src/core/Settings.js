@@ -1,3 +1,4 @@
+import { KEYS } from './Store.js';
 // ============================================================
 //  Everything the player is allowed to change about the game itself.
 //
@@ -26,7 +27,7 @@
 //    computer they get motion sick does not have to tell us as well.
 // ============================================================
 
-const STORE = 'blostom.settings.v1';
+const STORE = KEYS.settings;
 
 /** Quality steps, coarse on purpose: three real choices beat nine knobs. */
 export const QUALITY = {

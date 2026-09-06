@@ -1,5 +1,6 @@
 import { Assembly } from '../core/Assembly.js';
 
+import { KEYS } from '../core/Store.js';
 // ============================================================
 //  A shelf of saved parts.
 //
@@ -9,7 +10,7 @@ import { Assembly } from '../core/Assembly.js';
 //  merges the palette — the same path copy/paste uses.
 // ============================================================
 
-const KEY = 'blostom.parts.v1';
+const KEY = KEYS.parts;
 /**
  * What the store was called before the game was renamed.
  *

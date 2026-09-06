@@ -29,6 +29,7 @@
 
 import { EN } from './strings.en.js';
 
+import { KEYS } from '../core/Store.js';
 /** What the picker offers, in the order it offers it. */
 export const LOCALES = {
   ja: { label: '日本語', html: 'ja' },
@@ -37,7 +38,7 @@ export const LOCALES = {
 
 export const LOCALE_ORDER = ['ja', 'en'];
 
-const STORE = 'blostom.locale.v1';
+const STORE = KEYS.locale;
 
 /** Catalogues, keyed by locale. Japanese needs none: it is the message id. */
 const CATALOGUE = { ja: null, en: EN };
