@@ -59,7 +59,45 @@ export const KEYS = {
   difficulty: 'blostom.difficulty.v1',
   /** The part library. */
   parts: 'blostom.parts.v1',
+  /*
+   * The rest of them.
+   *
+   * This list was written to be the one place every storage key lives, and
+   * it held eight of the nineteen. The other eleven were a `const` at the
+   * top of whichever module happened to need one — including a second copy
+   * of `parts` above, in PartLibrary, free to drift away from this one
+   * without anything noticing.
+   */
+  /** Recordings: the index, and one body per id underneath it. */
+  replays: 'blostom.replays.v1',
+  /** The versus record — won, lost, and against whom. */
+  standing: 'blostom.versus.record.v1',
+  /** Only the key bindings the player changed. */
+  keys: 'blostom.keys.v1',
+  /** Everything on the options screen. */
+  settings: 'blostom.settings.v1',
+  /** Which language, when it is not the system one. */
+  locale: 'blostom.locale.v1',
+  /** Panel sizes the player has dragged. */
+  panelSize: 'blostom.ui.size.v1',
+  /** Whether the workbench welcome has been shown. */
+  seenWelcome: 'blostom.seen.v1',
+  /** Best solo run, and the per-difficulty table that replaced it. */
+  soloBest: 'blostom.solo.best.v1',
+  soloBests: 'blostom.solo.bests.v1',
+  /**
+   * Where to find other people.
+   *
+   * The one key with no version on it. Left exactly as it is on purpose:
+   * renaming it to match the others would read as "no matchmaker set" to
+   * everybody who has already set one, and an address somebody typed in
+   * once is not worth losing for a tidier name.
+   */
+  matchmaker: 'blostom.matchmaker',
 };
+
+/** One recording's body, which is stored beside the index rather than in it. */
+export const replayBodyKey = (id) => `${KEYS.replays}.${id}`;
 
 /**
  * Read a string, or null.

@@ -6,6 +6,7 @@ import {
 import { t, num } from './i18n.js';
 import { EQUIP_META } from '../core/constants.js';
 
+import { KEYS } from '../core/Store.js';
 // ============================================================
 //  The title screen and the result screen.
 //
@@ -14,11 +15,11 @@ import { EQUIP_META } from '../core/constants.js';
 //  arena directly — they call the app, and the app decides.
 // ============================================================
 
-const BEST_KEY = 'blostom.solo.best.v1';
+const BEST_KEY = KEYS.soloBest;
 /** What it was called before the rename. Read as a fallback, never written. */
 const BEST_KEY_WAS = 'brostom.solo.best.v1';
 /** One record per difficulty. See loadBests. */
-const BESTS_KEY = 'blostom.solo.bests.v1';
+const BESTS_KEY = KEYS.soloBests;
 
 /**
  * The best run at each difficulty.

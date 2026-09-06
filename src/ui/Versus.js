@@ -13,7 +13,7 @@ import { Matchmaker, DEFAULT_MATCHMAKER } from '../net/Matchmaker.js';
  */
 function savedMatchmaker() {
   try {
-    return localStorage.getItem('blostom.matchmaker') || DEFAULT_MATCHMAKER;
+    return localStorage.getItem(KEYS.matchmaker) || DEFAULT_MATCHMAKER;
   } catch {
     return DEFAULT_MATCHMAKER;
   }
@@ -25,6 +25,7 @@ import { t } from './i18n.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { loadStanding, standingLine } from '../game/Standing.js';
 
+import { KEYS } from '../core/Store.js';
 /**
  * Getting into a fight with somebody who is not in the room.
  *
@@ -316,7 +317,7 @@ export class VersusScreen {
       return;
     }
     try {
-      localStorage.setItem('blostom.matchmaker', addr);
+      localStorage.setItem(KEYS.matchmaker, addr);
     } catch {
       // Private mode. The queue still runs; it just is not remembered.
     }

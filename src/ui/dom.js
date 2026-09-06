@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { KEYS } from '../core/Store.js';
 // ============================================================
 //  The two DOM helpers the whole UI is built out of. They live apart from
 //  EditorUI so panels can share them without importing the editor.
@@ -162,7 +163,7 @@ export function toolSection(title, body) {
 //  Resizable windows
 // ============================================================
 
-const SIZE_STORE = 'blostom.ui.size.v1';
+const SIZE_STORE = KEYS.panelSize;
 /** What it was called before the rename. Read as a fallback, never written. */
 const SIZE_STORE_WAS = 'brostom.ui.size.v1';
 

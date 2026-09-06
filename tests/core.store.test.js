@@ -1,8 +1,9 @@
 import {
   describe, it, expect, beforeEach,
 } from 'vitest';
+import fs from 'node:fs';
 import {
-  KEYS, readRaw, readFirst, writeRaw, removeRaw,
+  KEYS, readRaw, readFirst, writeRaw, removeRaw, replayBodyKey,
   readJSON, writeJSON, readArray, readChoice, readFlag, writeFlag,
 } from '../src/core/Store.js';
 
@@ -158,5 +159,66 @@ describe('a store with no localStorage at all', () => {
   it('is survivable', () => {
     expect(readRaw('k')).toBe(null);
     expect(writeRaw('k', 'v')).toBe(false);
+  });
+});
+
+// ============================================================
+//  One place, all of them.
+//
+//  This module was written to be the single list of what the game keeps in
+//  storage, and it held eight keys while eleven more were a `const` at the
+//  top of whichever module happened to want one. One of those eleven was a
+//  SECOND copy of a key already in the list — the part library — free to
+//  drift from it without anything noticing.
+//
+//  A list that is only most of the keys is worse than no list, because it
+//  is the place somebody will look and believe.
+// ============================================================
+
+describe('every key the game stores under', () => {
+  const SRC = new URL('../src/', import.meta.url);
+
+  /** Every .js file under src, as text. */
+  function sources() {
+    const out = [];
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const at = new URL(`${e.name}${e.isDirectory() ? '/' : ''}`, dir);
+        if (e.isDirectory()) walk(at);
+        else if (e.name.endsWith('.js')) out.push([e.name, fs.readFileSync(at, 'utf8')]);
+      }
+    };
+    walk(SRC);
+    return out;
+  }
+
+  it('is written down here and nowhere else', () => {
+    const stray = [];
+    for (const [name, text] of sources()) {
+      if (name === 'Store.js') continue;
+      for (const m of text.matchAll(/'(blostom\.[a-z][\w.]*)'/g)) {
+        // The document format tag is not a storage key; it is stamped inside
+        // the file rather than used to find one.
+        if (m[1] === 'blostom.assembly') continue;
+        stray.push(`${name}: ${m[1]}`);
+      }
+    }
+    expect(stray.join(' | '), 'storage keys written outside Store.js').toBe('');
+  });
+
+  it('has no two names for the same key', () => {
+    const seen = new Map();
+    for (const [name, value] of Object.entries(KEYS)) {
+      // `saveWas` is the pre-rename spelling and is deliberately different.
+      expect(seen.has(value), `${name} and ${seen.get(value)} are the same key`).toBe(false);
+      seen.set(value, name);
+    }
+  });
+
+  it('keeps a recording body beside its index rather than somewhere else', () => {
+    // The list and the bodies have to agree on a shape, or deleting a
+    // recording leaves its body behind for ever.
+    expect(replayBodyKey('abc')).toBe(`${KEYS.replays}.abc`);
+    expect(replayBodyKey('abc')).not.toBe(KEYS.replays);
   });
 });

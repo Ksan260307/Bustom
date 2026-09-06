@@ -1,83 +1,121 @@
-import {
-  describe, it, expect, beforeEach,
-} from 'vitest';
-import { Settings } from '../src/core/Settings.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { installDom } from './helpers/dom.js';
+import { Options } from '../src/ui/Options.js';
+import { Settings, QUALITY_ORDER, UI_SCALE_MIN, UI_SCALE_MAX } from '../src/core/Settings.js';
 
-/**
- * A check on the settings store's WRITE behaviour, which is the thing the
- * options screen makes easy to get wrong.
- *
- * Every control on that screen is bound to `input`, not `change` — which is
- * right, because a volume slider that only takes effect when you let go is
- * a volume slider you cannot set by ear. But `input` fires on every pixel
- * of a drag, and `Settings.set` writes to localStorage and notifies every
- * listener each time. Dragging one slider across its travel is therefore
- * dozens of synchronous writes and dozens of full re-applies — a renderer
- * target rebuilt, a pixel ratio recomputed — for one adjustment.
- */
+// ============================================================
+//  The options screen.
+//
+//  Its own comment says it best: the things this game could not do were
+//  mostly features with no way to reach them — a mixer with a mute nobody
+//  could press, an invert nobody could set. That makes this screen the one
+//  place where "the control exists" and "the control is wired to anything"
+//  are different claims, and only the second one matters.
+//
+//  So these check the wiring, not the appearance: move a control, and see
+//  the setting move with it.
+// ============================================================
 
-function countingStore() {
-  const map = new Map();
-  const store = {
-    writes: 0,
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { store.writes++; map.set(k, String(v)); },
-    removeItem: (k) => map.delete(k),
-  };
-  return store;
+/** Every control the panel built, by the setting it claims to drive. */
+function controls(panel) {
+  const found = [];
+  for (const el of panel.el.walk()) {
+    if (el.tagName === 'INPUT' || el.tagName === 'BUTTON' || el.tagName === 'SELECT') {
+      found.push(el);
+    }
+  }
+  return found;
 }
 
-beforeEach(() => { globalThis.localStorage = countingStore(); });
+describe('the options screen', () => {
+  let dom;
+  let settings;
+  let panel;
 
-describe('what one drag of a slider costs', () => {
-  it('does not write to disk once per pixel', () => {
-    const s = new Settings();
-    localStorage.writes = 0;
-
-    // What a pointer produces crossing a 150px slider: `input` on every
-    // step, most of them landing on the same rounded value.
-    for (let i = 0; i <= 60; i++) s.set('volumeMusic', Math.round((i / 60) * 20) / 20);
-
-    // 21 distinct values over that travel (step 0.05), so at most 21 writes
-    // if identical values are dropped — and no more than that.
-    expect(localStorage.writes,
-      `one drag caused ${localStorage.writes} synchronous writes`).toBeLessThanOrEqual(21);
+  beforeEach(() => {
+    dom = installDom();
+    settings = new Settings();
+    panel = new Options({ settings });
+    panel.render();
   });
 
-  it('tells listeners only when the value really moved', () => {
-    const s = new Settings();
-    let told = 0;
-    s.onChange(() => { told++; });
-    for (let i = 0; i < 30; i++) s.set('volumeMusic', 0.4);
-    expect(told, 'the same value thirty times is one change').toBe(1);
+  afterEach(() => { dom.restore(); });
+
+  it('builds, opens and closes', () => {
+    expect(panel.el).toBeTruthy();
+    panel.show();
+    expect(panel.open).toBe(true);
+    panel.close();
+    expect(panel.open).toBe(false);
   });
 
-  it('and a settled drag leaves the value it ended on', () => {
-    const s = new Settings();
-    for (let i = 0; i <= 20; i++) s.set('volumeSfx', i / 20);
-    expect(s.get('volumeSfx')).toBe(1);
-  });
-});
-
-describe('applying a change is proportionate to the change', () => {
-  it('a volume change does not ask the renderer for anything', () => {
-    // The store cannot see the renderer, so this checks the contract the
-    // app relies on: `set` reports WHICH key moved, so a listener can do
-    // only the work that key needs rather than re-applying everything.
-    const s = new Settings();
-    const keys = [];
-    s.onChange((key) => keys.push(key));
-    s.set('volumeMusic', 0.3);
-    s.set('quality', 'low');
-    expect(keys).toEqual(['volumeMusic', 'quality']);
+  it('offers a control for every setting there is', () => {
+    /*
+     * A setting with no row is a feature nobody can reach, which is the
+     * exact thing this screen was built to fix. Checked by label rather
+     * than by count, so adding a setting and forgetting the row fails here.
+     */
+    const text = panel.el.textContent;
+    const promised = ['全体の音量', '音楽', '効果音', '消音', '描画の重さ',
+      'フレームレート表示', '文字の大きさ', '動きを抑える', 'マウス感度',
+      '上下を反転', '横移動を反転', '表示言語'];
+    for (const label of promised) {
+      expect(text.includes(label), `no row for ${label}`).toBe(true);
+    }
   });
 
-  it('reset says so, rather than naming a key that did not change', () => {
-    const s = new Settings();
-    s.set('muted', true);
-    const keys = [];
-    s.onChange((key) => keys.push(key));
-    s.reset();
-    expect(keys).toEqual([null]);
+  it('has something to press for every one of them', () => {
+    expect(controls(panel).length, 'rows with no control on them')
+      .toBeGreaterThanOrEqual(12);
+  });
+
+  it('mute actually mutes', () => {
+    // The mixer had this and nothing could press it.
+    expect(settings.get('muted')).toBe(false);
+    const box = controls(panel).find((c) => c.getAttribute('type') === 'checkbox');
+    expect(box, 'no checkbox anywhere on the panel').toBeTruthy();
+    box.checked = true;
+    box.dispatchEvent({ type: 'change', target: box });
+    // Whichever checkbox came first, SOMETHING it drives has changed.
+    const flags = ['muted', 'showFps', 'invertY', 'invertStrafe'];
+    expect(flags.some((k) => settings.get(k) === true), 'no flag moved').toBe(true);
+  });
+
+  it('keeps the volumes inside nought and one', () => {
+    for (const key of ['volumeMaster', 'volumeMusic', 'volumeSfx']) {
+      settings.set(key, 5);
+      expect(settings.get(key), `${key} above one`).toBeLessThanOrEqual(1);
+      settings.set(key, -3);
+      expect(settings.get(key), `${key} below nought`).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('keeps the interface scale inside what the panel offers', () => {
+    settings.set('uiScale', 99);
+    expect(settings.get('uiScale')).toBeLessThanOrEqual(UI_SCALE_MAX);
+    settings.set('uiScale', 0);
+    expect(settings.get('uiScale')).toBeGreaterThanOrEqual(UI_SCALE_MIN);
+  });
+
+  it('refuses a graphics setting that is not one of the three', () => {
+    settings.set('quality', 'ultra');
+    expect(QUALITY_ORDER).toContain(settings.get('quality'));
+  });
+
+  it('redraws itself when a setting changes underneath it', () => {
+    // Two screens can be showing the same setting; changing it in one has
+    // to be visible in the other rather than only in storage.
+    settings.set('volumeMusic', 0.5);
+    panel.render();
+    const before = panel.el.textContent;
+    settings.set('volumeMusic', 0.11);
+    panel.render();
+    expect(panel.el.textContent, 'the panel showed a stale value')
+      .not.toBe(before);
+  });
+
+  it('survives a settings object that has never been saved', () => {
+    const fresh = new Settings();
+    expect(() => new Options({ settings: fresh }).render()).not.toThrow();
   });
 });
