@@ -245,10 +245,16 @@ export function installDom() {
             || k === 'createConicGradient') return () => ({ addColorStop() {} });
           if (k === 'createPattern') return () => null;
           if (k === 'measureText') return (v) => ({ width: String(v).length * 6 });
-          if (k === 'getImageData') {
-            return (_x, _y, w = 1, hgt = 1) => ({
-              width: w, height: hgt, data: new Uint8ClampedArray(w * hgt * 4),
-            });
+          // Real pixel buffers, because anything that paints one reads it
+          // straight back — the colour wheel builds its face this way.
+          if (k === 'getImageData' || k === 'createImageData') {
+            return (a, b, c, d) => {
+              // getImageData(x, y, w, h) and createImageData(w, h) both land
+              // here, so the size is whichever pair of numbers came last.
+              const w = Math.max(1, Math.round(c ?? a ?? 1));
+              const hgt = Math.max(1, Math.round(d ?? b ?? 1));
+              return { width: w, height: hgt, data: new Uint8ClampedArray(w * hgt * 4) };
+            };
           }
           if (k === 'toDataURL') return () => 'data:,';
           return () => {};

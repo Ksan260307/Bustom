@@ -65,7 +65,20 @@ export class ColorWheel {
 
     this.canvas.addEventListener('pointerdown', (e) => {
       dragging = true;
-      this.canvas.setPointerCapture(e.pointerId);
+      /*
+       * Guarded, the way the release below already is.
+       *
+       * Capturing a pointer that is not currently down throws — a stale id,
+       * a synthetic event, a pointer the lock already holds. The release
+       * had been wrapped for exactly that reason and the capture had not,
+       * and this one is worse: `dragging` is set first, so a throw here
+       * skipped the `pick` AND left the wheel following the mouse for ever,
+       * repainting the machine on every move with no button held.
+       *
+       * Capture is only an optimisation — it keeps events coming while the
+       * cursor leaves the wheel. Dragging works without it.
+       */
+      try { this.canvas.setPointerCapture(e.pointerId); } catch { /* no such pointer */ }
       pick(e);
     });
     this.canvas.addEventListener('pointermove', (e) => { if (dragging) pick(e); });

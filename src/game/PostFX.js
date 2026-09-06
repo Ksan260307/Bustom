@@ -270,7 +270,18 @@ export class PostFX {
         colorSpace: THREE.NoColorSpace,
         samples: want,
       });
-      this.uniforms.tScene.value = this.target.texture;
+      /*
+       * `tDiffuse`, which is what this uniform is actually called.
+       *
+       * There is no `tScene`, so this line was `undefined.value = ...` and
+       * threw. It only ever ran when the sample count CHANGED, and the
+       * default quality is the one this class is constructed with — so it
+       * was unreachable at rest and hit the moment anybody moved the
+       * graphics setting off "きれい". Which is a setting that exists for
+       * people whose machines are struggling: the one group who would
+       * certainly touch it, meeting a crash instead of a faster game.
+       */
+      this.uniforms.tDiffuse.value = this.target.texture;
     }
     return this;
   }
