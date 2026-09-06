@@ -262,6 +262,7 @@ export const EDITOR2 = {
   耐久: 'Armour',
   全高: 'Height',
   'パーツ': 'Parts',
+  '描画': 'Draws',
   機動性: 'Agility',
   体積: 'Volume',
   密度: 'Density',

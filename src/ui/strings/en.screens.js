@@ -10,6 +10,16 @@
 // ============================================================
 
 export const SCREENS = {
+  '保存されていた機体を読めませんでした': 'Your saved machine could not be read',
+  'キー設定を読めなかったので、初期設定で始めます':
+    'Your key bindings could not be read, so the defaults are in use',
+  '「{0}」は保存できませんでした。今回だけ使えます':
+    '“{0}” could not be saved — it will last this session only',
+  'この試合は記録できませんでした': 'This match could not be recorded',
+  '記録の中の機体が開けなかったので、代わりの機体で再生します':
+    'A machine in this recording would not open; a stand-in is being used',
+  '相手の機体が届かなかったので、代わりの機体で戦います':
+    'An opponent’s machine did not arrive; a stand-in is being used',
 
   // ---- key bindings
   '初期設定に戻す': 'Reset to defaults',

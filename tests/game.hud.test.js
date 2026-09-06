@@ -1,0 +1,210 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import * as THREE from 'three';
+import { Hud } from '../src/game/Hud.js';
+
+// ============================================================
+//  What the read-out actually paints.
+//
+//  The HUD is a canvas, so nothing about it is in the DOM to inspect and
+//  none of it had ever been tested. What CAN be checked is the thing that
+//  matters: given a machine in a particular state, which numbers and which
+//  strings does it put on the glass.
+//
+//  This exists because of a specific wrong one. Dropped from four hundred
+//  metres, the speedometer read 164.9 m/s while the machine was crossing the
+//  ground at 0.00, and the speed lines came on at 22 and stayed on the whole
+//  way down. `speed` is the three-dimensional magnitude — the right number
+//  for the physics and the wrong one for a player, who is being told how
+//  fast they are travelling.
+// ============================================================
+
+/** A 2D context that answers everything and writes down what it was told. */
+function recorder() {
+  const painted = { text: [], fills: 0, gradients: 0 };
+  const ctx = new Proxy({}, {
+    get(_t, k) {
+      if (k === 'canvas') return {};
+      if (k === 'fillText' || k === 'strokeText') {
+        return (s) => { painted.text.push(String(s)); };
+      }
+      if (k === 'measureText') return (s) => ({ width: String(s).length * 6 });
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') {
+        return () => { painted.gradients++; return { addColorStop() {} }; };
+      }
+      if (k === 'fillRect') return () => { painted.fills++; };
+      if (k === 'getImageData') return () => ({ data: new Uint8ClampedArray(4) });
+      // Numbers where a number is read back, functions everywhere else.
+      if (['globalAlpha', 'lineWidth', 'lineDashOffset', 'shadowBlur'].includes(k)) return 1;
+      if (['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline'].includes(k)) return '';
+      return () => {};
+    },
+    set: () => true,
+  });
+  return { ctx, painted };
+}
+
+function makeHud() {
+  const { ctx, painted } = recorder();
+  const canvas = {
+    width: 1280, height: 720, style: {},
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  };
+  const hud = new Hud(canvas);
+  hud.resize(1280, 720);
+  return { hud, painted };
+}
+
+/** A machine standing still on the ground, as the fight would hand it over. */
+function telemetry(over = {}) {
+  return {
+    speed: 0,
+    planarSpeed: 0,
+    thrust: 0,
+    jerk: 0,
+    zeta: 1,
+    mass: 12,
+    layer: { key: 'B', label: 'ふつう' },
+    energy: 1,
+    energyCapacity: 1,
+    strain: 0,
+    grounded: 1,
+    airborne: 0,
+    bank: 0,
+    turnRate: 0,
+    assist: 0,
+    range: 0,
+    ...over,
+  };
+}
+
+function scene(tel) {
+  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
+  camera.position.set(0, 3, 10);
+  camera.updateMatrixWorld();
+  return {
+    camera,
+    player: null,
+    targets: [],
+    lock: null,
+    locking: 0,
+    telemetry: tel,
+  };
+}
+
+describe('the speedometer', () => {
+  let prevWindow;
+
+  beforeEach(() => {
+    prevWindow = globalThis.window;
+    globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  });
+  afterEach(() => { globalThis.window = prevWindow; });
+
+  it('shows the ground being crossed, not the air being fallen through', () => {
+    const { hud, painted } = makeHud();
+    // Straight down at terminal velocity, going nowhere.
+    hud.draw(scene(telemetry({ speed: 164.9, planarSpeed: 0 })), 1 / 60);
+    expect(painted.text, 'painted the falling speed').not.toContain('164.9');
+    expect(painted.text, 'should read zero across the ground').toContain('0.0');
+  });
+
+  it('and shows the real thing when the machine is travelling', () => {
+    const { hud, painted } = makeHud();
+    hud.draw(scene(telemetry({ speed: 24.3, planarSpeed: 24.1 })), 1 / 60);
+    expect(painted.text).toContain('24.1');
+  });
+
+  it('falls back to the old number if a caller has not been updated', () => {
+    // Anything still handing over telemetry without the horizontal figure
+    // should get a speedometer, not a blank one.
+    const { hud, painted } = makeHud();
+    const tel = telemetry({ speed: 12.5 });
+    delete tel.planarSpeed;
+    hud.draw(scene(tel), 1 / 60);
+    expect(painted.text).toContain('12.5');
+  });
+});
+
+describe('the speed lines', () => {
+  let prevWindow;
+
+  beforeEach(() => {
+    prevWindow = globalThis.window;
+    globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  });
+  afterEach(() => { globalThis.window = prevWindow; });
+
+  it('stay off while a machine drops straight down', () => {
+    const { hud, painted } = makeHud();
+    const before = painted.gradients;
+    hud.draw(scene(telemetry({ speed: 164.9, planarSpeed: 0 })), 1 / 60);
+    // The lines are one radial gradient over the whole frame. Falling at a
+    // hundred and sixty metres a second used to draw it at full strength.
+    expect(painted.gradients, 'streaming lines while standing still')
+      .toBe(before);
+  });
+
+  it('and come on when the machine is genuinely fast', () => {
+    const { hud, painted } = makeHud();
+    hud.draw(scene(telemetry({ speed: 40, planarSpeed: 40 })), 1 / 60);
+    expect(painted.gradients).toBeGreaterThan(0);
+  });
+
+  it('are off entirely for somebody who asked for less motion', () => {
+    const { hud, painted } = makeHud();
+    hud.speedLines = false;
+    const before = painted.gradients;
+    hud.draw(scene(telemetry({ speed: 40, planarSpeed: 40 })), 1 / 60);
+    expect(painted.gradients).toBe(before);
+  });
+});
+
+describe('the read-out as a whole', () => {
+  let prevWindow;
+
+  beforeEach(() => {
+    prevWindow = globalThis.window;
+    globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  });
+  afterEach(() => { globalThis.window = prevWindow; });
+
+  it('paints nothing at all when it has been hidden', () => {
+    const { hud, painted } = makeHud();
+    hud.visible = false;
+    hud.draw(scene(telemetry({ speed: 30, planarSpeed: 30 })), 1 / 60);
+    expect(painted.text.length).toBe(0);
+  });
+
+  it('survives a machine in every state the fight can produce', () => {
+    const { hud } = makeHud();
+    const states = [
+      { speed: 0, planarSpeed: 0, grounded: 1 },
+      { speed: 200, planarSpeed: 0, grounded: 0, airborne: 9 },
+      { speed: 0, planarSpeed: 0, energy: 0, strain: 1 },
+      { speed: 55, planarSpeed: 55, thrust: 1, jerk: 1, bank: 0.4 },
+      { speed: 0, planarSpeed: 0, energyCapacity: 3 },
+    ];
+    for (const over of states) {
+      expect(() => hud.draw(scene(telemetry(over)), 1 / 60),
+        `threw on ${JSON.stringify(over)}`).not.toThrow();
+    }
+  });
+
+  it('does not paint a smaller label than the note above setScale promises', () => {
+    // The doc said the floor was 9px while two labels were drawn at 8. That
+    // is the kind of claim that rots quietly, so it is checked here.
+    const source = hud9px();
+    expect(source, 'a label smaller than the stated floor').toBe(0);
+  });
+});
+
+/** How many font sizes below the stated 9px floor the HUD still paints. */
+function hud9px() {
+  // Read from the module's own text rather than guessed at: the sizes are
+  // literals in draw calls, and there is no cascade here to inspect.
+  const text = fs.readFileSync(new URL('../src/game/Hud.js', import.meta.url), 'utf8');
+  return [...text.matchAll(/\b(\d+)px ui-monospace/g)]
+    .map((m) => Number(m[1])).filter((n) => n < 9).length;
+}

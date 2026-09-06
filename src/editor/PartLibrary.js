@@ -119,7 +119,15 @@ export class PartLibrary {
 
     const entry = { id: nextId(), name: clean, json, updatedAt: Date.now() };
     this.items.push(entry);
-    this.save();
+    /*
+     * Whether it actually reached the disk, not merely the shelf in memory.
+     *
+     * `save()` already returned false on a full or unavailable store and
+     * this threw the answer away — so the caller went on to say "saved to
+     * the parts shelf" whatever happened. Telling somebody their work is
+     * safe when it is not is worse than saying nothing at all.
+     */
+    entry.stored = this.save();
     return entry;
   }
 
