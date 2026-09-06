@@ -173,6 +173,21 @@ export class VersusScreen {
       h('button', { class: 'tiny', onClick: inc }, '+'),
       note ? h('span', { class: 'vs-rulenote' }, note) : null);
 
+    /*
+     * The arena we are on, guaranteed to be one this build actually has.
+     *
+     * `rules` can arrive from somewhere else — a host's settings off the
+     * wire, a session from a build with a place this one does not have —
+     * and the row below reads `ARENAS[arena].label` straight out. A name
+     * that is not in the table threw right there, which took the whole
+     * versus screen down before the player could reach the control that
+     * would have moved them somewhere valid.
+     *
+     * Stepping was already safe: indexOf gives -1, and -1 + 1 + n modulo n
+     * lands on a real index. It was only the reading that was not.
+     */
+    if (!ARENAS[this.rules.arena]) [this.rules.arena] = ARENA_ORDER;
+
     const cycleArena = (by) => {
       const at = ARENA_ORDER.indexOf(this.rules.arena);
       const next = (at + by + ARENA_ORDER.length) % ARENA_ORDER.length;
