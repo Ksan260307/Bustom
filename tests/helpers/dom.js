@@ -140,7 +140,20 @@ export function installDom() {
 
     set innerHTML(v) { this._html = String(v); this.children = []; this._text = String(v).replace(/<[^>]*>/g, ''); }
 
-    setAttribute(k, v) { this.attributes.set(k, String(v)); if (k === 'class') this.className = String(v); }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+      /*
+       * A real input's `value` attribute seeds its `value` property, and
+       * `h()` sets everything it is not told otherwise about through
+       * setAttribute. Without this a field built with a value in hand read
+       * back empty, and a test asking "did it remember the address" got the
+       * shim's answer rather than the app's.
+       */
+      if (k === 'value') this.value = String(v);
+      if (k === 'checked') this.checked = v !== false && v !== 'false';
+      if (k === 'disabled') this.disabled = v !== false && v !== 'false';
+    }
 
     getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
 
@@ -213,6 +226,39 @@ export function installDom() {
     querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
 
     getBoundingClientRect() { return { left: 0, top: 0, width: 200, height: 40 }; }
+
+    /**
+     * A 2D context that answers everything and draws nothing.
+     *
+     * Panels that paint — the machine portraits on the sortie screen, the
+     * colour wheel — ask any element for one, so it lives on the node rather
+     * than on a canvas subclass. Nothing here records: a test that cares
+     * what was painted should hand in its own recorder, the way the read-out
+     * test does.
+     */
+    getContext() {
+      if (this._ctx) return this._ctx;
+      this._ctx = new Proxy({}, {
+        get: (_t, k) => {
+          if (k === 'canvas') return this;
+          if (k === 'createLinearGradient' || k === 'createRadialGradient'
+            || k === 'createConicGradient') return () => ({ addColorStop() {} });
+          if (k === 'createPattern') return () => null;
+          if (k === 'measureText') return (v) => ({ width: String(v).length * 6 });
+          if (k === 'getImageData') {
+            return (_x, _y, w = 1, hgt = 1) => ({
+              width: w, height: hgt, data: new Uint8ClampedArray(w * hgt * 4),
+            });
+          }
+          if (k === 'toDataURL') return () => 'data:,';
+          return () => {};
+        },
+        set: () => true,
+      });
+      return this._ctx;
+    }
+
+    toDataURL() { return 'data:,'; }
 
     setPointerCapture() {}
 
