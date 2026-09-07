@@ -270,6 +270,14 @@ export function installDom() {
 
     releasePointerCapture() {}
 
+    /** Three's controls ask an element which document it belongs to. */
+    getRootNode() { return globalThis.document; }
+
+    contains(node) {
+      for (const el of this.walk()) if (el === node) return true;
+      return false;
+    }
+
     scrollIntoView() {}
   }
 
