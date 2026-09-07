@@ -35,8 +35,8 @@ export const OPTIONS = {
   '軽い': 'Light',
   'ふつう': 'Normal',
   'きれい': 'Full',
-  '影とにじみを切り、描画も等倍。古いノートPC向け':
-    'No shadows, no glow, no supersampling. For an older laptop',
+  '影とにじみを切り、描画も等倍。遠くの機体は簡略に。古いノートPC向け':
+    'No shadows, no glow, no supersampling, distant machines simplified. For an older laptop',
   '影は出す。にじみは軽く、描画は少し粗く': 'Shadows on, glow light, drawn a little coarser',
   'すべて有効。これまでの見た目': 'Everything on — how the game has always looked',
   'フレームレート表示': 'Frame rate',

@@ -30,17 +30,41 @@ import { KEYS } from './Store.js';
 const STORE = KEYS.settings;
 
 /** Quality steps, coarse on purpose: three real choices beat nine knobs. */
+/*
+ * ---- what a setting has to change to be worth having
+ *
+ * These four — shadows, bloom, MSAA, pixel ratio — are all costs PER PIXEL.
+ * Turning every one of them off was measured at ten draw calls and two
+ * hundred triangles: 276 -> 266 and 150,432 -> 150,224. The scene submitted
+ * was, to within a rounding error, exactly the same scene.
+ *
+ * Which is the wrong shape for a setting whose whole purpose is an older
+ * machine. A weak GPU is usually short of fill rate AND of the CPU time to
+ * submit several hundred draws, and only half of that was on offer.
+ *
+ * So two costs PER FRAME join them:
+ *
+ *   shadowMap  the shadow pass re-draws every caster into a square map.
+ *              Quartering its side quarters the pixels it fills.
+ *   detail     how far away a machine is drawn in full. Under this many
+ *              metres nothing changes; past it, the small parts stop being
+ *              submitted at all. 0 keeps everything, which is what the
+ *              highest setting means.
+ */
 export const QUALITY = {
   low: {
     label: '軽い', shadows: false, bloom: false, msaa: 0, pixelCap: 1,
-    blurb: '影とにじみを切り、描画も等倍。古いノートPC向け',
+    shadowMap: 512, detail: 45,
+    blurb: '影とにじみを切り、描画も等倍。遠くの機体は簡略に。古いノートPC向け',
   },
   medium: {
     label: 'ふつう', shadows: true, bloom: true, msaa: 2, pixelCap: 1.5,
+    shadowMap: 1024, detail: 90,
     blurb: '影は出す。にじみは軽く、描画は少し粗く',
   },
   high: {
     label: 'きれい', shadows: true, bloom: true, msaa: 4, pixelCap: 2,
+    shadowMap: 2048, detail: 0,
     blurb: 'すべて有効。これまでの見た目',
   },
 };
