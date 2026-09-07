@@ -187,6 +187,33 @@ describe('what the read-out is allowed to call speed', () => {
     expect(b.planarSpeed, 'and not travelling at all').toBeLessThan(0.5);
   });
 
+  it('is exactly nothing when the machine is standing still', () => {
+    /*
+     * The one that stays. A parked machine holds a permanent -0.0122 m/s
+     * downward: gravity is applied after the ground constraint within a
+     * step, so `speed` — the three-dimensional magnitude — is never once
+     * zero for anything that asks.
+     *
+     * Nothing asks. Every threshold in the game reading `.speed` belongs to
+     * something else (a projectile's, a landing's), and the two places it
+     * WAS visible — the speedometer and the speed lines — read the
+     * horizontal figure now. So the residue is left alone and this is what
+     * holds the half that a player can see: exactly zero, not nearly.
+     *
+     * Correcting the residue itself means reordering the integrator, which
+     * is a much larger change than a number nobody reads deserves.
+     */
+    for (const id of ['gnat', 'biped', 'colossus']) {
+      const a = PRESETS[id].build();
+      const rig = new Rig(a);
+      const b = new ZMFBody(computeStats(a, rig), testWorld(), { rideHeight: 2 });
+      b.reset(V(0, 2, 0));
+      const input = new SyntheticInput();
+      for (let n = 0; n < 900; n++) { b.update(input, 1 / 60); input.endFrame(); }
+      expect(b.planarSpeed, `${id} drifts across the ground at rest`).toBe(0);
+    }
+  });
+
   it('agrees with the real thing when the machine is actually moving', () => {
     const b = standing();
     const input = new SyntheticInput();
