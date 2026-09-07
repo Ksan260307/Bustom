@@ -2524,10 +2524,27 @@ export class EditorScene {
     return true;
   }
 
+  /**
+   * The selection was the core, and the core cannot be copied or moved.
+   *
+   * Four operations — mirror, repeat, repeat-around, duplicate — all begin
+   * by filtering the core out, because it is the one part with no mount to
+   * offset from. With only the core selected that left an empty list and
+   * they returned in silence: the button worked, the machine did not
+   * change, and there was no way to tell which of those had happened.
+   *
+   * @returns {string[]} always empty, so a caller can `return this._coreOnly()`
+   */
+  _coreOnly() {
+    this.onReject?.(t('コアだけでは実行できません。他のパーツを選んでください。'));
+    return [];
+  }
+
   mirrorSelected() {
     this._remember(() => this.mirrorSelected());
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
-    if (!roots.length) return [];
+    // Said, rather than nothing happening. See _coreOnly.
+    if (!roots.length) return this._coreOnly();
     this._restPose();
 
     const plans = [];
@@ -2632,7 +2649,10 @@ export class EditorScene {
   repeatSelected(axis = 'x', n = 3, gap = null) {
     this._remember(() => this.repeatSelected(axis, n, gap));
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
-    if (!roots.length || n < 1) return [];
+    // The two reasons apart: one is the builder's selection and is worth
+    // saying, the other is a count no control can produce.
+    if (!roots.length) return this._coreOnly();
+    if (n < 1) return [];
     const at = { x: 0, y: 1, z: 2 }[axis] ?? 0;
     this._restPose();
     this.onBeforeChange(t('{0}個ならべる', [n]));
@@ -2792,7 +2812,8 @@ export class EditorScene {
    */
   repeatAround(count = 6, axis = 'y') {
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
-    if (!roots.length || count < 2) return [];
+    if (!roots.length) return this._coreOnly();
+    if (count < 2) return [];
     const at = { x: 0, y: 1, z: 2 }[axis] ?? 1;
     const spin = new THREE.Vector3(at === 0 ? 1 : 0, at === 1 ? 1 : 0, at === 2 ? 1 : 0);
     this._restPose();
@@ -2829,7 +2850,8 @@ export class EditorScene {
    */
   duplicateAt(offset = [0, 0, 0]) {
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
-    if (!roots.length) return [];
+    // Said, rather than nothing happening. See _coreOnly.
+    if (!roots.length) return this._coreOnly();
     this._restPose();
     this.onBeforeChange(t('複製（数値）'));
     const made = [];

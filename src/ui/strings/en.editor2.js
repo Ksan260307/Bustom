@@ -166,6 +166,8 @@ export const EDITOR2 = {
   '貼った面の向きが回転軸。': 'The face it is stuck to is the axis.',
   'ボーンに貼っても回りません。ブロックに貼ってください。':
     'It does nothing on a bone. Put it on a block.',
+  'コアだけでは実行できません。他のパーツを選んでください。':
+    'The core alone cannot do that — select another part as well.',
   'コアは回せません（機体ごと回ってしまうため）。':
     'Not on the core — that would turn the whole machine.',
 
