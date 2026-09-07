@@ -768,6 +768,24 @@ export class SimpleAI {
   }
 
   /** Back to the state it was built in. */
+  /**
+   * Draw this machine's rhythm again, from a stream the caller controls.
+   *
+   * `reset` deliberately does NOT do this — restarting a match should put a
+   * machine back into the rhythm it had rather than give it a new one. But
+   * that rhythm has to have come from the fight's own seed, and a brain
+   * built during `load` drew it from a generator still seeded off the
+   * clock. `restart` calls this once it has reseeded, so the whole fight is
+   * a function of its seed and a recording plays back what was recorded.
+   */
+  reseed(random) {
+    if (!random) return this;
+    this.random = random;
+    this.startT = random.unit() * 10;
+    this.startPhase = random.unit() * Math.PI * 2;
+    return this;
+  }
+
   reset() {
     this.t = this.startT;
     this.phase = this.startPhase;

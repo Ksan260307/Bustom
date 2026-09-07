@@ -746,6 +746,27 @@ export class FieldScene {
         e.poseInterval = 1;
       }
     }
+    /*
+     * The opponents' rhythms come out of THIS seed, not out of the clock.
+     *
+     * Each brain draws a start time and a phase when it is built, and keeps
+     * them across a reset on purpose — restarting should put a machine back
+     * into the rhythm it had, not give it a new one. The trouble was where
+     * "the rhythm it had" came from: `_spawnEnemies` runs from `load`, long
+     * before `restart` is called, so those two numbers were drawn from a
+     * generator still seeded off the wall clock.
+     *
+     * Which made `restart(seed)` a promise it could not keep. Measured: the
+     * player's own body is bit-for-bit identical across two runs of the same
+     * seed — position, velocity, orientation, energy, every weapon slot —
+     * and the opponents were 3e-5 apart after two steps and further after
+     * thirty seconds. A recording of free play therefore played back a fight
+     * that never happened, and nothing said so.
+     *
+     * Re-drawn here, in `this.ais` order, from the stream this seed just
+     * reset. The order is push order and does not change.
+     */
+    for (const ai of this.ais) ai.reseed?.(this.random);
     for (const ai of this.ais) ai.reset?.();
     return this;
   }
