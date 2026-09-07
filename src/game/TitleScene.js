@@ -23,7 +23,9 @@ export class TitleScene {
     this.renderer = renderer;
     this.post = post;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
+    // Near 0.35 for the same reason as the arena's: the machine on the
+    // front page is framed from several metres away, never from inside it.
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.35, 400);
     this.time = 0;
     this.active = false;
 

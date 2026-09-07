@@ -217,7 +217,25 @@ export class App {
     this.settings = new Settings();
 
     this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas, antialias: true, powerPreference: 'high-performance',
+      canvas: this.canvas,
+      /*
+       * No multisampling on the CANVAS, and no alpha channel on it either.
+       *
+       * Every screen draws through PostFX: the scene goes into an offscreen
+       * target that carries its own `samples` (4 at the highest setting, and
+       * that is where the smoothing actually happens), and what reaches the
+       * canvas is one full-screen quad. A quad has no interior edges, so the
+       * default framebuffer's multisampling was allocating a second sampled
+       * buffer the whole session to smooth two triangles that meet along a
+       * diagonal nothing can see.
+       *
+       * And the game fills every pixel of its window. An alpha channel there
+       * only exists so the page behind can show through, which it never
+       * does, and costs a channel of bandwidth plus a compositing step.
+       */
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -485,6 +503,16 @@ export class App {
     // rendering at the old screen's ratio until it was restarted.
     this._applyPixelRatio();
     this.post?.setQuality?.({ bloom: q.bloom, msaa: q.msaa });
+    /*
+     * And the two costs that are per FRAME rather than per pixel.
+     *
+     * The four settings above are all fill rate. Measured, turning every one
+     * of them off saved ten draw calls and two hundred triangles — the same
+     * scene, drawn into fewer pixels. A machine that is struggling is
+     * usually short of both, and only one half was on offer.
+     */
+    this.field?.world?.setShadowMapSize?.(q.shadowMap ?? 2048);
+    this.field?.setDetailDistance?.(q.detail ?? 0);
 
     // ---- sound
     this.music?.setVolume(s.musicGain);

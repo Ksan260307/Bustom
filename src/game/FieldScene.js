@@ -120,7 +120,20 @@ export class FieldScene {
     this.feedback = feedback;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+    /*
+     * Near 0.35, not 0.1.
+     *
+     * Depth precision is decided almost entirely by the ratio between the
+     * two planes, and 0.1 against 900 is 9,000:1 — which spends nearly all
+     * of a 24-bit buffer on the first few metres and leaves the far side of
+     * a 190-metre arena fighting over the last few values.
+     *
+     * Nothing needs the first 35 centimetres. The machines are 1.4m to
+     * 19.7m tall and the camera is a chase camera that never gets inside
+     * one. This is 2,571:1, which is three and a half times the precision
+     * everywhere it matters, for a near plane no shot will ever reach.
+     */
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.35, 900);
     this.world = new World(this.scene, renderer, DEFAULT_ARENA);
     /**
      * Whether the opponents shoot back.
@@ -599,6 +612,23 @@ export class FieldScene {
   get arena() { return getArena(this.world.arenaId); }
 
   /** Whether the opponents shoot back. Only free play may turn this off. */
+  /**
+   * Past how many metres an opponent is drawn without its small parts.
+   *
+   * Zero keeps everything, which is what the highest graphics setting means.
+   * Coming back down to zero has to put the parts back on every machine that
+   * is currently simplified, or a player who turns the setting up keeps the
+   * stripped-down opponents until each one happens to walk closer.
+   */
+  setDetailDistance(metres) {
+    const want = Math.max(0, Number(metres) || 0);
+    this.detailDistance = want;
+    if (want === 0) {
+      for (const e of this.enemies) e.rig?.setFarDetail?.(false);
+    }
+    return this;
+  }
+
   setEnemyFire(on) {
     this.enemyFire = !!on || !!this.director;
     return this;
@@ -1845,6 +1875,29 @@ export class FieldScene {
     // The sky rides with the CAMERA, not with the machine: it is the camera
     // whose far plane would otherwise cut it in half.
     this.world.followSky(this.camera.position);
+    /*
+     * The small parts come off a machine that is far enough away not to show
+     * them, if the graphics setting asked for that.
+     *
+     * Measured on the practice field: four machines are 196 of the frame's
+     * 273 draw calls and 98% of its triangles, and the equipment plates are
+     * 26 of those calls. A run puts eight opponents on the field at once, so
+     * this is where a setting for a slower machine can actually save
+     * something — the four per-pixel knobs it had before were worth ten
+     * draw calls between them.
+     *
+     * The player's own machine is never simplified. It is the one always in
+     * frame and usually closest, and the plates on it are what the player
+     * chose and is looking at.
+     */
+    const detail = this.detailDistance ?? 0;
+    if (detail > 0) {
+      for (const e of this.enemies) {
+        const rig = e.rig;
+        if (!rig?.setFarDetail) continue;
+        rig.setFarDetail(e.body.position.distanceTo(this.camera.position) > detail);
+      }
+    }
     this.effects.faceCamera(this.camera);
 
     // ---- feedback

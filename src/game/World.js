@@ -131,6 +131,8 @@ export class World {
     this.moverTime = 0;
     /** See `setMoverRate`. One unless somebody asked for less movement. */
     this.moverRate = 1;
+    /** Pixels per side of the shadow map. See `setShadowMapSize`. */
+    this.shadowMapSize = 2048;
     this.group = new THREE.Group();
     scene.add(this.group);
     this._build();
@@ -208,6 +210,8 @@ export class World {
     this.moverTime = 0;
     this.group = new THREE.Group();
     this.scene.add(this.group);
+    // `_build` reads `shadowMapSize`, which is set by the graphics setting
+    // and has to survive a change of arena.
     this._build();
     return this;
   }
@@ -361,6 +365,28 @@ export class World {
     return this;
   }
 
+  /**
+   * How many pixels the shadow pass fills, per side.
+   *
+   * The map has to be rebuilt to change size, so the old one is thrown away
+   * rather than left on the GPU. Called from the graphics setting: the
+   * shadow pass re-draws every caster into this square, and quartering the
+   * side quarters what it costs to fill.
+   */
+  setShadowMapSize(n) {
+    const want = Math.max(256, Math.min(4096, Math.round(n) || 2048));
+    if (want === this.shadowMapSize) return this;
+    this.shadowMapSize = want;
+    const key = this.keyLight;
+    if (!key) return this;
+    key.shadow.mapSize.set(want, want);
+    // Three keeps the framebuffer on the shadow until it is disposed; without
+    // this the old one stays allocated for the rest of the session.
+    key.shadow.map?.dispose();
+    key.shadow.map = null;
+    return this;
+  }
+
   focusShadows(at) {
     const key = this.keyLight;
     if (!key || !at) return this;
@@ -421,7 +447,7 @@ export class World {
     this.keyOffset = new THREE.Vector3(38, 62, 24);
     key.position.copy(this.keyOffset);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(this.shadowMapSize, this.shadowMapSize);
     /**
      * The shadow box. Small, because it follows: a box wide enough to cover
      * a 120m arena from a fixed origin spends its 2048 pixels on empty

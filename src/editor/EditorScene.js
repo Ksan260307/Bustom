@@ -113,7 +113,15 @@ export class EditorScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0d1219);
-    this.camera = new THREE.PerspectiveCamera(46, 1, 0.05, 400);
+    /*
+     * The bench keeps a closer near plane than the arena, deliberately.
+     *
+     * OrbitControls lets a builder push right up against a single block to
+     * place something on its face, and `minDistance` is 1.2 — so the camera
+     * really does get close here in a way it never does in a fight. 0.12
+     * against 400 is still 3,333:1, a quarter of what 0.05 was spending.
+     */
+    this.camera = new THREE.PerspectiveCamera(46, 1, 0.12, 400);
     this.camera.position.set(7, 5.2, 9);
 
     this.controls = new OrbitControls(this.camera, canvas);

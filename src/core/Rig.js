@@ -846,6 +846,43 @@ export class Rig {
    * is what is taken to zero. An unlit emissive is the same as no emissive,
    * and it saves writing the colour back every frame of a fight.
    */
+  /**
+   * Drop the small parts, for a machine that is far enough away not to show
+   * them.
+   *
+   * Measured on the practice field: four machines are 196 of the frame's 273
+   * draw calls and 98% of its triangles — the machines ARE the frame, so any
+   * saving has to come from them. The equipment plates alone are 26 of those
+   * calls across four machines, and a plate is a hand-sized thing on a
+   * six-metre walker: past forty metres it is a few pixels.
+   *
+   * Only the plates and their fittings. The blocks and bones are the
+   * silhouette, and a machine that loses its outline at distance reads as a
+   * machine that vanished — which is worse than one drawn in full.
+   *
+   * @param {boolean} far true to simplify, false for everything
+   */
+  setFarDetail(far) {
+    const want = !!far;
+    if (this._farDetail === want) return this;
+    this._farDetail = want;
+    for (const node of this.equipNodes) {
+      const group = node.group;
+      if (!group) continue;
+      // Held on the node rather than on each mesh: a plate that is hidden
+      // for its own reasons — a weapon not fitted, a ring guide the editor
+      // turned off — must stay hidden when the detail comes back.
+      if (want) {
+        if (group.userData.detailWas === undefined) group.userData.detailWas = group.visible;
+        group.visible = false;
+      } else if (group.userData.detailWas !== undefined) {
+        group.visible = group.userData.detailWas;
+        delete group.userData.detailWas;
+      }
+    }
+    return this;
+  }
+
   setHitFlash(amount, color = 0xffffff) {
     const a = Math.max(0, amount);
     if (a === 0 && this._flashed === 0) return this;
