@@ -591,6 +591,8 @@ export class FieldScene {
   setArena(arenaId) {
     if (arenaId === this.world.arenaId) return this;
     this.world.setArena(arenaId);
+    // Each place gets its own exposure; see World.applyExposure.
+    this.world.applyExposure(this.renderer, getArena(arenaId));
     // Cover, wrecks and rounds all belonged to the old place.
     this.projectiles.clear();
     this.debris.clear();
@@ -840,6 +842,10 @@ export class FieldScene {
     this.input.setEnabled(false);
     this.input.exitPointerLock();
     this.feedback.suspend();
+    // The exposure belongs to the place, and the place is being left. The
+    // bench and the title screen have their own light and must not inherit
+    // whatever the last arena was lit at.
+    this.world.applyExposure(this.renderer, null);
     this.hud.ctx.clearRect(0, 0, this.hud.w, this.hud.h);
   }
 
