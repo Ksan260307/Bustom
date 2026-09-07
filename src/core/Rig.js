@@ -36,7 +36,7 @@ export function makeBodyMaterial() {
     // the sky, rather than a chrome one losing its colour to it.
     metalness: 0.22,
     roughness: 0.46,
-    envMapIntensity: 0.85,
+    envMapIntensity: 1.25,
     // Unlit means ZERO, not "black at full intensity". Both look the same,
     // but only one of them lets "is this machine lit" be a question with an
     // answer. See setHitFlash.
@@ -50,7 +50,7 @@ function makeBoneMaterial(color) {
     emissiveIntensity: 0,
     // Bones ARE the chrome. With a sky to reflect they finally read as
     // machined metal instead of grey plastic.
-    envMapIntensity: 1.35,
+    envMapIntensity: 1.9,
   });
 }
 

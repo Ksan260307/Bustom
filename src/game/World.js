@@ -390,7 +390,7 @@ export class World {
     if (!renderer) return this;
     const want = Number(arena?.exposure);
     renderer.toneMappingExposure = Number.isFinite(want)
-      ? Math.max(0.7, Math.min(1.5, want)) : 1.18;
+      ? Math.max(0.7, Math.min(1.9, want)) : 1.5;
     return this;
   }
 
@@ -454,11 +454,11 @@ export class World {
     // a station module is a dark grey shape on a dark grey background and
     // you cannot see it until it is lit trim.
     const hemi = new THREE.HemisphereLight(
-      0xb4d2ff, 0x39445c, arena.ambient ?? 0.62,
+      0xb4d2ff, 0x39445c, arena.ambient ?? 1.0,
     );
     this.group.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff2df, arena.key ?? 2.25);
+    const key = new THREE.DirectionalLight(0xfff2df, arena.key ?? 3.0);
     /**
      * The light's offset from whatever it is lighting. Held fixed while the
      * light is moved around, so following the fight changes WHERE the
@@ -491,13 +491,13 @@ export class World {
     // Two rims rather than one: a cold one behind and a warm one low to the
     // side. A single rim only ever separates the silhouette from one angle,
     // and the camera in this game is always moving.
-    const rim = new THREE.DirectionalLight(0x6fd2ff, 1.25);
+    const rim = new THREE.DirectionalLight(0x6fd2ff, 1.7);
     rim.position.set(-30, 18, -40);
     this.group.add(rim);
 
     // Kept faint and barely warm. Any more and it stops reading as a rim
     // and starts reading as a dirty floor.
-    const warm = new THREE.DirectionalLight(0xffc9a8, 0.18);
+    const warm = new THREE.DirectionalLight(0xffc9a8, 0.26);
     warm.position.set(-44, 8, 34);
     this.group.add(warm);
 

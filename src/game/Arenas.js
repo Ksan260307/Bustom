@@ -292,13 +292,13 @@ export function turn4y(spec) {
 export const ARENAS = {
   // ---- the one everything else is measured against
   proving: {
-    exposure: 1.18,
+    exposure: 1.58,
     label: '演習場',
     blurb: '広くて見通しがよく、遮蔽もひと通りある。基準になる場所。',
     gravity: 22,
     radius: 120,
-    ambient: 0.42,
-    key: 2.5,
+    ambient: 1.1,
+    key: 3.1,
     ceiling: 95,
     sky: { top: '#03050a', horizon: '#0a1220', glow: '#183246', bottom: '#05070c' },
     // What the metal reflects. The painted sky above is what the camera
@@ -344,13 +344,13 @@ export const ARENAS = {
 
   // ---- tight, tall, and you cannot see anybody coming
   city: {
-    exposure: 1.1,
+    exposure: 1.5,
     label: '市街地',
     blurb: '高い建物が密に立つ。撃ち合いは短く、角の取り合いになる。',
     gravity: 25,
     radius: 96,
-    ambient: 0.3,
-    key: 2.1,
+    ambient: 0.95,
+    key: 2.7,
     ceiling: 110,
     sky: { top: '#050710', horizon: '#101a2e', glow: '#2a4a6e', bottom: '#080a12' },
     // What the metal reflects. The painted sky above is what the camera
@@ -407,13 +407,13 @@ export const ARENAS = {
 
   // ---- dense low cover: everything is a corner, nothing is safe for long
   works: {
-    exposure: 1.14,
+    exposure: 1.54,
     label: '廃工場',
     blurb: '低い遮蔽が一面に散る。しゃがんで撃ち、すぐ移る場所。',
     gravity: 15,
     radius: 88,
-    ambient: 0.55,
-    key: 1.7,
+    ambient: 1.15,
+    key: 2.3,
     ceiling: 70,
     sky: { top: '#080a0b', horizon: '#1a221f', glow: '#3c5248', bottom: '#0a0d0c' },
     // What the metal reflects. The painted sky above is what the camera
@@ -464,13 +464,13 @@ export const ARENAS = {
 
   // ---- open, and the only cover is where the ground itself rises
   canyon: {
-    exposure: 1.24,
+    exposure: 1.62,
     label: '峡谷',
     blurb: '遮蔽は少なく、距離が出る。長射程が効き、逃げ場は限られる。',
     gravity: 27,
     radius: 140,
-    ambient: 0.24,
-    key: 3.1,
+    ambient: 0.8,
+    key: 3.6,
     ceiling: 80,
     sky: { top: '#0a0710', horizon: '#2e1a18', glow: '#7a3a22', bottom: '#120a08' },
     // What the metal reflects. The painted sky above is what the camera
@@ -516,13 +516,13 @@ export const ARENAS = {
 
   // ---- nothing to hide behind at all
   flats: {
-    exposure: 1.2,
+    exposure: 1.56,
     label: '塩湖',
     blurb: '遮蔽がほぼない。撃たれたら避けるしかない、機動力の試験場。',
     gravity: 23,
     radius: 150,
-    ambient: 0.62,
-    key: 3.6,
+    ambient: 1.2,
+    key: 4.1,
     ceiling: 100,
     sky: { top: '#04080c', horizon: '#123040', glow: '#2f7f9e', bottom: '#071016' },
     // What the metal reflects. The painted sky above is what the camera
@@ -570,7 +570,7 @@ export const ARENAS = {
 
   // ---- nothing underfoot, and nothing pulling you towards it
   orbit: {
-    exposure: 0.92,
+    exposure: 1.34,
     label: '宇宙',
     blurb: '足場のない広い空間。落ちない代わりに、止まるのも自分の噴射しだい。',
     // Nothing. The drift damping in the machines is what makes this
@@ -600,8 +600,8 @@ export const ARENAS = {
     grid: 0x2f4a72,
     accent: 0x74c9ff,
     // Unfiltered sun, and no air to soften what it misses.
-    key: 4.4,
-    ambient: 0.05,
+    key: 4.8,
+    ambient: 0.34,
     backdrop: {
       stars: 2200,
       starColor: 0xe6ecff,
@@ -667,7 +667,7 @@ export const ARENAS = {
 
   // ---- open ground, and you come down slowly
   moon: {
-    exposure: 1.02,
+    exposure: 1.42,
     label: '月',
     blurb: '重力がほとんどない。一跳びで建物を越え、落ちてくるまでが長い。',
     // The Moon's own, near enough. Not zero: this is open ground with no
@@ -685,8 +685,8 @@ export const ARENAS = {
     ground: 0x6b6862,
     grid: 0x8f8d86,
     accent: 0xdfe6f2,
-    key: 4.0,
-    ambient: 0.1,
+    key: 4.4,
+    ambient: 0.42,
     backdrop: {
       stars: 1500,
       starColor: 0xf0f4ff,
