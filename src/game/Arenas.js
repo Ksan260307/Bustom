@@ -292,6 +292,7 @@ export function turn4y(spec) {
 export const ARENAS = {
   // ---- the one everything else is measured against
   proving: {
+    exposure: 1.18,
     label: '演習場',
     blurb: '広くて見通しがよく、遮蔽もひと通りある。基準になる場所。',
     gravity: 22,
@@ -343,6 +344,7 @@ export const ARENAS = {
 
   // ---- tight, tall, and you cannot see anybody coming
   city: {
+    exposure: 1.1,
     label: '市街地',
     blurb: '高い建物が密に立つ。撃ち合いは短く、角の取り合いになる。',
     gravity: 25,
@@ -405,6 +407,7 @@ export const ARENAS = {
 
   // ---- dense low cover: everything is a corner, nothing is safe for long
   works: {
+    exposure: 1.14,
     label: '廃工場',
     blurb: '低い遮蔽が一面に散る。しゃがんで撃ち、すぐ移る場所。',
     gravity: 15,
@@ -461,6 +464,7 @@ export const ARENAS = {
 
   // ---- open, and the only cover is where the ground itself rises
   canyon: {
+    exposure: 1.24,
     label: '峡谷',
     blurb: '遮蔽は少なく、距離が出る。長射程が効き、逃げ場は限られる。',
     gravity: 27,
@@ -512,6 +516,7 @@ export const ARENAS = {
 
   // ---- nothing to hide behind at all
   flats: {
+    exposure: 1.2,
     label: '塩湖',
     blurb: '遮蔽がほぼない。撃たれたら避けるしかない、機動力の試験場。',
     gravity: 23,
@@ -565,6 +570,7 @@ export const ARENAS = {
 
   // ---- nothing underfoot, and nothing pulling you towards it
   orbit: {
+    exposure: 0.92,
     label: '宇宙',
     blurb: '足場のない広い空間。落ちない代わりに、止まるのも自分の噴射しだい。',
     // Nothing. The drift damping in the machines is what makes this
@@ -661,6 +667,7 @@ export const ARENAS = {
 
   // ---- open ground, and you come down slowly
   moon: {
+    exposure: 1.02,
     label: '月',
     blurb: '重力がほとんどない。一跳びで建物を越え、落ちてくるまでが長い。',
     // The Moon's own, near enough. Not zero: this is open ground with no

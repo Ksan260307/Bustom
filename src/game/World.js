@@ -373,6 +373,27 @@ export class World {
    * shadow pass re-draws every caster into this square, and quartering the
    * side quarters what it costs to fill.
    */
+  /**
+   * How bright this place is, as an exposure on the whole image.
+   *
+   * Seven places lit by seven different skies, all shown at one fixed 1.18.
+   * A canyon at dusk and the surface of the Moon are not the same amount of
+   * light, and the difference between them was carried entirely by the
+   * colour of the ground and the sky panorama — so the places looked like
+   * the same place repainted.
+   *
+   * Small numbers on purpose. This is the last thing applied to every pixel
+   * of every screen, and past about a fifth either way it stops reading as
+   * a place and starts reading as a fault.
+   */
+  applyExposure(renderer, arena) {
+    if (!renderer) return this;
+    const want = Number(arena?.exposure);
+    renderer.toneMappingExposure = Number.isFinite(want)
+      ? Math.max(0.7, Math.min(1.5, want)) : 1.18;
+    return this;
+  }
+
   setShadowMapSize(n) {
     const want = Math.max(256, Math.min(4096, Math.round(n) || 2048));
     if (want === this.shadowMapSize) return this;
