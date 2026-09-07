@@ -217,7 +217,16 @@ export class PostFX {
       uNoise: { value: 0 },
       uFlash: { value: 0 },
       uTime: { value: 0 },
-      uVignette: { value: 0.30 },
+      /*
+       * Eased from 0.30.
+       *
+       * A vignette darkens the edge of every frame, and at 0.30 it was
+       * taking a third of the light off the outside of the picture — which
+       * is most of the arena, since the machine is in the middle. It still
+       * holds the eye where the fight is; it no longer makes the place look
+       * unlit.
+       */
+      uVignette: { value: 0.17 },
     };
 
     this.material = new THREE.ShaderMaterial({
