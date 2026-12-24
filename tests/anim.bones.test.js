@@ -401,6 +401,8 @@ describe('a joint that has been shot', () => {
     };
     const whole = swing();
     node.wear = 0.8;
+    // It is on its way somewhere when it is hit, and it arrives.
+    for (let i = 0; i < 60; i++) kit.animator.update(state());
     const hurt = swing();
 
     expect(whole).toBeGreaterThan(30);
@@ -461,11 +463,12 @@ describe('putting a foot on what is under it', () => {
 
   /** How high each foot is above a given surface height. */
   const feetOver = (kit, surface) => kit.rig.limbs.map((limb) => {
-    const tip = limb.chain[limb.chain.length - 1];
-    const v = new THREE.Vector3(0, tip.length / 2, 0);
-    tip.far.localToWorld(v);
+    const v = soleOf(limb);
     return v.y - surface(v.x, v.z);
   });
+
+  /** The sole, and not the end of the last bone: the foot goes on from there. */
+  const soleOf = (limb) => limb.chain[limb.chain.length - 1].joint.localToWorld(limb.sole.clone());
 
   it('lifts a foot out of a step it is standing inside', () => {
     const kit = stand();
@@ -475,11 +478,7 @@ describe('putting a foot on what is under it', () => {
     const flat = feetOver(kit, () => 0);
     const groundY = Math.min(...flat);
     const stepX = (() => {
-      const limb = kit.rig.limbs[0];
-      const tip = limb.chain[limb.chain.length - 1];
-      const v = new THREE.Vector3(0, tip.length / 2, 0);
-      tip.far.localToWorld(v);
-      return v.x;
+      return soleOf(kit.rig.limbs[0]).x;
     })();
     // A step half a metre high under whichever side that foot is on.
     const surface = (x) => (Math.sign(x) === Math.sign(stepX) && stepX !== 0

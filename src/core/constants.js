@@ -996,6 +996,12 @@ export const RUN = {
    */
   cadence: 4.0,
   /**
+   * How much further a stride goes than the foot does, at the most. What is
+   * left over is covered in the air, which is the difference between a run
+   * and a fast walk.
+   */
+  flight: 1.6,
+  /**
    * How far the slew compensation may push a commanded swing.
    *
    * A joint stops at 70 degrees, and a swing driven past that arrives with
@@ -1012,14 +1018,21 @@ export const RUN = {
    * long as the leg reaches, and reaching that far sideways swings the leg
    * straight through the other one: a TITAN was taking 4.8m steps across a
    * stance 2.75m wide, which is two metres of leg passing through leg. It
-   * opened wide, shut, and looked wrong, because it was.
+   * opened wide, shut, and looked wrong, because it was. A little under one,
+   * because at exactly one the two feet arrive in the same place.
    */
-  sideStep: 1.0,
+  sideStep: 0.8,
+  /**
+   * And the fastest it will take them. Well short of `cadence`: what is on
+   * the other side of this is the sideways skate, and a machine five metres
+   * tall doing four side-steps a second is worse to look at than either.
+   */
+  sideCadence: 2.5,
   /** Rise and fall half-lives of the forward skate. Snaps on, eases off. */
   riseHalfLife: 0.03,
   fallHalfLife: 0.14,
   /** How far past the honest top speed the skate takes over completely. */
-  overrun: 0.3,
+  overrun: 0.16,
 };
 
 /**
@@ -1530,8 +1543,10 @@ function numbersIn(value, out) {
  *      their own side alone and carry the difficulty of whoever holds them
  *   3  machines lean and pose further in the air, and a gun is fired from
  *      wherever the arm holding it has got to
+ *   4  joints have weight and carry past, only the hand holding the live
+ *      weapon aims it, and all twenty-four machines are built differently
  */
-const RULES = 3;
+const RULES = 4;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

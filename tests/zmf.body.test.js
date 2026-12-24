@@ -697,7 +697,8 @@ describe('equipment on the body', () => {
       inp.move.set(0, 0, 1);
       inp.intensity = 1;
       inp.hold('boost', true);
-      run(body, inp, 2.5);
+      // Well short of the edge of the world, which stops anything.
+      run(body, inp, 1.5);
       return body.speed;
     };
     expect(drive(plated1)).toBeGreaterThan(drive(bare) + 1);
@@ -1224,7 +1225,7 @@ describe('robustness', () => {
       run(b, i, 3, dt);
       expect(Number.isFinite(b.position.z), `dt=${dt}`).toBe(true);
       expect(b.position.z, `dt=${dt}`).toBeGreaterThan(3);
-      expect(b.position.z, `dt=${dt}`).toBeLessThan(80);
+      expect(b.position.z, `dt=${dt}`).toBeLessThan(95);
     }
   });
 

@@ -2,14 +2,19 @@ import { Assembly, isAssemblyFormat } from './Assembly.js';
 import {
   toBase64Url, fromBase64Url, deflate, inflate, hasCompression,
 } from './Codec.js';
+import {
+  CUSTOM_DEFAULT, WEAPON_BONE_DEFAULT, BONE_FOLLOW_DEFAULT, BONE_MOTION_DEFAULT,
+  CHAIN_FALLOFF_DEFAULT,
+} from './constants.js';
 import { t } from '../ui/i18n.js';
 
 // ============================================================
 //  Share codes : one build, one string.
 //
-//  A machine is a few kilobytes of JSON, which is far too much for a QR
-//  code — so the payload is deflated and base64url'd, which takes a biped
-//  from 4.9kB to about 1kB and leaves plenty of room inside a QR.
+//  A machine is twenty kilobytes of JSON, which is far too much for a QR
+//  code — so it is rounded off, deflated and base64url'd, which takes a
+//  biped from 20.3kB to 2.7. The limit is 2,953 bytes, and the largest
+//  machine that ships comes to 2,903.
 //
 //  The prefix is the version marker: everything downstream can tell a
 //  share code from a stray clipboard paste, and a future format change
@@ -47,6 +52,60 @@ export const SHARE_PREFIX_RAW_WAS = 'BRO0:';
 /** The most a QR code can carry in byte mode (version 40, ECC L). */
 export const QR_BYTE_LIMIT = 2953;
 
+// ---------------------------------------------------------- what is sent
+
+/** What a bone is when it does not say. `Assembly.fromJSON` fills these in. */
+const BONE_DEFAULTS = {
+  limitBack: null, limitMode: 'clamp', hinge: false, link: null,
+  chain: CHAIN_FALLOFF_DEFAULT, ...BONE_MOTION_DEFAULT,
+  follow: BONE_FOLLOW_DEFAULT, custom: CUSTOM_DEFAULT, weapon: WEAPON_BONE_DEFAULT,
+};
+
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Four places of a turn is a hundredth of a degree; three of a metre, a millimetre. */
+const turn = (n) => Math.round(n * 1e4) / 1e4;
+const metre = (n) => Math.round(n * 1e3) / 1e3;
+
+/**
+ * The same machine with nothing in it that the other end would not miss.
+ *
+ * A part that has been turned to any angle but a quarter is stored to
+ * sixteen decimal places, and digits like that do not compress: a machine
+ * put together out of angled plates came to 4.5kB, and the limit is 2.9.
+ * The other half of it is a bone writing out thirty settings nobody has
+ * touched.
+ *
+ * For a code only. A save, and the machine sent to somebody about to fight
+ * it, are the whole document to the last digit: two computers have to agree
+ * about those.
+ */
+function lean(doc) {
+  return {
+    ...doc,
+    parts: doc.parts.map((p) => {
+      const o = {};
+      for (const [k, v] of Object.entries(p)) {
+        if (p.kind === 'bone' && k in BONE_DEFAULTS && same(v, BONE_DEFAULTS[k])) continue;
+        if (p.kind === 'equip' && v === null) continue;
+        o[k] = typeof v === 'number' ? turn(v) : v;
+      }
+      if (p.mount?.pos) {
+        o.mount = { ...p.mount, pos: p.mount.pos.map(metre), rot: p.mount.rot.map(turn) };
+      }
+      return o;
+    }),
+  };
+}
+
+/** And the turns made whole again, which four places of each number are not. */
+function square(doc) {
+  for (const { mount } of doc.parts ?? []) {
+    const n = Array.isArray(mount?.rot) ? Math.hypot(...mount.rot) : 0;
+    if (n > 0.5 && Math.abs(n - 1) > 1e-9) mount.rot = mount.rot.map((v) => v / n);
+  }
+  return doc;
+}
+
 // ---------------------------------------------------------- api
 
 /** Does this look like one of our codes at all? */
@@ -62,7 +121,7 @@ export function isShareCode(text) {
  * @returns {Promise<string>}
  */
 export async function encodeShare(assembly) {
-  const json = JSON.stringify(assembly.toJSON());
+  const json = JSON.stringify(lean(assembly.toJSON()));
   const bytes = new TextEncoder().encode(json);
   if (!hasCompression()) return SHARE_PREFIX_RAW + toBase64Url(bytes);
   return SHARE_PREFIX + toBase64Url(await deflate(bytes));
@@ -105,7 +164,7 @@ export async function decodeShare(text) {
   }
   if (!isAssemblyFormat(data?.format)) throw new Error(t('BLOSTOM のデータではありません'));
 
-  return Assembly.fromJSON(data);
+  return Assembly.fromJSON(square(data));
 }
 
 /**

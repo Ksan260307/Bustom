@@ -381,7 +381,7 @@ describe('Rig limbs', () => {
     expect(rig.armBones.length, 'upper arm and forearm, both sides').toBe(4);
     expect(rig.faceBones.length).toBe(1);
     expect(rig.customBones.length, 'the waist').toBe(1);
-    expect(new Rig(PRESETS.multileg.build()).customBones.length).toBe(1);
+    expect(new Rig(PRESETS.multileg.build()).customBones.length, 'the joints of its tail').toBe(4);
   });
 
   it('knows how deep each arm bone hangs in its chain', () => {
@@ -909,7 +909,8 @@ describe('the machines that ship with a circle', () => {
 
     const rig = new Rig(a);
     const ring = rig.nodes.get(plate.id).ring;
-    expect(ring.members, 'both bits are on the line').toHaveLength(2);
+    // Two bits of two pieces each: a blade, and the hub it is set in.
+    expect(ring.members, 'both bits are on the line').toHaveLength(4);
 
     rig.root.updateMatrixWorld(true);
     const at = () => ring.members.map((id) =>
