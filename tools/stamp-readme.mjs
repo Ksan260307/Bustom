@@ -53,12 +53,24 @@ function walk(dir, hit, out = []) {
  * Counted by asking vitest, not by counting `it(` — a test inside a
  * commented-out block is not a test, and `it.each` is several. `vitest
  * list` prints one line per test, `file > describe > name`.
+ *
+ * It leaves out whatever would be skipped, and eight tests skip themselves
+ * where the asset kit has not been fetched. So this counted 1,776 on the
+ * machine that stamps the README and 1,768 on CI, which told every push
+ * that the README was stale. BLOSTOM_COUNT asks for those to be listed
+ * wherever this runs; nothing is executed either way.
  */
 function testCount() {
   const out = execFileSync(
     process.execPath,
     [path.join(ROOT, 'node_modules/vitest/vitest.mjs'), 'list'],
-    { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] },
+    {
+      cwd: ROOT,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, BLOSTOM_COUNT: '1' },
+    },
   );
   const lines = out.split('\n').map((l) => l.trim()).filter((l) => l.includes(' > '));
   const files = new Set(lines.map((l) => l.split(' > ')[0]));

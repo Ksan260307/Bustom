@@ -1233,6 +1233,12 @@ const CHECKS = [
     const a = window.__blostom;
     a.goTitle();
     await document.fonts.ready;
+    // The faces come with the kit. Only a checkout with NONE of it is let
+    // off: a kit that arrived without its type is a real failure.
+    const kit = await a.kitReady;
+    if (![...document.fonts].length && !kit.surfaces && !kit.sfx) {
+      return { ok: true, note: 'not fetched' };
+    }
 
     // Every face the stylesheet asks for, actually loaded.
     const loaded = [...document.fonts].filter((f) => f.status === 'loaded')
@@ -2409,14 +2415,40 @@ const MAIN_CHECKS = [
     const net = require('node:net');
     const { spawn } = require('node:child_process');
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    // A port nobody has. On a fixed one, a matchmaker left behind by a run
+    // that was stopped answers for the one being tested.
+    const port = await new Promise((resolve) => {
+      const probe = net.createServer().listen(0, '127.0.0.1', () => {
+        const free = probe.address().port;
+        probe.close(() => resolve(free));
+      });
+    });
+    // As plain node, which is how it is run for real; without this the
+    // same binary starts a second Electron around it.
     const server = spawn(process.execPath, [
-      require('node:path').join(__dirname, '../../tools/matchmaker.js'), '45082',
-    ], { stdio: 'ignore' });
-    await wait(500);
+      require('node:path').join(__dirname, '../../tools/matchmaker.js'), String(port),
+    ], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    process.once('exit', () => server.kill());
+
+    // Asked until it answers. It used to be given half a second, and the
+    // Electron it started on Linux needed 702 ms once and 1,181 the next.
+    const up = () => new Promise((resolve) => {
+      const sock = net.createConnection(port, '127.0.0.1');
+      sock.on('connect', () => { sock.destroy(); resolve(true); });
+      sock.on('error', () => resolve(false));
+    });
+    const since = Date.now();
+    while (!(await up())) {
+      if (Date.now() - since > 15_000) {
+        server.kill();
+        return { ok: false, note: 'the matchmaker never started listening' };
+      }
+      await wait(50);
+    }
 
     const seen = { A: [], B: [] };
     const dial = (name) => new Promise((resolve) => {
-      const sock = net.createConnection(45082, '127.0.0.1', () => {
+      const sock = net.createConnection(port, '127.0.0.1', () => {
         sock.write(JSON.stringify({
           t: 'queue', name, want: { players: 2, rules: { roundSeconds: 300, wins: 3 } },
         }) + '\n');
@@ -2517,6 +2549,17 @@ async function main() {
     app.exit(1);
   }, TIMEOUT_MS);
 
+  // In Japanese, whatever this machine speaks. The game opens in the
+  // language of the system, and several checks look for the words on a
+  // button: on an English one, which is what CI is, four of them failed
+  // without anything being wrong. Set the way the options screen sets it,
+  // from a page of the same origin that is not the game yet.
+  const { KEYS } = await import('../../src/core/Store.js');
+  await win.loadURL(new URL('icon.png', base).href);
+  await win.webContents.executeJavaScript(
+    `localStorage.setItem(${JSON.stringify(KEYS.locale)}, 'ja')`,
+  );
+
   await win.loadURL(base);
   // The app boots on DOMContentLoaded; give it the frame it needs.
   await new Promise((r) => setTimeout(r, 1200));
@@ -2555,6 +2598,14 @@ async function main() {
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+
+// Electron answers an error nobody caught with a dialog box, and waits for
+// somebody to press OK. With nobody there the run stopped for good, and the
+// deadline above stopped with it.
+process.on('uncaughtException', (e) => {
+  console.error(red(`smoke: ${e?.stack ?? e}`));
+  app.exit(1);
+});
 
 app.whenReady().then(() => main().catch((e) => {
   console.error(red(String(e?.stack ?? e)));
