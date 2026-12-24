@@ -456,7 +456,11 @@ describe('ground lock-on', () => {
     expect(Math.abs(b.forward.y), 'but flat as a table').toBeLessThan(0.05);
 
     input.hold('up', true);
-    run(b, input, 2);
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      run(b, input, 1 / 60);
+      if (b.grounded < 0.2) most = Math.max(most, Math.abs(b.forward.y));
+    }
     expect(b.grounded).toBeLessThan(0.2);
     expect(Math.abs(b.forward.y - b.aimForward.y),
       'off the floor, the chassis is the aim again').toBeLessThan(0.12);
@@ -465,14 +469,16 @@ describe('ground lock-on', () => {
     //
     // A magnitude here is a threshold on where the machine happens to be
     // after two seconds of climbing, which is a different quantity from
-    // the one the test is named for. It has been wrong twice: once at 0.3,
-    // which passed because the machine flew PAST the target and pitched
-    // steeply DOWN at it, and once at 0.1, which failed the day the fall
-    // model stopped holding machines up.
+    // the one the test is named for. It has been wrong three times: once at
+    // 0.3, which passed because the machine flew PAST the target and pitched
+    // steeply DOWN at it, once at 0.1, which failed the day the fall model
+    // stopped holding machines up, and once at 0.05, when a machine a few
+    // kilograms lighter was exactly level with the target at that instant.
+    // So it is the most it tipped on the way up, not where it had got to.
     //
     // What "fades out" means is: planted it is pinned flat, and off the
     // ground it is not.
-    expect(Math.abs(b.forward.y), 'and no longer pinned flat').toBeGreaterThan(0.05);
+    expect(most, 'and no longer pinned flat').toBeGreaterThan(0.05);
   });
 
   it('mouse pitch is remembered on the ground and honoured in the air', () => {
@@ -1467,5 +1473,24 @@ describe('giving ground with a target held', () => {
     // disagree about whether the machine is walking backwards.
     expect(backing(true).retreat).toBeGreaterThan(0.5);
     expect(backing(false).retreat).toBe(0);
+  });
+});
+
+describe('a machine people learn on', () => {
+  it('can step as fast as it can run', () => {
+    // What pushes a machine comes from the outside of its blocks, so a
+    // change to how one LOOKS can make it faster than its own legs. It did:
+    // two metres a second more, and it skated everywhere it walked.
+    const r = new Robot(PRESETS.biped.build(), testWorld(), { isPlayer: true });
+    const input = new SyntheticInput();
+    input.move.set(0, 0, 1);
+    input.intensity = 1;
+    let glide = 0;
+    for (let i = 0; i < 600; i++) {
+      r.update(input, 1 / 60);
+      input.endFrame();
+      glide = Math.max(glide, r.animator.glide);
+    }
+    expect(glide).toBeLessThan(0.1);
   });
 });

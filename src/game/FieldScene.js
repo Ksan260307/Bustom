@@ -5,6 +5,7 @@ import { Robot, SimpleAI, HABITS } from './Robot.js';
 import { Projectiles } from './Weapons.js';
 import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
+import { Wake } from './Wake.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
 import { PostFX } from './PostFX.js';
@@ -248,6 +249,8 @@ export class FieldScene {
      * the same presentation stream as the wreckage, for the same reason.
      */
     this.effects = new Effects(this.scene, this.world, { random: this.visualRandom });
+    /** Light off the thrusters and blades, laid down once a frame. */
+    this.wake = new Wake(this.scene);
     /** How fast the fight's clock is being let run. Read by App.frame. */
     this.tempo = new Tempo();
     /**
@@ -481,6 +484,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.wake.clear();
     this.tempo.reset();
     this._flushRespawns();
     for (let i = 0; i < this.netSeats.length; i++) {
@@ -574,6 +578,7 @@ export class FieldScene {
     // The wreckage borrows the rig's geometry, so it cannot outlive the rig.
     this.debris.clear();
     this.effects.clear();
+    this.wake.clear();
     // Anything queued against the machine we are about to throw away is not
     // coming back; everything else is flushed by the respawn below.
     this.pendingRespawns = this.pendingRespawns.filter((j) => j.robot !== this.player);
@@ -615,6 +620,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.wake.clear();
     this.tempo.reset();
     // The place can be chosen before there is a machine to put in it — the
     // app restores the saved arena as part of entering the field, which
@@ -879,6 +885,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.wake.clear();
     this.tempo.reset();
     this._flushRespawns();
     this.player.wrecked = false;
@@ -971,6 +978,7 @@ export class FieldScene {
     if (this.cameraRig) this.cameraRig.motionScale = on ? 0 : 1;
     if (this.post) this.post.motionScale = on ? 0 : 1;
     this.hud.speedLines = !on;
+    this.wake.ghosts = !on;
     // Never in a match: the cover has to be in the same place for everybody.
     this.world?.setMoverRate?.(on && !this.netplay ? MOVER_CALM : 1);
     return this;
@@ -2045,6 +2053,7 @@ export class FieldScene {
       }
     }
     this.effects.faceCamera(this.camera);
+    this.wake.update(this._machines(), dt);
 
     // ---- feedback
     this.feedback.update({

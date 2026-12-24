@@ -14,7 +14,6 @@ export const OPTIONS = {
 
   // ---- entry points
   '設定': 'Options',
-  '⚙ 設定': '⚙ Options',
 
   // ---- language
   '言語': 'Language',

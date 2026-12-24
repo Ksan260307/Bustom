@@ -5,6 +5,9 @@ import {
 import { fxSprite } from '../game/Kit.js';
 import { touchesLine } from './Assembly.js';
 import { bakeRig } from './RigBake.js';
+import { armourGeometry } from './Armour.js';
+import { livery } from './Livery.js';
+import { SHAPE_DEFAULT } from './Shapes.js';
 
 // ============================================================
 //  Rig : turns an Assembly (data) into a live Three.js hierarchy.
@@ -75,9 +78,11 @@ function sharedShape(key, vox, palette) {
 }
 
 export function makeBodyMaterial() {
-  return new THREE.MeshStandardMaterial({
+  return livery(new THREE.MeshStandardMaterial({
     vertexColors: true,
-    flatShading: true,
+    // Off, now that a curve is drawn as one. Cells carry a normal a face, so
+    // anything somebody carved is as square as it ever was.
+    flatShading: false,
     // Keep metalness low: a metallic surface has almost no diffuse term, and
     // the whole point of the palette is that the player's colours read.
     // The environment supplies the sheen instead — a painted panel catching
@@ -89,17 +94,19 @@ export function makeBodyMaterial() {
     // but only one of them lets "is this machine lit" be a question with an
     // answer. See setHitFlash.
     emissiveIntensity: 0,
-  });
+  }), 'parts');
 }
 
 function makeBoneMaterial(color) {
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color, metalness: 0.85, roughness: 0.24, flatShading: true,
     emissiveIntensity: 0,
     // Bones ARE the chrome. With a sky to reflect they finally read as
     // machined metal instead of grey plastic.
     envMapIntensity: 1.9,
   });
+  mat.userData.bone = true;
+  return mat;
 }
 
 /** Does this part ride the far (articulated) half of its bone parent? */
@@ -140,6 +147,13 @@ function ringTilt(plane) {
   if (plane === 'pitch') return _tiltPitch;
   if (plane === 'roll') return _tiltRoll;
   return null;
+}
+
+const _rest = new THREE.Quaternion();
+
+/** Keep a turned shoulder on its pivot: a group turns about its own middle. */
+export function seatSocket({ group, pivot }) {
+  group.position.copy(pivot).applyQuaternion(group.quaternion).negate().add(pivot);
 }
 
 export class Rig {
@@ -214,7 +228,7 @@ export class Rig {
   /** Which group does a child belong in: the parent's own, or a bone half? */
   _hostGroupFor(part, parentPart) {
     const pnode = this.nodes.get(parentPart.id);
-    if (parentPart.kind !== 'bone') return pnode.spin ?? pnode.group;
+    if (parentPart.kind !== 'bone') return pnode.inner;
     return ridesFarHalf(part, parentPart) ? pnode.far : pnode.near;
   }
 
@@ -240,6 +254,8 @@ export class Rig {
    */
   _sharedGeometry(part) {
     const palette = this.assembly.palette;
+    const plate = this._plateFor(part);
+    if (plate) return plate;
     // Nothing has touched it since it was last drawn.
     const as = part.vox.current(palette);
     if (as) return as;
@@ -258,6 +274,46 @@ export class Rig {
     this._geoCache.set(key, made);
     return made;
   }
+
+  /** The armour a block nobody has carved is drawn as, or null. See Armour.js. */
+  _plateFor(part) {
+    const shape = part.shape ?? SHAPE_DEFAULT;
+    const color = part.vox.plainColor(shape);
+    if (color < 0) return null;
+    const hex = this.assembly.palette.get(color);
+    const key = `${shape}|${part.size.join('|')}|${hex}`;
+    if (!this._plates) this._plates = new Map();
+    let geo = this._plates.get(key);
+    if (!geo) {
+      geo = armourGeometry(shape, part.size, hex);
+      if (!geo) return null;
+      this._plates.set(key, geo);
+      this._owned.push(geo);
+    }
+    return geo;
+  }
+
+  /**
+   * Draw one block as its cells, for as long as somebody is about to cut
+   * them. A chisel pointed at a smooth plate has nothing to aim at.
+   */
+  showCells(partId) {
+    if (this._celled === partId) return this;
+    this.hideCells();
+    const node = this.nodes.get(partId);
+    if (!node?.part.vox) return this;
+    node.mesh.geometry = node.part.vox.geometry(this.assembly.palette);
+    this._celled = partId;
+    return this;
+  }
+
+  hideCells() {
+    const was = this._celled;
+    this._celled = null;
+    if (was) this.refreshBlock(was);
+    return this;
+  }
+
   _buildBlock(part, parentGroup, parentPart) {
     const group = new THREE.Group();
     group.name = `block:${part.id}`;
@@ -276,7 +332,10 @@ export class Rig {
       spin.name = 'spin';
       group.add(spin);
     }
-    const inner = spin ?? group;
+    // And a shoulder rides in a socket: see `_socketFor`.
+    const socket = spin ? null : this._socketFor(part, parentPart);
+    if (socket) group.add(socket.group);
+    const inner = spin ?? socket?.group ?? group;
 
     // Cached, unit-cube geometry; size lives on the transform.
     const geo = this._sharedGeometry(part);
@@ -293,10 +352,48 @@ export class Rig {
     const host = parentPart ? this._hostGroupFor(part, parentPart) : parentGroup;
     host.add(group);
 
-    this.nodes.set(part.id, { part, group, spin, mesh, host });
+    this.nodes.set(part.id, { part, group, spin, socket, inner, mesh, host });
     this.pickables.push(mesh);
 
     for (const c of part.children) this._build(c, group, part);
+  }
+
+  /**
+   * Whether this block is somebody's shoulder, and where it turns if so.
+   *
+   * A joint sits half way down its bone, so everything above that point is
+   * rigid with whatever it is stuck to. For an arm that is the pad, the ball
+   * and half the upper arm: they were one piece with the chest, on every
+   * machine, and an arm flung forward was a forearm moving under a shoulder
+   * that had not noticed.
+   *
+   * It is worked out from the shape rather than put in the document, so a
+   * machine somebody saved last year has shoulders too. A block counts when
+   * it is mounted out to one side of another block, carries exactly one arm,
+   * and carries nothing a body would: a chest with an arm on it is a chest.
+   *
+   * It turns about the middle of the face it is mounted by, a little way in.
+   */
+  _socketFor(part, parentPart) {
+    if (!part.mount || parentPart?.kind !== 'block') return null;
+    const [x, y, z] = part.mount.pos;
+    if (Math.abs(x) < 0.1 || Math.abs(x) < Math.max(Math.abs(y), Math.abs(z)) * 0.7) return null;
+    const arms = part.children.filter((id) => this.assembly.get(id)?.boneType === 'arm');
+    if (arms.length !== 1) return null;
+    const under = part.children.filter((id) => id !== arms[0]);
+    while (under.length) {
+      const p = this.assembly.get(under.pop());
+      if (!p) continue;
+      if (p.kind === 'bone') return null;
+      under.push(...p.children);
+    }
+    const group = new THREE.Group();
+    group.name = 'socket';
+    const out = new THREE.Vector3(Math.sign(x), 0, 0)
+      .applyQuaternion(new THREE.Quaternion().fromArray(part.mount.rot).invert());
+    const half = (Math.abs(out.x) * part.size[0] + Math.abs(out.y) * part.size[1]
+      + Math.abs(out.z) * part.size[2]) / 2;
+    return { group, pivot: out.multiplyScalar(-half * 0.8), arm: arms[0] };
   }
 
   /**
@@ -340,7 +437,7 @@ export class Rig {
       const spin = new THREE.Group();
       spin.name = 'ring';
       base.add(spin);
-      (host.spin ?? host.group).add(base);
+      host.inner.add(base);
 
       const baseLocal = _ringBase.compose(base.position, base.quaternion, _one);
       const baseLocalInv = _ringBaseInv.copy(baseLocal).invert();
@@ -348,7 +445,7 @@ export class Rig {
       // plate, so their own matrices are in all sorts of frames. Everything
       // is brought into the HOST's frame first, which is the one the plate
       // and its ring live in.
-      const hostFrame = host.spin ?? host.group;
+      const hostFrame = host.inner;
       const intoHost = _hostInv.copy(hostFrame.matrixWorld).invert();
 
       const members = [];
@@ -434,7 +531,7 @@ export class Rig {
     const baseInv = _ringBaseInv.compose(_ringPos, _ringQuat, _one).invert();
     this.root.updateMatrixWorld(true);
 
-    const hostFrame = host.spin ?? host.group;
+    const hostFrame = host.inner;
     const intoHost = _hostInv.copy(hostFrame.matrixWorld).invert();
 
     const seen = [];
@@ -503,7 +600,7 @@ export class Rig {
    * knot.
    */
   _ringCandidates(host, plate) {
-    const hostFrame = host.spin ?? host.group;
+    const hostFrame = host.inner;
 
     // The plate's hosts, all the way up. The walk starts at the far end of
     // this and follows it back down, so every branch off it is in reach.
@@ -645,7 +742,7 @@ export class Rig {
     const color = EQUIP_META.blade.accent;
     const mat = new THREE.MeshBasicMaterial({
       color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
-      depthWrite: false, side: THREE.BackSide,
+      depthWrite: false,
     });
     this._ownedMaterials.push(mat);
 
@@ -654,11 +751,11 @@ export class Rig {
     const wrap = (node) => {
       if (!node?.mesh?.geometry) return;
       const m = new THREE.Mesh(node.mesh.geometry, mat);
-      m.scale.copy(node.mesh.scale).multiplyScalar(1.07);
-      m.position.copy(node.mesh.position).multiplyScalar(1.07);
+      m.scale.copy(node.mesh.scale).multiplyScalar(1.05);
+      m.position.copy(node.mesh.position).multiplyScalar(1.05);
       m.frustumCulled = false;
       m.visible = false;
-      (node.spin ?? node.group).add(m);
+      node.inner.add(m);
       shells.push(m);
     };
 
@@ -959,12 +1056,36 @@ export class Rig {
     return this;
   }
 
+  /** The light in the markings: whose it is. See ENERGY in Livery.js. */
+  setEnergy(hex) {
+    for (const fx of this._liveries()) fx.uEnergy.value.setHex(hex);
+    this.energy = hex;
+    return this;
+  }
+
+  /** How hard it is burning, 1 being at rest, and how far along it has run. */
+  setPower(power, flow) {
+    for (const fx of this._liveries()) {
+      fx.uPower.value = power;
+      fx.uFlow.value = flow;
+    }
+    return this;
+  }
+
+  _liveries() {
+    const out = [this.bodyMaterial.userData.livery];
+    if (this.baked) out.push(this.baked.material.userData.livery);
+    return out;
+  }
+
   setBladeGlow(amount) {
     for (const node of this.equipNodes) {
       if (!node.bladeGlow) continue;
       const on = amount > 0.01;
       for (const m of node.bladeGlow.meshes) m.visible = on;
-      node.bladeGlow.material.opacity = amount * 0.55;
+      node.bladeGlow.material.opacity = amount * 0.8;
+      // In the colour of whoever is swinging it, like every other light on it.
+      if (this.energy !== undefined) node.bladeGlow.material.color.setHex(this.energy);
       node.accent.material.emissiveIntensity = 1.9 + amount * 3.4;
     }
     return this;
@@ -998,6 +1119,7 @@ export class Rig {
     const knuckleMat = new THREE.MeshStandardMaterial({
       color: meta.color, metalness: 0.9, roughness: 0.25, flatShading: true,
     });
+    knuckleMat.userData.bone = true;
     this._ownedMaterials.push(knuckleMat);
     const knuckle = new THREE.Mesh(knuckleGeo, knuckleMat);
     knuckle.userData.partId = part.id;
@@ -1130,6 +1252,8 @@ export class Rig {
     // both take the full swing and the arm bends twice as far as it should.
     for (const node of this.armBones) {
       node.chainDepth = this._depthUnder(node.part, 'arm');
+      const on = this.nodes.get(node.part.parent)?.socket;
+      node.socket = on?.arm === node.part.id ? on : null;
     }
     this.faceBones = this.joints.filter((n) => n.part.boneType === 'face');
     this.customBones = this.joints.filter((n) => n.part.boneType === 'custom');
@@ -1178,7 +1302,9 @@ export class Rig {
    * has run the parts are no longer what is on screen.
    */
   bake() {
-    if (!this.baked) this.baked = bakeRig(this);
+    if (this.baked) return this;
+    this.baked = bakeRig(this);
+    if (this.energy !== undefined) this.setEnergy(this.energy);
     return this;
   }
 
@@ -1186,7 +1312,8 @@ export class Rig {
   refreshBlock(partId) {
     const node = this.nodes.get(partId);
     if (!node || !node.part.vox) return false;
-    node.mesh.geometry = node.part.vox.geometry(this.assembly.palette);
+    node.mesh.geometry = this._celled === partId
+      ? node.part.vox.geometry(this.assembly.palette) : this._sharedGeometry(node.part);
     return true;
   }
 
@@ -1197,6 +1324,8 @@ export class Rig {
     const [sx, sy, sz] = node.part.size;
     node.mesh.scale.set(sx, sy, sz);
     node.mesh.position.set(-sx / 2, -sy / 2, -sz / 2);
+    // Its edges are broken by the metre, so a new size is a new cut.
+    this.refreshBlock(partId);
     return true;
   }
 
@@ -1259,6 +1388,17 @@ export class Rig {
   /** Reset every joint to its rest pose. */
   resetPose() {
     for (const j of this.joints) j.joint.quaternion.identity();
+    this.easeShoulders(1);
+  }
+
+  /** Shoulders back toward where they were built, by this much of the way. */
+  easeShoulders(k) {
+    for (const { socket } of this.armBones ?? []) {
+      if (!socket) continue;
+      socket.group.quaternion.slerp(_rest, k);
+      seatSocket(socket);
+    }
+    return this;
   }
 
   dispose() {

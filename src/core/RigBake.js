@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { livery } from './Livery.js';
 
 // ============================================================
 //  One mesh per thing that moves.
@@ -34,7 +35,7 @@ import * as THREE from 'three';
 // ============================================================
 
 /** Groups something turns every frame. Whatever hangs below one rides it. */
-const MOVING = new Set(['joint', 'spin', 'ring']);
+const MOVING = new Set(['joint', 'spin', 'socket', 'ring']);
 
 /** How bright a glow of 1 in the vertex means. Plates light at 1.9. */
 const GLOW_RANGE = 4;
@@ -49,10 +50,9 @@ const GLOW_RANGE = 4;
  */
 export function bakedMaterial() {
   const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, metalness: 1, roughness: 1,
-    emissiveIntensity: 0,
+    vertexColors: true, metalness: 1, roughness: 1, emissiveIntensity: 0,
   });
-  mat.onBeforeCompile = (shader) => {
+  return livery(mat, 'baked', (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surf;\nvarying vec4 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
@@ -64,9 +64,7 @@ export function bakedMaterial() {
         '#include <metalnessmap_fragment>\nmetalnessFactor = vSurf.x;')
       .replace('#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vSurf.z * ${GLOW_RANGE.toFixed(1)};`);
-  };
-  mat.customProgramCacheKey = () => 'rig-baked';
-  return mat;
+  });
 }
 
 /** Everything drawn solid, by the frame it rides. */
@@ -101,6 +99,17 @@ function gather(rig) {
   return { frames, still };
 }
 
+const _n = new THREE.Vector3();
+
+/**
+ * What a bone is made of once the machine is finished.
+ *
+ * Gold for an arm, blue for a leg: on the bench the colour says what a joint
+ * DOES, which is the question being asked there. In a fight nobody is asking,
+ * and it was the brightest thing on the machine.
+ */
+const BARE = { color: new THREE.Color(0x232a33), metal: 0.7, rough: 0.38 };
+
 /** Pour `parts` into one geometry, in the space of the frame they ride. */
 function pour(parts) {
   let verts = 0;
@@ -117,6 +126,12 @@ function pour(parts) {
   }
   const position = new Float32Array(verts * 3);
   const color = new Float32Array(verts * 3);
+  // Four, for a boundary the card likes; the last is nothing.
+  const normal = new Int8Array(verts * 4);
+  // Where on its own part each point is, for the markings. Only plates have
+  // any: a shaft leaves this at nothing, which is how the shader knows.
+  const cell = new Float32Array(verts * 3);
+  const span = new Float32Array(verts * 3);
   const surf = new Uint8Array(verts * 4);
   const index = verts > 65535 ? new Uint32Array(tris) : new Uint16Array(tris);
   let v = 0;
@@ -128,8 +143,14 @@ function pour(parts) {
     const p = g.attributes.position.array;
     const c = mat.vertexColors ? g.attributes.color?.array : null;
     const e = m.elements;
-    const metal = Math.round(mat.metalness * 255);
-    const rough = Math.round(mat.roughness * 255);
+    const nr = g.attributes.normal?.array;
+    const nm = new THREE.Matrix3().getNormalMatrix(m).elements;
+    const cl = g.attributes.cell?.array;
+    const sp = g.attributes.span?.array;
+    const bare = mat.userData.bone;
+    const paint = bare ? BARE.color : mat.color;
+    const metal = Math.round((bare ? BARE.metal : mat.metalness) * 255);
+    const rough = Math.round((bare ? BARE.rough : mat.roughness) * 255);
     // The flash of being hit is an emissive too, and it is not the part's
     // own. Only a lamp's is baked in.
     const glow = mesh.userData.lamp
@@ -142,9 +163,28 @@ function pour(parts) {
       position[v * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
       position[v * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
       position[v * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
-      color[v * 3] = c ? c[i * 3] : mat.color.r;
-      color[v * 3 + 1] = c ? c[i * 3 + 1] : mat.color.g;
-      color[v * 3 + 2] = c ? c[i * 3 + 2] : mat.color.b;
+      color[v * 3] = c ? c[i * 3] : paint.r;
+      color[v * 3 + 1] = c ? c[i * 3 + 1] : paint.g;
+      color[v * 3 + 2] = c ? c[i * 3 + 2] : paint.b;
+      if (nr) {
+        const nx = nr[i * 3];
+        const ny = nr[i * 3 + 1];
+        const nz = nr[i * 3 + 2];
+        _n.set(
+          nm[0] * nx + nm[3] * ny + nm[6] * nz,
+          nm[1] * nx + nm[4] * ny + nm[7] * nz,
+          nm[2] * nx + nm[5] * ny + nm[8] * nz,
+        ).normalize();
+        normal[v * 4] = Math.round(_n.x * 127);
+        normal[v * 4 + 1] = Math.round(_n.y * 127);
+        normal[v * 4 + 2] = Math.round(_n.z * 127);
+      }
+      if (cl) {
+        for (let k = 0; k < 3; k++) {
+          cell[v * 3 + k] = cl[i * 3 + k];
+          span[v * 3 + k] = sp[i * 3 + k];
+        }
+      }
       surf[v * 4] = metal;
       surf[v * 4 + 1] = rough;
       surf[v * 4 + 2] = glow;
@@ -159,8 +199,9 @@ function pour(parts) {
       for (let i = 0; i < idx.length; i++) index[t++] = base + idx[i];
       continue;
     }
-    const same = (a, b) => p[a * 3] === p[b * 3]
-      && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2];
+    const at3 = (arr, a, b) => arr[a * 3] === arr[b * 3]
+      && arr[a * 3 + 1] === arr[b * 3 + 1] && arr[a * 3 + 2] === arr[b * 3 + 2];
+    const same = (a, b) => at3(p, a, b) && (!nr || at3(nr, a, b));
     for (let i = 0; i < n; i += 6) {
       const a = put(i);
       put(i + 1);
@@ -180,6 +221,9 @@ function pour(parts) {
   // Copied, not viewed: a view keeps the whole of what it looks into.
   geo.setAttribute('position', new THREE.BufferAttribute(position.slice(0, v * 3), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(color.slice(0, v * 3), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normal.slice(0, v * 4), 4, true));
+  geo.setAttribute('cell', new THREE.BufferAttribute(cell.slice(0, v * 3), 3));
+  geo.setAttribute('span', new THREE.BufferAttribute(span.slice(0, v * 3), 3));
   geo.setAttribute('surf', new THREE.BufferAttribute(surf.slice(0, v * 4), 4, true));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
   geo.computeBoundingSphere();

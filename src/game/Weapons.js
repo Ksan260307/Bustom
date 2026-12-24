@@ -774,6 +774,8 @@ export class WeaponSystem {
      * machine could recoil.
      */
     this.firedThisFrame = false;
+    /** A gun's trigger is down, whether or not a round left this step. */
+    this.shooting = false;
     /** Which plate the trigger is wired to. */
     this.activeIndex = 0;
     /** 0..1 — how lit the blades are, exported for the rig. */
@@ -906,6 +908,7 @@ export class WeaponSystem {
     // the arena and land the same volley you were going to land anyway, and
     // the heavy weapons buy nothing that the light ones do not.
     if ((this.robot.body?.stagger ?? 0) > STAGGER.fireBlock) firing = false;
+    this.shooting = firing && !!this.active && !this.active.meta.dps;
 
     for (const s of this.slots) {
       // Cooldowns and reloads run on EVERY plate, selected or not. Switching

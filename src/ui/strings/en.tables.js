@@ -246,7 +246,9 @@ export const TABLES = {
   '四脚で低く構える。転びにくい': 'Four legs, held low. Hard to knock over',
   '動かない砲台。射線を通せる場所を選ぶ機体':
     'A gun that does not move. Pick it for places with lines of fire',
-  '標準的な二脚。迷ったらこれ': 'The ordinary two-legger. Start here',
+  '標準的な二脚。歩いて撃ち合う': 'The ordinary two-legger. Walks in and shoots it out',
+  '足を着けない細身の高機動機。斬って撃てる。迷ったらこれ':
+    'Slim, fast, and never touches the ground. Cuts and shoots. Start here',
   '四脚の中型。安定と速さの中間': 'Four legs, middle weight. Steady and quick at once',
   '浮遊ビットが自分で撃つ。本体は逃げに徹する':
     'Floating bits do the shooting. The body does the running',

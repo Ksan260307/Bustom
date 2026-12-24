@@ -5,6 +5,7 @@ import {
 } from '../src/core/constants.js';
 import { Assembly, PRESETS, computeStats, assemblyFault } from '../src/core/Assembly.js';
 import { Rig } from '../src/core/Rig.js';
+import { armourGeometry } from '../src/core/Armour.js';
 import { ZMFBody } from '../src/zmf/ZMFBody.js';
 import { SyntheticInput } from '../src/game/Robot.js';
 import { testWorld } from './helpers/dom.js';
@@ -160,7 +161,7 @@ describe('building a machine does not mesh the same block twice', () => {
     for (const [id, geo] of byPart) {
       const part = a.get(id);
       if (!part?.vox) continue;
-      const own = part.vox.geometry(a.palette);
+      const own = armourGeometry(part.shape, part.size);
       expect(geo.attributes.position.count,
         `${id} got a geometry that is not its own shape`)
         .toBe(own.attributes.position.count);

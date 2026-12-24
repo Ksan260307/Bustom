@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../zmf/math.js';
+import { seatSocket } from '../core/Rig.js';
 import {
   SLIDE, RETREAT, RUN, BALL, LEG_SLEW, CHAIN_FALLOFF_DEFAULT,
 } from '../core/constants.js';
@@ -40,6 +41,8 @@ const _paxis = new THREE.Vector3();
 const _rate = new THREE.Vector3();
 const _pq = new THREE.Quaternion();
 const _rest = new THREE.Quaternion();
+const _cutQ = new THREE.Quaternion();
+const _sq = new THREE.Quaternion();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -84,6 +87,47 @@ const FLINCH = { pitch: 0.34, roll: 0.26, drop: 0.11, sprawl: 2.6 };
  * is actually seen.
  */
 const BRACE = { bend: 40, drop: 0.34 };
+
+/**
+ * A machine with nothing under it.
+ *
+ * Off the floor there is no stride to say how fast it is going, so the body
+ * has to: it lies down into the speed, up to most of the way to flat, and
+ * everything hung off it streams out behind. `lean` and `roll` are radians
+ * per metre a second and `most` is where each stops.
+ *
+ * This was the walker's lean, sixteen degrees at the outside, and a machine
+ * crossing the arena at thirty-eight metres a second stood up straight to do
+ * it with its arms at its sides.
+ */
+const FLIGHT = {
+  lean: 0.027, leanMost: 0.66, roll: 0.026, rollMost: 0.5,
+  /** How the climb tips it back again. */
+  climb: 0.011,
+};
+
+/**
+ * What a shoulder does while the arm below it moves.
+ *
+ * `share` is the part of every arm movement the shoulder makes itself. The
+ * arm makes the rest, so the hand ends up exactly where it was going to and
+ * only the way there is different: about what a person's does, a third of
+ * the reach coming from the blade and two thirds from the arm.
+ *
+ * The rest is what a shoulder does on its own, in degrees: `breath` and
+ * `shrug` lift it, `drop` is a landing arriving in it, `kick` a shot going
+ * back through it, and `lead` is each one going forward with its own arm.
+ */
+const SHOULDER = { share: 0.38, breath: 2.4, shrug: 9, drop: 13, kick: 12, lead: 0.4 };
+
+/**
+ * One cut with a blade: how long, and how far round the arm goes.
+ *
+ * `slew` is how much quicker than usual the arm may follow. At the ordinary
+ * rate it closes half the gap in a tenth of a second, which is a third of a
+ * cut: the arm spent every swing setting off for the start of the next one.
+ */
+const CUT = { seconds: 0.34, from: 84, to: -66, twist: 0.42, slew: 5 };
 
 /**
  * Hold a posed joint inside the travel its bone allows.
@@ -274,6 +318,14 @@ export class Animator {
     this.landPulse = 0;
     this.hurtPulse = 0;
     this.swapPulse = 0;
+    /** 0..1, how much of a machine in full flight this pose is. */
+    this.rush = 0;
+    /** Cuts made, and how far through the present one, as one number. */
+    this.cutT = 0;
+    /** 0..1, whether there is a blade out to be cutting with. */
+    this.cut = 0;
+    /** The shoulders turning into a cut, radians about the vertical. */
+    this.bodyTwist = 0;
     /** Which weapon is live, so weapon bones know whether they are up. */
     this.activeWeapon = null;
     /**
@@ -338,6 +390,10 @@ export class Animator {
     this.landPulse = 0;
     this.hurtPulse = 0;
     this.swapPulse = 0;
+    this.rush = 0;
+    this.cutT = 0;
+    this.cut = 0;
+    this.bodyTwist = 0;
     this.activeWeapon = null;
     this.travel.set(0, 1);
     this.travelBlend = 0;
@@ -409,6 +465,18 @@ export class Animator {
       node.restPos = p;
     }
 
+    // What each arm has in its hand, however far down the arm that is.
+    for (const node of rig.armBones ?? []) {
+      node.holds = new Set();
+      const under = [...(node.part.children ?? [])];
+      while (under.length) {
+        const p = rig.assembly?.get(under.pop());
+        if (!p) continue;
+        if (p.kind === 'equip') node.holds.add(p.equipType);
+        under.push(...(p.children ?? []));
+      }
+    }
+
     // Order each limb chain: [hip, knee, ankle, ...]
     for (const limb of this.rig.limbs) {
       limb.chain.forEach((n, i) => { n.chainIndex = i; n.chainLength = limb.chain.length; });
@@ -446,6 +514,8 @@ export class Animator {
    * @param {THREE.Quaternion} s.bodyQ world orientation of the rig root
    * @param {THREE.Vector3|null} s.aimDir  world direction to the lock target
    * @param {number} s.locked          0..1
+   * @param {number} [s.shooting]      0..1, a trigger held with nothing locked
+   * @param {number} [s.cut]           0..1, how lit the blade is
    * @param {number} s.thrust          0..1
    * @param {number} s.jerk
    * @param {number} [s.stagger]       0..1, how hard it was just hit
@@ -462,7 +532,10 @@ export class Animator {
     const gait = this.stats.gait;
     /** A FLOAT plate keeps the feet off the floor, so nothing walks. */
     const floating = (this.stats.hoverHeight ?? 0) > 0 && this.rig.limbs.length > 0;
-    this.aimBlend = damp(this.aimBlend, s.locked ?? 0, 0.11, dt);
+    // Up faster to shoot than to follow: the round leaves on the press.
+    this.aimBlend = damp(
+      this.aimBlend, Math.max(s.locked ?? 0, s.shooting ?? 0), s.shooting ? 0.035 : 0.11, dt,
+    );
 
     // ---- the things that happen
     //
@@ -536,8 +609,16 @@ export class Animator {
     const localVel = this.localVel.copy(s.velocity).applyQuaternion(_q.copy(s.bodyQ).invert());
     // Lean INTO the run. A machine that stays bolt upright while sprinting is
     // the other half of looking rigid: the legs move and the body does not.
-    let pitch = clamp(localVel.z * 0.019, -0.28, 0.28);
-    let roll = clamp(-localVel.x * 0.014, -0.20, 0.20);
+    const air = this.air = floating ? 1 : clamp01(1 - s.grounded);
+    const pitchMost = lerp(0.28, FLIGHT.leanMost, air);
+    const rollMost = lerp(0.20, FLIGHT.rollMost, air);
+    let pitch = clamp(localVel.z * lerp(0.019, FLIGHT.lean, air), -pitchMost * 0.7, pitchMost)
+      - clamp(localVel.y * FLIGHT.climb, -0.16, 0.16) * air;
+    let roll = clamp(-localVel.x * lerp(0.014, FLIGHT.roll, air), -rollMost, rollMost);
+    this.rush = damp(
+      this.rush, air * clamp01((s.planarSpeed - 7) / Math.max(6, (s.dashSpeed ?? 30) * 0.62)), 0.07, dt,
+    );
+    this._cutting(s, dt);
     let drop = 0;
     // ---- flinch: rocked away from the blow, and snappier than a lean.
     // Folded into the same carriage rather than posed separately, so it
@@ -738,6 +819,26 @@ export class Animator {
    */
   static gainOf(node) {
     return (node.part.gain ?? 1) * (1 - (node.wear ?? 0) * 0.75);
+  }
+
+  /**
+   * The clock a blade is swung on.
+   *
+   * Holding the trigger lit the blade and moved nothing: a weapon with the
+   * reach of an arm, carried through people like a torch.
+   */
+  _cutting(s, dt) {
+    const out = clamp01(s.cut ?? 0);
+    this.cut = damp(this.cut, out > 0.25 ? 1 : 0, out > 0.25 ? 0.03 : 0.12, dt);
+    if (out > 0.25) this.cutT += dt / CUT.seconds;
+    // Put away between cuts, not half way through the next.
+    else if (this.cut < 0.02) this.cutT = 0;
+    const back = Math.floor(this.cutT) % 2 ? -1 : 1;
+    const u = smoothstep(0.12, 0.72, this.cutT % 1);
+    this.cutTurn = lerp(CUT.from, CUT.to, back > 0 ? u : 1 - u) * DEG;
+    // Hardest in the middle of the swing, which is where the arm is longest.
+    this.cutReach = Math.sin(clamp01((this.cutT % 1 - 0.1) / 0.7) * Math.PI);
+    this.bodyTwist = damp(this.bodyTwist, this.cut * lerp(-1, 1, back > 0 ? 1 - u : u) * -CUT.twist, 0.035, dt);
   }
 
   /** Where this bone sits in the gait cycle, its own lag included. */
@@ -1220,14 +1321,20 @@ export class Animator {
       limb.chain.forEach((node, i) => {
         const g = Animator.gainOf(node);
         const follow = 0.68 ** i;
+        // One knee up and the other leg out behind. Two legs doing the same
+        // thing is a pair of legs hanging; this is a machine going somewhere.
+        const lead = side > 0;
+        const away = this.localVel.z >= -2 ? this.rush : 0;
         let pitch;
         if (i === 0) {
           // Hip: hangs a touch behind vertical, and further back the harder
           // the thrusters push.
-          pitch = (11 + thrust * 9) * DEG - sway.y * 26 * DEG + idle;
+          pitch = lerp((lead ? 5 : 13) + thrust * 7, lead ? -26 : 24, away) * DEG
+            - sway.y * lerp(26, 12, away) * DEG + idle;
         } else if (i === 1) {
           // Knee: folded back, and it folds tighter as the machine moves.
-          pitch = (20 + mag * 10) * DEG * mirror - sway.y * 26 * DEG * follow;
+          pitch = lerp((lead ? 26 : 16) + mag * 10, lead ? 78 : 14, away) * DEG * mirror
+            - sway.y * lerp(26, 10, away) * DEG * follow;
         } else {
           // Ankle and beyond: the toe points, trailing the knee.
           pitch = (-14 + mag * 6) * DEG * mirror - sway.y * 20 * DEG * follow;
@@ -1334,14 +1441,26 @@ export class Animator {
       const p = this._phaseFor(node, phaseSide + chainLag);
       const swing = -Math.sin(p * TAU) * swingAmp * chainFalloff * pull;
       const idleFloat = Math.sin(this.time * 1.3 + node.restPos.x * 2) * 3 * DEG;
+      node.swing = swing;
       // Negative folds the tip forward: the elbow closes rather than opening
       // backwards into a shape no arm makes.
       const bend = depth > 0 ? -fold : 0;
 
       _q.setFromAxisAngle(
         this._strideAxis(node),
-        (swing + bend + idleFloat + s.thrust * 12 * DEG) * Animator.gainOf(node),
+        lerp(
+          swing + bend + idleFloat + s.thrust * 12 * DEG,
+          // In the air: carried a little open, and thrown back by speed.
+          (depth === 0 ? lerp(-4, 54, this.rush) : lerp(-26, -10, this.rush)) * DEG + idleFloat,
+          this.air,
+        ) * Animator.gainOf(node),
       );
+      if (this.air > 0.01 && depth === 0) {
+        _q2.setFromAxisAngle(
+          node.axisSplay, -node.side * lerp(9, 20, this.rush) * DEG * this.air,
+        );
+        _q.multiply(_q2);
+      }
 
       /*
        * And the shoulder's other two axes, exactly as the hip's.
@@ -1364,7 +1483,28 @@ export class Animator {
         this._aimQuat(node, s.aimDir, s.bodyQ, _q2);
         _q.slerp(_q2, this.aimBlend);
       }
-      node.target.copy(limitQuat(_q, node.part, 95, node));
+      const holds = node.holds;
+      if (this.cut > 0.01 && holds?.has('blade')) {
+        // Up in front, and then all the way round: the shaft hangs straight
+        // down at rest, so turning about it is turning about the vertical.
+        _q2.setFromAxisAngle(
+          node.axisStride,
+          -(depth === 0 ? 58 + 34 * this.cutReach : 46 * (1 - this.cutReach)) * DEG,
+        );
+        if (depth === 0) {
+          _cutQ.setFromAxisAngle(node.axisTwist, this.cutTurn * node.side);
+          _q2.premultiply(_cutQ);
+        }
+        _q.slerp(_q2, this.cut);
+      } else if (holds?.has(this.activeWeapon)) {
+        // The kick of a shot, gone in a tenth of a second.
+        const kick = Math.max(0, this.firePulse - 0.6) / 0.4;
+        if (kick > 0) {
+          _q2.setFromAxisAngle(node.axisStride, -kick * (depth === 0 ? 11 : 17) * DEG);
+          _q.premultiply(_q2);
+        }
+      }
+      node.target.copy(limitQuat(_q, node.part, this.cut > 0.01 && holds?.has('blade') ? 150 : 95, node));
     }
   }
 
@@ -1685,9 +1825,9 @@ export class Animator {
   /** Slew every joint toward its target so nothing ever pops. */
   _commit(dt) {
     for (const node of this.rig.joints) {
-      const base = clamp01(
-        1 - Math.pow(0.0008, dt * (node.part.boneType === 'leg' ? LEG_SLEW : 1.0)),
-      );
+      const quick = node.part.boneType === 'leg' ? LEG_SLEW
+        : this.cut > 0.01 && node.holds?.has('blade') ? lerp(1, CUT.slew, this.cut) : 1;
+      const base = clamp01(1 - Math.pow(0.0008, dt * quick));
       // The slew runs on the animator's OWN copy of the pose, and the joint
       // is then set from it. Anything that adjusts a joint afterwards —
       // foot planting does — would otherwise be slewed from next frame, so
@@ -1695,8 +1835,35 @@ export class Animator {
       // is a feedback loop with a frame of lag in it, which is a shake.
       const pose = node.poseQ ?? (node.poseQ = node.joint.quaternion.clone());
       pose.slerp(node.target, Animator.followOf(node, dt, base));
-      node.joint.quaternion.copy(pose);
+      if (node.socket) this._shoulder(node, pose);
+      else node.joint.quaternion.copy(pose);
     }
+  }
+
+  /** Split one arm's pose between the shoulder it hangs from and itself. */
+  _shoulder(node, pose) {
+    const { side, socket } = node;
+    node.joint.quaternion.copy(_rest).slerp(pose, 1 - SHOULDER.share);
+
+    const armed = node.holds?.has(this.activeWeapon);
+    const kick = armed && this.cut < 0.01 ? Math.max(0, this.firePulse - 0.4) / 0.6 : 0;
+    const lift = SHOULDER.breath * Math.sin(this.time * 1.7 + (side > 0 ? 0 : 0.5))
+      + SHOULDER.shrug * this.rush - SHOULDER.drop * this.landPulse;
+    // About the bone's own axes, so it means the same on whichever side of
+    // the machine this is, and however the block it is on was turned.
+    _q.setFromAxisAngle(node.axisSplay, -side * lift * DEG);
+    _sq.setFromAxisAngle(node.axisStride, SHOULDER.kick * kick * DEG);
+    _q.multiply(_sq);
+    _sq.setFromAxisAngle(node.axisTwist, -side * (node.swing ?? 0) * SHOULDER.lead * (1 - this.air));
+    _q.multiply(_sq);
+    _sq.copy(_rest).slerp(pose, SHOULDER.share);
+    _q.multiply(_sq);
+
+    // Out of the bone's frame and into the shoulder's.
+    const root = node.group.quaternion;
+    _sq.copy(root).invert();
+    socket.group.quaternion.copy(root).multiply(_q).multiply(_sq);
+    seatSocket(socket);
   }
 
   /**

@@ -288,7 +288,10 @@ describe('free placement', () => {
     const mesh = rig.nodes.get(b.id).mesh;
     expect(mesh.scale.toArray()).toEqual([2, 0.5, 1]);
     expect(mesh.position.toArray()).toEqual([-1, -0.25, -0.5]);
-    expect(mesh.geometry).toBe(b.vox.geometry(a.palette));
+    const { geometry } = mesh;
+    a.setSize(b.id, [2, 0.5, 1]);
+    rig.refreshBlock(b.id);
+    expect(mesh.geometry).toBe(geometry);
   });
 });
 
@@ -984,6 +987,38 @@ describe('Rig lifecycle', () => {
   it('makeBodyMaterial uses vertex colours', () => {
     const m = makeBodyMaterial();
     expect(m.vertexColors).toBe(true);
-    expect(m.flatShading).toBe(true);
+    expect(m.flatShading, 'a curve is drawn as one').toBe(false);
+  });
+});
+
+describe('the feet a preset stands on', () => {
+  const footed = Object.entries(PRESETS).map(([id, p]) => [id, new Rig(p.build())])
+    .filter(([, rig]) => [...rig.nodes.values()].some((n) => n.part.name === 'FOOT' || n.part.label === 'FOOT'));
+
+  it('are flat on the floor, toes to the front', () => {
+    expect(footed.length).toBeGreaterThan(8);
+    for (const [id, rig] of footed) {
+      rig.root.updateMatrixWorld(true);
+      for (const n of rig.nodes.values()) {
+        if (n.part.name !== 'FOOT' && n.part.label !== 'FOOT') continue;
+        const q = n.group.getWorldQuaternion(new THREE.Quaternion());
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+        expect(Math.abs(up.y), `${id}: level`).toBeGreaterThan(0.995);
+      }
+    }
+  });
+
+  it('and nothing on the leg is lower than they are', () => {
+    // The sole is taken to be the lowest thing on the machine, and the
+    // length of a stride is worked out from where the sole is.
+    for (const [id, rig] of footed) {
+      rig.root.updateMatrixWorld(true);
+      let foot = Infinity;
+      for (const n of rig.nodes.values()) {
+        if (n.part.name !== 'FOOT' && n.part.label !== 'FOOT') continue;
+        foot = Math.min(foot, new THREE.Box3().setFromObject(n.mesh, true).min.y);
+      }
+      expect(foot - rig.restLowestY, id).toBeLessThan(0.12);
+    }
   });
 });
