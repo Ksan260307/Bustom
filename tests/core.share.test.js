@@ -26,6 +26,31 @@ describe('share codes', () => {
     expect(computeStats(back).durability).toBe(computeStats(a).durability);
   });
 
+  it('puts every part back within a millimetre of where it was', async () => {
+    // A code leaves out what the other end would not miss: the last twelve
+    // digits of an angle, and every setting nobody has touched. MYRIAPOD is
+    // the one with the longest chains for that to add up along.
+    const a = PRESETS.myriapod.build();
+    const back = await decodeShare(await encodeShare(a));
+    for (const [id, p] of a.parts) {
+      const q = back.get(id);
+      expect(q?.kind, id).toBe(p.kind);
+      if (!p.mount) continue;
+      p.mount.pos.forEach((v, i) => expect(Math.abs(q.mount.pos[i] - v), id).toBeLessThan(6e-4));
+      expect(Math.hypot(...q.mount.rot), `${id} is a whole turn`).toBeCloseTo(1, 9);
+      const off = Math.abs(p.mount.rot.reduce((n, v, i) => n + v * q.mount.rot[i], 0));
+      expect(2 * Math.acos(Math.min(1, off)), `${id} faces the same way`).toBeLessThan(5e-4);
+      if (p.kind === 'bone') {
+        expect(q.custom, id).toEqual(p.custom);
+        expect(q.follow, id).toEqual(p.follow);
+        expect(q.weapon, id).toEqual(p.weapon);
+        for (const k of ['limit', 'limitBack', 'limitMode', 'hinge', 'invert', 'link']) {
+          expect(q[k], `${id} ${k}`).toEqual(p[k]);
+        }
+      }
+    }
+  });
+
   it('keeps everything that makes a build what it is', async () => {
     const a = PRESETS.biped.build();
     // By name, not by size: picking a part out by how wide it happens to be
@@ -307,7 +332,14 @@ describe('sending a machine and getting it back', () => {
     const back = await decodeShare(await encodeShare(before));
     expect(back.name).toBe(before.name);
     expect(back.parts.size).toBe(before.parts.size);
-    expect(JSON.stringify(back.toJSON())).toBe(JSON.stringify(before.toJSON()));
+    // To a tenth of a millimetre, a hundredth of a degree. Where its parts
+    // are is a separate question: see "puts every part back".
+    const settings = (a) => JSON.stringify(
+      a.toJSON().parts.map(({ mount, ...rest }) => ({ ...rest, on: mount ? Object.keys(mount) : null })),
+      (_, v) => (typeof v === 'number' ? Math.round(v * 1e3) / 1e3 : v),
+    );
+    expect(settings(back)).toBe(settings(before));
+    expect(back.toJSON().palette).toEqual(before.toJSON().palette);
   });
 
   it('survives every machine on the roster', async () => {
