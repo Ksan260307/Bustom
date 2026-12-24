@@ -107,14 +107,23 @@ export class Ribbon {
         uColor: { value: new THREE.Color(0xffffff) },
         uOpacity: { value: 0.5 },
         uWidth: { value: 0.2 },
+        uSheet: { value: 0 },
       },
       vertexShader: /* glsl */`
         attribute vec3 along;
         attribute vec2 edge;
         uniform float uWidth;
+        uniform float uSheet;
         varying vec2 vEdge;
         void main() {
           vEdge = edge;
+          if (uSheet > 0.5) {
+            // Off an edge rather than a point: where each side goes is known,
+            // and turning it to face somebody would only bend it.
+            gl_Position = projectionMatrix * modelViewMatrix
+              * vec4(position + along * edge.x, 1.0);
+            return;
+          }
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vec3 side = cross((modelViewMatrix * vec4(along, 0.0)).xyz, mv.xyz);
           float len = length(side);
@@ -129,8 +138,12 @@ export class Ribbon {
         uniform float uOpacity;
         varying vec2 vEdge;
         void main() {
-          float across = 1.0 - vEdge.x * vEdge.x;
-          float young = 1.0 - vEdge.y;
+          // Held to what the vertices said. On a sliver thinner than a pixel
+          // these are worked out for a point off the triangle altogether, and
+          // a big negative number squared is a big bright one: a sword leaving
+          // its resting place left a row of white holes hanging behind it.
+          float across = max(0.0, 1.0 - vEdge.x * vEdge.x);
+          float young = clamp(1.0 - vEdge.y, 0.0, 1.0);
           // Burning for the first stretch, smoke after that.
           vec3 hot = mix(uColor, vec3(1.0), smoothstep(0.75, 1.0, young) * 0.7);
           float a = across * across * (0.18 * young + 0.82 * pow(young, 3.0)) * uOpacity;
@@ -146,11 +159,19 @@ export class Ribbon {
     this.mesh.visible = false;
   }
 
-  /** Lay the whole trail on one point, so a new shot has no old tail. */
-  start(at, color, width) {
+  /**
+   * Lay the whole trail on one point, so a new shot has no old tail. Given
+   * `half` of an edge it is a sheet coming off that edge, not a ribbon.
+   */
+  start(at, color, width, half = null) {
+    this.mat.uniforms.uSheet.value = half ? 1 : 0;
     const p = this.at.array;
-    for (let i = 0; i < p.length; i += 3) { p[i] = at.x; p[i + 1] = at.y; p[i + 2] = at.z; }
-    this.along.array.fill(0);
+    const d = this.along.array;
+    d.fill(0);
+    for (let i = 0; i < p.length; i += 3) {
+      at.toArray(p, i);
+      half?.toArray(d, i);
+    }
     this.at.needsUpdate = true;
     this.along.needsUpdate = true;
     this.mat.uniforms.uColor.value.setHex(color);
@@ -159,7 +180,10 @@ export class Ribbon {
     return this;
   }
 
-  /** The thing pulling it is here now, going that way. */
+  /**
+   * The thing pulling it is here now, going that way. For a sheet, `velocity`
+   * is not a direction but half of the edge it is coming off.
+   */
   push(at, velocity, opacity) {
     const p = this.at.array;
     const d = this.along.array;

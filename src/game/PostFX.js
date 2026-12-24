@@ -125,13 +125,18 @@ void main() {
     float streak = hash(vec2(floor(ang * 190.0), floor(uTime * 14.0)));
     float band = smoothstep(0.80, 1.35, r);
     float line = smoothstep(0.93, 1.0, streak) * band * uLines;
-    col += vec3(0.55, 0.78, 1.0) * line * 0.32;
+    col += vec3(0.62, 0.90, 0.94) * line * 0.22;
   }
 
   // --- jerk grain
+  //
+  // On the light that is there, and by the pixel. It was ADDED, a tenth of
+  // full white over a night scene, and rolled from the screen position times
+  // a number that beat against the pixel grid: every dash laid diagonal
+  // hatching over the whole picture, floor and sky and all.
   if (uNoise > 0.001) {
-    float n = hash(uv * 512.0 + uTime * 60.0) - 0.5;
-    col += n * uNoise * 0.09;
+    float n = hash(gl_FragCoord.xy + floor(fract(uTime) * 30.0) * vec2(37.0, 17.0)) - 0.5;
+    col *= 1.0 + n * uNoise * 0.22;
   }
 
   // --- impact flash: the picture is overexposed, not painted over.

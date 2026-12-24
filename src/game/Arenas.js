@@ -300,26 +300,31 @@ export const ARENAS = {
     ambient: 1.1,
     key: 3.1,
     ceiling: 95,
-    sky: { top: '#03050a', horizon: '#0a1220', glow: '#183246', bottom: '#05070c' },
+    /*
+     * Violet, because nothing else on the field is. Your lights are green,
+     * theirs are red, and this place was blue on blue on blue: a dark
+     * machine in front of it was a hole in the wallpaper.
+     */
+    sky: { top: '#04040a', horizon: '#150f26', glow: '#46284e', bottom: '#06050a' },
     // What the metal reflects. The painted sky above is what the camera
     // sees; a gradient has no shapes in it, and a reflection is shapes.
     reflects: 'dikhololo_night',
     fog: 0.0062,
-    fogColor: 0x0b1521,
-    ground: 0x19212e,
-    grid: 0x4f9fd0,
-    accent: 0x3fa0dd,
+    fogColor: 0x140f20,
+    ground: 0x211f2c,
+    grid: 0x8a78d0,
+    accent: 0x9a86ff,
     backdrop: {
       // The sky, photographed. Tinted to this arena's own gradient, so
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'kloppenheim_02_puresky',
-      ridge: 'compound', ridgeColor: 0x2c5f8a, ridgeCount: 34, ridgeOpacity: 0.42,
+      ridge: 'compound', ridgeColor: 0x5f4290, ridgeCount: 34, ridgeOpacity: 0.42,
     },
     floor: 'concrete',
     floorScale: 30,
     skin: 'panels',
-    skinColor: 0x2b3646,
+    skinColor: 0x2f2d40,
     prop: 'block',
     // A knot in the middle worth holding, a broken ring at mid-distance to
     // fight your way through, and two long stacks that give the place a

@@ -162,6 +162,13 @@ export class SortieScreen {
     return this;
   }
 
+  /** A sketch at once, and the photograph over it when that is ready. */
+  _portrait(json, px) {
+    const canvas = machinePortrait(json, px);
+    this.app.studio?.request(json, canvas);
+    return canvas;
+  }
+
   /** The machine that would go out right now. */
   get machine() {
     return this.picked ? Assembly.fromJSON(this.picked) : this.app.mainAssembly;
@@ -189,7 +196,7 @@ export class SortieScreen {
     const s = computeStats(asm);
     const doc = this.picked ?? asm.toJSON();
 
-    this.portraitEl.replaceChildren(machinePortrait(doc, 116));
+    this.portraitEl.replaceChildren(this._portrait(doc, 116));
 
     // Where it came from. A run fought with the wrong machine is a run
     // wasted, and "the one on the bench" and "the one I saved as ACE" are
@@ -316,7 +323,7 @@ export class SortieScreen {
           : label,
         onClick: () => this.pick(json, from),
       },
-        machinePortrait(json, 52),
+        this._portrait(json, 52),
         h('span', { class: 'pl' }, label),
         h('span', { class: 'ps' }, sub),
         c ? h('span', { class: 'pstats' },

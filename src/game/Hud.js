@@ -17,12 +17,25 @@ import { t } from '../ui/i18n.js';
 // ============================================================
 //  HUD : the lock-on reticle and the telemetry strip.
 //
-//  The reticle is deliberately a single thin blue circle. Everything
-//  else around it — ticks, lead dot, acquisition ring — is thinner
-//  still, so the circle stays the thing you actually read.
+//  Thin lines and points, and one colour of light: the menus' own. The
+//  ring round the thing you are aiming at is the brightest line on the
+//  glass, so that it stays the thing you actually read.
 // ============================================================
 
 const _ndc = new THREE.Vector3();
+
+/** What the read-out is written in: pale ice, and one light. */
+const INK = '#e2f8f5';
+const DIM = '#9cc4c4';
+const ENERGY = '#5ff0dc';
+const GOOD = '#a4ffd2';
+const GOLD = '#ffd166';
+const WARM = '#ff9a5c';
+const HOT = '#ff6a4a';
+
+/** The face the menus are set in. It used to be whatever the machine had. */
+const FACE = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+const type = (weight, px) => `${weight} ${px}px ${FACE}`;
 
 /**
  * How far down the run's read-out starts.
@@ -72,6 +85,55 @@ const MAP = { size: 132, margin: 18, reach: 1.12 };
 /** A packed colour and an opacity, as something a canvas will take. */
 function css(hex, alpha = 1) {
   return `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
+}
+
+/** A shard: the shape everything small on this read-out is made of. */
+function shard(ctx, x, y, w, h = w) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - h);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x - w, y);
+  ctx.closePath();
+}
+
+/** A box with two corners off, the same two as every panel in the menus. */
+function cutBox(ctx, x, y, w, h, c) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w - c, y);
+  ctx.lineTo(x + w, y + c);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + c, y + h);
+  ctx.lineTo(x, y + h - c);
+  ctx.closePath();
+}
+
+/** A bar that leans the way the machine does: what is left, over what fits. */
+function gauge(ctx, x, y, w, h, frac, color, alpha = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.transform(1, 0, -0.8, 1, 0, 0);
+  ctx.globalAlpha = 0.18 * alpha;
+  ctx.fillStyle = INK;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 0.95 * alpha;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, w * clamp01(frac), h);
+  ctx.restore();
+}
+
+/** A hairline that starts somewhere and fades out on its way. */
+function fadeLine(ctx, x0, y0, x1, y1, color, alpha) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, css(color, alpha));
+  g.addColorStop(1, css(color, 0));
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
 }
 
 export class Hud {
@@ -339,7 +401,7 @@ export class Hud {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
+    ctx.fillStyle = 'rgba(2, 8, 10, 0.58)';
     ctx.fill();
     // Everything below is clipped to the dial, so a piece of cover half off
     // the edge is cut rather than drawn into the middle of the screen.
@@ -397,14 +459,14 @@ export class Hud {
       place(target.position.x, target.position.z, at);
       const locked = s.lock?.robot === target;
       const seat = s.match ? (target.seat ?? -1) : -1;
-      ctx.fillStyle = locked ? '#ffd166' : (seat >= 0 ? seatColor(seat) : '#ff6a5c');
+      ctx.fillStyle = locked ? GOLD : (seat >= 0 ? seatColor(seat) : HOT);
       ctx.beginPath();
       ctx.arc(at[0], at[1], locked ? 4.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // ---- and the player, always in the middle, always pointing up
-    ctx.fillStyle = s.match ? seatColor(s.match.seat) : '#8ae8ff';
+    ctx.fillStyle = s.match ? seatColor(s.match.seat) : ENERGY;
     ctx.beginPath();
     ctx.moveTo(cx, cy - 6);
     ctx.lineTo(cx + 4.2, cy + 4.5);
@@ -415,12 +477,25 @@ export class Hud {
 
     ctx.restore();
 
-    // The rim, outside the clip so it is a full circle.
-    ctx.strokeStyle = 'rgba(150, 180, 210, 0.4)';
+    // The rim, outside the clip: a hairline all the way round, and two arcs
+    // of it lit, open at the top where the machine is facing.
+    ctx.strokeStyle = ENERGY;
+    ctx.globalAlpha = 0.28;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.arc(cx, cy, R, 0, TAU);
     ctx.stroke();
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.6;
+    for (const side of [0.12, 0.62]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 4, -Math.PI / 2 + side * TAU, -Math.PI / 2 + (side + 0.26) * TAU);
+      ctx.stroke();
+    }
+    ctx.fillStyle = INK;
+    shard(ctx, cx, cy - R - 3, 2.4, 6);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -457,7 +532,7 @@ export class Hud {
       const py = cy + dy * at;
 
       ctx.globalAlpha = 0.7;
-      ctx.strokeStyle = '#ff6a5c';
+      ctx.strokeStyle = HOT;
       ctx.lineWidth = 2;
       ctx.beginPath();
       const a = Math.atan2(dy, dx);
@@ -481,12 +556,12 @@ export class Hud {
     const gap = 178;
     const keep = offer.kind === 'upgrade';
     const x0 = this.w / 2 - ((offer.choices.length - 1) * gap) / 2;
-    const accent = keep ? '#8effc9' : '#4fd2ff';
+    const accent = keep ? GOOD : ENERGY;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.globalAlpha = keep ? 0.95 : 0.5;
-    ctx.fillStyle = keep ? accent : '#9fc4dd';
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = keep ? accent : DIM;
+    ctx.font = type(600, 10);
     // Told apart from the ordinary break, because it is not one: this is
     // the only thing in a run that is still there in the next place.
     ctx.fillText(keep ? 'UPGRADE - KEEP ONE FOR THE RUN' : 'CHOOSE ONE', this.w / 2, y - 64);
@@ -507,8 +582,8 @@ export class Hud {
     if (player?.maxHp) {
       const left = clamp01(player.hp / player.maxHp);
       ctx.globalAlpha = 0.95;
-      ctx.fillStyle = left > 0.6 ? '#8effc9' : left > 0.3 ? '#ffd166' : '#ff6a5c';
-      ctx.font = '700 15px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = left > 0.6 ? GOOD : left > 0.3 ? GOLD : HOT;
+      ctx.font = type(700, 15);
       ctx.fillText(`HULL ${Math.round(player.hp)} / ${player.maxHp}`, this.w / 2, y - 38);
     }
 
@@ -516,24 +591,25 @@ export class Hud {
       const x = x0 + i * gap;
       // A plate behind each: three lines of loose text over a burning arena
       // is nine things to find rather than three.
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = '#070d16';
-      ctx.fillRect(x - 82, y - 29, 164, 65);
-      ctx.globalAlpha = 0.5;
+      cutBox(ctx, x - 82, y - 29, 164, 65, 11);
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = '#030b0d';
+      ctx.fill();
+      ctx.globalAlpha = 0.6;
       ctx.strokeStyle = accent;
       ctx.lineWidth = 1;
-      ctx.strokeRect(x - 82 + 0.5, y - 29 + 0.5, 163, 64);
+      ctx.stroke();
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = accent;
-      ctx.font = '700 15px ui-monospace, Menlo, Consolas, monospace';
+      ctx.font = type(700, 15);
       ctx.fillText(`${i + 1}`, x, y - 12);
       ctx.globalAlpha = 0.95;
-      ctx.fillStyle = '#dff0ff';
-      ctx.font = '700 17px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = INK;
+      ctx.font = type(700, 17);
       ctx.fillText(t(c.label), x, y + 10);
       ctx.globalAlpha = 0.55;
-      ctx.fillStyle = '#9fc4dd';
-      ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = DIM;
+      ctx.font = type(600, 10);
       ctx.fillText(t(c.note), x, y + 26);
     });
     ctx.restore();
@@ -652,7 +728,7 @@ export class Hud {
 
       ctx.save();
       ctx.globalAlpha = (1 - k) ** 1.6 * (0.4 + hrt.weight * 0.6);
-      ctx.strokeStyle = '#ff6a5c';
+      ctx.strokeStyle = HOT;
       ctx.lineWidth = 3 + hrt.weight * 5;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -685,8 +761,8 @@ export class Hud {
     // The clock.
     const secs = Math.ceil(m.secondsLeft);
     const low = m.phase === 'live' && secs <= 15;
-    ctx.font = '700 28px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = low ? '#ff8a5c' : '#dff0ff';
+    ctx.font = type(700, 28);
+    ctx.fillStyle = low ? WARM : INK;
     ctx.globalAlpha = low ? 0.6 + Math.abs(Math.sin(this.time * 6)) * 0.4 : 0.9;
     const mm = Math.floor(secs / 60);
     const ss = `${secs % 60}`.padStart(2, '0');
@@ -703,15 +779,14 @@ export class Hud {
       const baseX = cx + side * (74 + lane * 46);
       for (let i = 0; i < m.wins; i++) {
         const x = baseX + (i - (m.wins - 1) / 2) * (pip + gap);
-        ctx.beginPath();
-        ctx.arc(x, top + 16, pip / 2, 0, TAU);
+        shard(ctx, x, top + 16, pip / 2, pip * 0.8);
         ctx.fillStyle = i < m.score[seat] ? seatColor(seat) : '#2a3a48';
         ctx.fill();
       }
       const label = m.names?.[seat] ?? `P${seat + 1}`;
-      ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+      ctx.font = type(600, 9);
       ctx.globalAlpha = seat === m.watching ? 0.95 : 0.5;
-      ctx.fillStyle = seat === m.seat ? seatColor(seat) : '#dff0ff';
+      ctx.fillStyle = seat === m.seat ? seatColor(seat) : INK;
       ctx.fillText(label.slice(0, 10), baseX, top + 34);
     }
 
@@ -727,8 +802,8 @@ export class Hud {
     }
     if (banner) {
       ctx.globalAlpha = 0.95;
-      ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillStyle = '#ffd166';
+      ctx.font = type(700, 22);
+      ctx.fillStyle = GOLD;
       ctx.fillText(banner, cx, this.h * 0.42);
     }
 
@@ -736,8 +811,8 @@ export class Hud {
     // doing, or the HUD is quietly about a machine that is not yours.
     if (m.spectating) {
       ctx.globalAlpha = 0.8;
-      ctx.font = '600 11px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillStyle = '#ffd166';
+      ctx.font = type(600, 11);
+      ctx.fillStyle = GOLD;
       ctx.fillText(
         `SPECTATING ${m.names?.[m.watching] ?? `P${m.watching + 1}`}  ←/→`,
         cx, this.h - 26,
@@ -762,7 +837,7 @@ export class Hud {
     const acc = p.fired > 0 ? Math.round((p.landed / p.fired) * 100) : null;
     ctx.save();
     ctx.translate(0, missionTop(inset));
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 9);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const sec = Math.max(0, Math.floor(p.seconds));
@@ -774,9 +849,9 @@ export class Hud {
     ];
     let y = 0;
     for (const [k, v] of rows) {
-      ctx.fillStyle = 'rgba(159,196,221,0.5)';
+      ctx.fillStyle = css(0x9cc4c4, 0.62);
       ctx.fillText(k, 22, 26 + y);
-      ctx.fillStyle = 'rgba(223,240,255,0.9)';
+      ctx.fillStyle = INK;
       ctx.fillText(v, 22 + 58, 26 + y);
       y += 14;
     }
@@ -792,12 +867,13 @@ export class Hud {
     const pad = 22;
     ctx.save();
     ctx.translate(0, missionTop(inset));
+    fadeLine(ctx, pad - 9.5, pad - 6, pad - 9.5, pad + 96, 0x5ff0dc, 0.8);
 
     // ---- wave and what is left of it, top left
     ctx.textAlign = 'left';
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#9fc4dd';
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = DIM;
+    ctx.font = type(600, 9);
     // Which rung of the ladder, and how many there are. A run is a walk
     // through the places now, and how far along that walk you are is the
     // thing a player wants to know that the wave number cannot tell them.
@@ -814,27 +890,27 @@ export class Hud {
       ctx.globalAlpha = 0.8;
       ctx.fillStyle = '#ffb37a';
       ctx.fillText(`${m.difficulty}  ×${m.power.toFixed(1)}`, pad, pad + 64);
-      ctx.fillStyle = '#9fc4dd';
+      ctx.fillStyle = DIM;
     }
     // What this run has been given so far.
     (m.taken ?? []).forEach((u, i) => {
       ctx.globalAlpha = 0.72;
-      ctx.fillStyle = '#8effc9';
+      ctx.fillStyle = GOOD;
       ctx.fillText(u.count > 1 ? `${t(u.label)} ×${u.count}` : t(u.label), pad, pad + 82 + i * 13);
-      ctx.fillStyle = '#9fc4dd';
+      ctx.fillStyle = DIM;
     });
     ctx.globalAlpha = 0.95;
-    ctx.fillStyle = '#dff0ff';
-    ctx.font = '700 26px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = INK;
+    ctx.font = type(700, 26);
     ctx.fillText(String(m.wave).padStart(2, '0'), pad, pad + 30);
 
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 10);
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#9fc4dd';
+    ctx.fillStyle = DIM;
     ctx.fillText('LEFT', pad + 58, pad + 18);
     ctx.globalAlpha = 0.95;
-    ctx.fillStyle = m.remaining > 0 ? '#dff0ff' : '#8effc9';
-    ctx.font = '700 16px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = m.remaining > 0 ? INK : GOOD;
+    ctx.font = type(700, 16);
     ctx.fillText(String(m.remaining), pad + 58, pad + 34);
 
     // ---- score and lives, under the wave rather than across the screen
@@ -844,12 +920,12 @@ export class Hud {
     const rx = pad + 204;
     ctx.textAlign = 'right';
     ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#9fc4dd';
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = DIM;
+    ctx.font = type(600, 9);
     ctx.fillText('SCORE', rx, pad + 4);
     ctx.globalAlpha = 0.95;
-    ctx.fillStyle = '#dff0ff';
-    ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = INK;
+    ctx.font = type(700, 22);
     ctx.fillText(m.score.toLocaleString('en-US'), rx, pad + 28);
 
     // Lives are pips rather than a number: how many tries you have left is
@@ -858,11 +934,10 @@ export class Hud {
     for (let i = 0; i < Math.max(pips, 3); i++) {
       const on = i < pips;
       ctx.globalAlpha = on ? 0.95 : 0.22;
-      ctx.fillStyle = '#4fd2ff';
-      ctx.strokeStyle = '#9fc4dd';
+      ctx.fillStyle = ENERGY;
+      ctx.strokeStyle = DIM;
       ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(rx - i * 13 - 4, pad + 42, 4, 0, TAU);
+      shard(ctx, rx - i * 12 - 4, pad + 43, 3.4, 6);
       if (on) ctx.fill(); else ctx.stroke();
     }
 
@@ -878,9 +953,20 @@ export class Hud {
       const a = clamp01(m.bannerFade ?? 1);
       ctx.textAlign = 'center';
       ctx.globalAlpha = a * 0.95;
-      ctx.fillStyle = '#dff0ff';
-      ctx.font = '700 34px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = INK;
+      ctx.font = type(400, 34);
       ctx.fillText(m.banner, this.w / 2, this.h * 0.3);
+      // Struck out to both sides as it arrives, and gone with it.
+      const half = ctx.measureText(m.banner).width / 2 + 26;
+      const run = 60 + 220 * (1 - (1 - a) ** 2);
+      const at = this.h * 0.3 - 12;
+      for (const side of [1, -1]) {
+        ctx.globalAlpha = a;
+        fadeLine(ctx, this.w / 2 + side * half, at, this.w / 2 + side * (half + run), at, 0x5ff0dc, 0.9);
+        ctx.fillStyle = ENERGY;
+        shard(ctx, this.w / 2 + side * (half - 6), at, 7, 2.4);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -900,10 +986,10 @@ export class Hud {
     ctx.textAlign = 'center';
     // Goes out rather than off: the last second of it is a warning.
     ctx.globalAlpha = 0.35 + 0.6 * clamp01(left * 4);
-    ctx.fillStyle = '#ffd166';
-    ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = GOLD;
+    ctx.font = type(700, 22);
     ctx.fillText(`${m.chain} CHAIN`, x, y);
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 10);
     ctx.fillText(`SCORE ×${m.chainWorth.toFixed(2)}`, x, y + 15);
     const w = 120 * left;
     ctx.fillRect(x - w / 2, y + 22, w, 2);
@@ -925,7 +1011,7 @@ export class Hud {
     let y = top;
 
     ctx.save();
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 10);
     ctx.textAlign = 'left';
 
     for (const w of list) {
@@ -935,22 +1021,21 @@ export class Hud {
       const fade = on ? 1 : 0.42;
 
       if (on) {
-        ctx.globalAlpha = 0.12;
-        ctx.fillStyle = hex;
-        ctx.fillRect(x - 5, y - 13, 168, rowH - 2);
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = hex;
-        ctx.fillText('\u25B8', x - 6, y);
+        const g = ctx.createLinearGradient(x, 0, x + 178, 0);
+        g.addColorStop(0, css(w.color, 0.42));
+        g.addColorStop(1, css(w.color, 0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y - 13, 178, rowH - 2);
       }
 
-      ctx.globalAlpha = 0.9 * fade;
-      ctx.fillStyle = hex;
-      ctx.beginPath();
-      ctx.arc(x + 8, y - 3, on ? 3.5 : 2.6, 0, TAU);
+      ctx.globalAlpha = 0.95 * fade;
+      ctx.fillStyle = on ? INK : hex;
+      shard(ctx, x, y - 4, on ? 3 : 2.2, on ? 10 : 4.5);
       ctx.fill();
 
       ctx.globalAlpha = (on ? 0.95 : 0.55) * 1;
-      ctx.fillStyle = '#dff0ff';
+      ctx.fillStyle = INK;
       ctx.fillText(t(w.label), x + 18, y);
 
       if (w.melee) {
@@ -973,27 +1058,16 @@ export class Hud {
          */
         const bw = 62;
         const heat = clamp01(w.gauge);
-        ctx.globalAlpha = 0.2 * fade;
-        ctx.fillStyle = '#dff0ff';
-        ctx.fillRect(x + 100, y - 7, bw, 5);
-        ctx.globalAlpha = 0.9 * fade;
         // Its own colour while there is room, and the warning colour as it
         // runs out — the same reading as a magazine, in the unit this
         // weapon actually spends.
-        ctx.fillStyle = heat < 0.25 ? '#ff8a5c' : hex;
-        ctx.fillRect(x + 100, y - 7, bw * heat, 5);
+        gauge(ctx, x + 100, y - 6.5, bw, 4, heat, heat < 0.25 ? WARM : hex, fade);
       } else if (w.reloading) {
         // The bar IS the wait: no number, just the thing filling back up.
-        const bw = 62;
-        ctx.globalAlpha = 0.2 * fade;
-        ctx.fillStyle = '#dff0ff';
-        ctx.fillRect(x + 100, y - 7, bw, 5);
-        ctx.globalAlpha = 0.9 * fade;
-        ctx.fillStyle = hex;
-        ctx.fillRect(x + 100, y - 7, bw * clamp01(w.reloadFrac), 5);
+        gauge(ctx, x + 100, y - 6.5, 62, 4, w.reloadFrac, hex, fade);
       } else {
         ctx.globalAlpha = 0.95 * fade;
-        ctx.fillStyle = w.ammo > 0 ? '#dff0ff' : '#ff8a5c';
+        ctx.fillStyle = w.ammo > 0 ? INK : WARM;
         ctx.fillText(`${w.ammo}`.padStart(2, ' '), x + 100, y);
         ctx.globalAlpha = 0.4 * fade;
         ctx.fillText(`/${w.max}`, x + 116, y);
@@ -1006,11 +1080,11 @@ export class Hud {
       const a = clamp01(this.weaponFlash / 0.5);
       ctx.globalAlpha = a * 0.9;
       ctx.textAlign = 'center';
-      ctx.font = '700 15px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillStyle = '#dff0ff';
+      ctx.font = type(700, 15);
+      ctx.fillStyle = INK;
       ctx.fillText(this.weaponFlashLabel, this.w / 2, this.h * 0.62);
       ctx.globalAlpha = a * 0.4;
-      ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+      ctx.font = type(600, 9);
       ctx.fillText('WEAPON', this.w / 2, this.h * 0.62 - 16);
     }
 
@@ -1026,12 +1100,20 @@ export class Hud {
       if (p.behind) continue;
       const r = this._screenRadius(target, s.camera, p);
       ctx.save();
-      ctx.globalAlpha = 0.22;
-      ctx.strokeStyle = LOCK_COLOR;
+      // Its four points and nothing between them: a closed ring round every
+      // machine on the field was the busiest thing on the glass.
+      const k = Math.max(11, r * 0.72);
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = HOT;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, Math.max(9, r * 0.55), 0, TAU);
-      ctx.stroke();
+      for (const [ux, uy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const wing = Math.min(7, k * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(p.x + ux * (k - wing) + uy * wing, p.y + uy * (k - wing) + ux * wing);
+        ctx.lineTo(p.x + ux * k, p.y + uy * k);
+        ctx.lineTo(p.x + ux * (k - wing) - uy * wing, p.y + uy * (k - wing) - ux * wing);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -1066,29 +1148,36 @@ export class Hud {
       ctx.stroke();
     }
 
-    // --- the circle. Thin, blue, unadorned.
+    // --- the ring, in three pieces, turning. Thin, and lit.
+    const spin = this.time * 0.55;
     ctx.globalAlpha = ease;
     ctx.strokeStyle = LOCK_COLOR;
     ctx.lineWidth = 1.35;
     ctx.shadowColor = LOCK_COLOR;
     ctx.shadowBlur = 9;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, TAU);
-    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i * TAU) / 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, a, a + TAU / 3 - 0.34);
+      ctx.stroke();
+    }
     ctx.shadowBlur = 0;
 
-    // --- four ticks, slowly counter-rotating
-    const spin = this.time * 0.55;
-    ctx.lineWidth = 1;
-    ctx.globalAlpha = ease * 0.9;
+    // --- four points closing on it, which is what says LOCKED at a glance:
+    // they come in from outside as it is taken and stand there once it is.
+    ctx.globalAlpha = ease * 0.95;
+    ctx.fillStyle = LOCK_COLOR;
     for (let i = 0; i < 4; i++) {
-      const a = spin + (i * TAU) / 4;
-      const inner = r * 1.16;
-      const outer = r * 1.16 + 7;
+      const a = Math.PI / 4 + (i * TAU) / 4;
+      const near = r * lerp(2.1, 1.02, ease);
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
       ctx.beginPath();
-      ctx.moveTo(p.x + Math.cos(a) * inner, p.y + Math.sin(a) * inner);
-      ctx.lineTo(p.x + Math.cos(a) * outer, p.y + Math.sin(a) * outer);
-      ctx.stroke();
+      ctx.moveTo(p.x + c * near, p.y + sn * near);
+      ctx.lineTo(p.x + c * (near + 13) - sn * 2.6, p.y + sn * (near + 13) + c * 2.6);
+      ctx.lineTo(p.x + c * (near + 13) + sn * 2.6, p.y + sn * (near + 13) - c * 2.6);
+      ctx.closePath();
+      ctx.fill();
     }
 
     // --- a sweeping arc: reads as "tracking", costs one stroke
@@ -1112,8 +1201,7 @@ export class Hud {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 4.5, 0, TAU);
+        shard(ctx, a.x, a.y, 5.5);
         ctx.stroke();
         ctx.fillStyle = LOCK_COLOR;
         ctx.globalAlpha = ease * 0.35;
@@ -1124,7 +1212,7 @@ export class Hud {
     // --- range readout, hung off the circle
     ctx.globalAlpha = ease * 0.85;
     ctx.fillStyle = LOCK_COLOR;
-    ctx.font = '500 11px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(500, 11);
     ctx.textAlign = 'left';
     const range = s.telemetry.range;
     if (Number.isFinite(range)) {
@@ -1138,7 +1226,7 @@ export class Hud {
     if (target.maxHp) {
       const frac = clamp01(target.hp / target.maxHp);
       ctx.globalAlpha = ease * 0.8;
-      ctx.strokeStyle = frac > 0.35 ? LOCK_COLOR : '#ff6a5c';
+      ctx.strokeStyle = frac > 0.35 ? LOCK_COLOR : HOT;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 1.3, -Math.PI * 0.5, -Math.PI * 0.5 + TAU * frac);
@@ -1182,15 +1270,13 @@ export class Hud {
     ctx.globalAlpha = 0.45;
     ctx.strokeStyle = '#04080d';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3.2, 0, TAU);
+    shard(ctx, cx, cy, 4);
     ctx.stroke();
 
-    ctx.globalAlpha = 0.75;
-    ctx.strokeStyle = '#cfe6ff';
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3.2, 0, TAU);
+    shard(ctx, cx, cy, 4);
     ctx.stroke();
 
     // thrust arc around the crosshair — the machine's actual output
@@ -1216,10 +1302,12 @@ export class Hud {
     // when they were not moving at all.
     const across = tel.planarSpeed ?? tel.speed;
     if (across < 22) return;
-    const a = clamp01((across - 22) / 26) * 0.20;
+    // A breath of it. At a fifth, a machine at full speed was flying through
+    // green fog, and full speed is most of a fight.
+    const a = clamp01((across - 22) / 40) * 0.07;
     const g = ctx.createRadialGradient(this.w / 2, this.h / 2, this.h * 0.25, this.w / 2, this.h / 2, this.h * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, `rgba(120,200,255,${a})`);
+    g.addColorStop(1, `rgba(110,240,225,${a})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.w, this.h);
   }
@@ -1232,31 +1320,32 @@ export class Hud {
     const bottom = this.h - pad;
 
     ctx.save();
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 10);
     ctx.textAlign = 'left';
 
     // ---- ABC layer badge
     const bx = pad, by = bottom - 74;
     ctx.globalAlpha = 0.9;
     ctx.strokeStyle = tel.layer.color;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(bx + 0.5, by + 0.5, 40, 40);
     ctx.fillStyle = tel.layer.color;
+    ctx.lineWidth = 1.2;
+    cutBox(ctx, bx + 0.5, by + 0.5, 40, 40, 9);
+    ctx.stroke();
     ctx.globalAlpha = 0.13;
-    ctx.fillRect(bx, by, 41, 41);
+    ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(400, 22);
     ctx.textAlign = 'center';
     ctx.fillText(tel.layer.key, bx + 20, by + 28);
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 9);
     ctx.globalAlpha = 0.65;
     ctx.fillText(t(tel.layer.label), bx + 20, by + 50);
 
     // ---- speed
     ctx.textAlign = 'left';
     ctx.globalAlpha = 0.95;
-    ctx.fillStyle = '#dff0ff';
-    ctx.font = '700 30px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = INK;
+    ctx.font = type(400, 30);
     // The same number the speed lines use: a speedometer that counts a
     // fall is a speedometer nobody can trust.
     const shown = tel.planarSpeed ?? tel.speed;
@@ -1264,7 +1353,7 @@ export class Hud {
     // Measured in the font it was drawn in. It was measured in the next one
     // and doubled, which put the unit on top of the last digit.
     const past = ctx.measureText(shown.toFixed(1)).width;
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 9);
     ctx.globalAlpha = 0.5;
     ctx.fillText('m/s', bx + 56 + past + 5, by + 30);
 
@@ -1273,31 +1362,38 @@ export class Hud {
     // As long as the tank is big. A machine carrying tanks holds more, and a
     // gauge that is always the same width says the opposite — it would look
     // like the fuel simply drains more slowly for no reason.
-    const ex = bx + 56, ey = by + 40, eh = 5;
-    const ew = 172 * Math.min(2, tel.energyCapacity ?? 1);
-    ctx.globalAlpha = 0.25;
-    ctx.fillStyle = '#dff0ff';
-    ctx.fillRect(ex, ey, ew, eh);
-    ctx.globalAlpha = 0.95;
-    ctx.fillStyle = tel.energy > 0.3 ? '#6fe3ff' : '#ff8a5c';
-    ctx.fillRect(ex, ey, ew * clamp01(tel.energy), eh);
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#dff0ff';
-    ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText('EN', ex, ey + 15);
+    const ex = bx + 60;
+    const ey = by + 40;
+    gauge(ctx, ex, ey, 172 * Math.min(2, tel.energyCapacity ?? 1), 5, tel.energy,
+      tel.energy > 0.3 ? ENERGY : WARM);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = INK;
+    ctx.font = type(600, 9);
+    ctx.fillText('EN', ex - 4, ey + 16);
+
+    // ---- and the hull, thinner, over it
+    //
+    // The edge of the screen says how badly it is going without being looked
+    // at, and only below sixty per cent. This is for the other question, the
+    // one asked between fights: how much of it is left.
+    const p = s.player;
+    if (p?.maxHp) {
+      const left = clamp01(p.hp / p.maxHp);
+      gauge(ctx, ex + 3, ey - 4.5, 172, 2.5, left, left > 0.6 ? INK : left > 0.3 ? GOLD : HOT);
+    }
 
     // ---- right-hand diagnostics
     ctx.textAlign = 'right';
     const rx = this.w - pad;
     const rows = this.debugRows(s);
-    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = type(600, 10);
     rows.forEach(([k, v], i) => {
       const y = bottom - (rows.length - 1 - i) * 15;
       ctx.globalAlpha = 0.4;
-      ctx.fillStyle = '#9fc4dd';
+      ctx.fillStyle = DIM;
       ctx.fillText(k, rx - 58, y);
       ctx.globalAlpha = 0.95;
-      ctx.fillStyle = '#dff0ff';
+      ctx.fillStyle = INK;
       ctx.fillText(v, rx, y);
     });
 

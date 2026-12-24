@@ -549,7 +549,12 @@ export class World {
     // Two rims rather than one: a cold one behind and a warm one low to the
     // side. A single rim only ever separates the silhouette from one angle,
     // and the camera in this game is always moving.
-    const rim = new THREE.DirectionalLight(0x6fd2ff, 1.7);
+    // Leaning toward the place's own light. It is also what the floor shines
+    // with at a distance, and one blue for seven places put a blue lake on
+    // every one of them.
+    const rim = new THREE.DirectionalLight(
+      new THREE.Color(0x8fd2ff).lerp(new THREE.Color(arena.accent), 0.5), 1.7,
+    );
     rim.position.set(-30, 18, -40);
     this.group.add(rim);
 
@@ -671,15 +676,35 @@ export class World {
   _buildWall(arena) {
     const wall = new THREE.Mesh(
       new THREE.CylinderGeometry(this.arenaRadius, this.arenaRadius, 26, 96, 1, true),
-      new THREE.MeshBasicMaterial({
-        // The accent, taken well down toward the fog.
-        //
-        // At full strength this is a wall of saturated colour across the top
-        // half of every frame: it covers the whole horizon, it is unlit so
-        // tone mapping does not touch it, and the bright pass then picks the
-        // whole thing up. It has to say "the arena ends here" and nothing else.
-        color: new THREE.Color(arena.accent).lerp(new THREE.Color(arena.fogColor), 0.62),
-        transparent: true, opacity: 0.13, side: THREE.BackSide,
+      /*
+       * Light standing on the floor, gone before it gets to the top.
+       *
+       * It was one flat colour, thirteen per cent of it, twenty-six metres
+       * high: over a dark sky that is a painted wall, and its top edge ran
+       * across every frame as a hard curve with the night above it and a
+       * blue sheet below. It has to say "the arena ends here", and it only
+       * has to say so at the height of a machine.
+       */
+      new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(arena.accent) } },
+        vertexShader: /* glsl */`
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: /* glsl */`
+          uniform vec3 uColor;
+          varying vec2 vUv;
+          void main() {
+            float up = 1.0 - vUv.y;
+            // Posts of it, a couple of degrees apart, taller than the rest.
+            float post = smoothstep(0.93, 1.0, abs(fract(vUv.x * 180.0) * 2.0 - 1.0));
+            float a = 0.16 * pow(up, 7.0) + 0.10 * post * up * up * up;
+            gl_FragColor = vec4(uColor * a, 1.0);
+          }`,
+        transparent: true, blending: THREE.AdditiveBlending,
+        depthWrite: false, side: THREE.BackSide,
       }),
     );
     wall.position.y = 13;
@@ -722,7 +747,10 @@ export class World {
     })();
     const accentMat = new THREE.MeshStandardMaterial({
       color: arena.accent, emissive: arena.accent,
-      emissiveIntensity: THREE.MathUtils.lerp(2.3, 0.75, lum),
+      // Less than it was as well. At 2.3 the violet of the proving ground
+      // clipped to white across its whole width, and a line of light is only
+      // the place's own colour for as long as it keeps some.
+      emissiveIntensity: THREE.MathUtils.lerp(1.6, 0.7, lum),
       roughness: 0.35, metalness: 0.6,
     });
 

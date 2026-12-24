@@ -1475,7 +1475,7 @@ export const SEAT_COLORS = [0x4fd2ff, 0xffb454, 0x8effc9, 0xff6a9d];
 export const SEAT_CSS = SEAT_COLORS.map((c) => `#${c.toString(16).padStart(6, '0')}`);
 
 /** Lock-on accent colour, used by HUD + world reticle. */
-export const LOCK_COLOR = '#4fd2ff';
+export const LOCK_COLOR = '#5ff0dc';
 
 /**
  * Gait keys.
@@ -1528,8 +1528,10 @@ function numbersIn(value, out) {
  *
  *   2  beams stop at cover and wear it; blades, beams and barriers leave
  *      their own side alone and carry the difficulty of whoever holds them
+ *   3  machines lean and pose further in the air, and a gun is fired from
+ *      wherever the arm holding it has got to
  */
-const RULES = 2;
+const RULES = 3;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

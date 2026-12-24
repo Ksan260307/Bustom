@@ -126,6 +126,21 @@ describe('the machine on the front page', () => {
     expect(() => title.update(1 / 60)).not.toThrow();
   });
 
+  it('stands there breathing rather than as a statue', () => {
+    for (const id of ['biped', 'vesper']) {
+      const title = scene();
+      title.load(PRESETS[id].build());
+      title.enter();
+      const seen = [];
+      for (let i = 0; i < 240; i++) {
+        title.update(1 / 60);
+        const arm = title.rig.armBones.find((n) => n.socket);
+        seen.push(arm.socket.group.quaternion.x);
+      }
+      expect(Math.max(...seen) - Math.min(...seen), id).toBeGreaterThan(0.005);
+    }
+  });
+
   it('runs for a while without growing', () => {
     const title = scene();
     title.load(PRESETS.biped.build());
