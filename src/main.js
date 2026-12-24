@@ -15,6 +15,7 @@ import {
   SoloRun, soloLadder, DIFFICULTIES, DEFAULT_DIFFICULTY,
 } from './game/SoloRun.js';
 import { TitleScene } from './game/TitleScene.js';
+import { Studio } from './game/Studio.js';
 import { PostFX } from './game/PostFX.js';
 import { Random, seedFromClock } from './core/Random.js';
 import { EditorUI } from './ui/EditorUI.js';
@@ -315,6 +316,8 @@ export class App {
 
     mark('field');
     this.titleScene = new TitleScene({ renderer: this.renderer, post: this.post });
+    /** Takes the pictures on the machine list. */
+    this.studio = new Studio(this.renderer, () => this.titleScene.sky.environment);
 
     mark('titleScene');
     /**
@@ -966,7 +969,7 @@ export class App {
   _loadInitial() {
     try {
       const raw = readFirst(SAVE_KEY, SAVE_KEY_WAS);
-      if (!raw) return PRESETS.biped.build();
+      if (!raw) return PRESETS.vesper.build();
       if (!isPacked(raw)) return Assembly.fromJSON(JSON.parse(raw));
       this._packedSave = raw;
     } catch (e) {
@@ -974,7 +977,7 @@ export class App {
       // No UI exists yet — this runs from the constructor. Held until there is.
       bootWarning = '保存されていた機体を読めませんでした';
     }
-    return PRESETS.biped.build();
+    return PRESETS.vesper.build();
   }
 
   /** Finish what `_loadInitial` could not, and put it on the bench. */
@@ -1953,12 +1956,12 @@ export class App {
     const builds = await Promise.all(session.order.map(async (id) => {
       const doc = session.players.get(id)?.machine;
       try {
-        if (!doc) return PRESETS.biped.build();
+        if (!doc) return PRESETS.vesper.build();
         return Assembly.fromJSON(typeof doc === 'string' ? await unpackDoc(doc) : doc);
       } catch (e) {
         this.ui?.toastMsg?.(t('相手の機体が届かなかったので、代わりの機体で戦います'));
       console.warn('a machine did not arrive intact; standing in a preset', e);
-        return PRESETS.biped.build();
+        return PRESETS.vesper.build();
       }
     }));
     this.ui.versus.hide();
@@ -2061,7 +2064,7 @@ export class App {
     const builds = await Promise.all(replay.order.map(async (id) => {
       const entry = replay.roster.find((r) => r.id === id);
       try {
-        if (!entry?.machine) return PRESETS.biped.build();
+        if (!entry?.machine) return PRESETS.vesper.build();
         return Assembly.fromJSON(typeof entry.machine === 'string'
           ? await unpackDoc(entry.machine) : entry.machine);
       } catch (e) {
@@ -2069,7 +2072,7 @@ export class App {
         // that are not the ones who fought it, with nothing saying so.
         console.warn('a machine in this recording did not open', e);
         this.ui?.toastMsg?.(t('記録の中の機体が開けなかったので、代わりの機体で再生します'));
-        return PRESETS.biped.build();
+        return PRESETS.vesper.build();
       }
     }));
     this.pendingReplay = { replay, builds };
@@ -2366,6 +2369,7 @@ export class App {
     if (this.mode === 'title') {
       // A turntable and a menu. Nothing here is a fight, so it simply
       // follows the clock.
+      this.studio.tick();
       this.titleScene.update(Math.min(elapsed, 1 / 20));
       if (paint) this.titleScene.render();
       else this.titleScene.scene?.updateMatrixWorld(true);
@@ -2440,6 +2444,7 @@ export class App {
     this.mainEditor.dispose();
     this._partEditor?.dispose();
     this.titleScene.dispose();
+    this.studio.dispose();
     this.ui.title.dispose();
     this.post.dispose();
     this.input.dispose();

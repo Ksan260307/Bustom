@@ -1192,7 +1192,14 @@ const CHECKS = [
     }
     const walked = calls.step;
 
-    // A jump, and the landing at the end of it.
+    // A jump, and the landing at the end of it. Off the floor, so on it
+    // first: from two of the four corners it can start in, this machine
+    // has just walked over a rock and is still coming down off it here,
+    // and what is already in the air does not jump.
+    a.input.keys.clear();
+    for (let i = 0; i < 180 && r.body.grounded < 0.98; i++) {
+      a.input.update(1 / 60); a.field.update(1 / 60); a.input.endFrame();
+    }
     a.input.keys.add('Space');
     for (let i = 0; i < 20; i++) {
       a.input.update(1 / 60); a.field.update(1 / 60); a.input.endFrame();

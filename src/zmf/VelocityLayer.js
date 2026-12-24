@@ -20,7 +20,7 @@ export const LAYERS = {
   B: {
     key: 'B', label: 'BALANCE',
     mass: 1.0, jerk: 1.0, viscosity: 1.0, turn: 1.0,
-    color: '#4fd2ff',
+    color: '#5ff0dc',
   },
   C: {
     key: 'C', label: 'COOLING',
@@ -28,7 +28,8 @@ export const LAYERS = {
     jerk: 0.72,
     viscosity: 1.72,   // strong spatial viscosity
     turn: 0.78,
-    color: '#8effc9',
+    // Ice, not green: a step away from BALANCE that survives a glance.
+    color: '#8fb8ff',
   },
 };
 

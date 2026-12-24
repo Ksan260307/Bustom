@@ -74,6 +74,21 @@ function bent(bone, deg) {
   return { pos: boneAnchor(bone.length), rot: _q.toArray() };
 }
 
+/** Degrees about each axis, for a part set at an angle rather than on a face. */
+const tilt = (x, y, z) => new THREE.Quaternion()
+  .setFromEuler(new THREE.Euler(...[x, y, z].map((d) => (d * Math.PI) / 180))).toArray();
+
+/**
+ * Dark underneath, armour on top.
+ *
+ * A limb was one colour from hip to toe, and that colour was usually
+ * gunmetal, so at any distance a leg was a dark stick. What is structure is
+ * dark now and what is plate carries the paint, or silver where a machine
+ * was built in greys: the joints read as joints because something ends there.
+ */
+const UNDER = 1;
+const trimOf = (color) => (color <= 2 ? 0 : color);
+
 /** Turned about the vertical, for anything arranged in a ring. */
 const spun = (ang) => new THREE.Quaternion().setFromAxisAngle(UP, -ang).toArray();
 
@@ -101,6 +116,7 @@ function legs(a, hipId, {
   temper = TEMPER.soldier,
 }) {
   const swing = gain ?? temper.hip;
+  const trim = trimOf(color);
   const out = [];
   for (const face of faces) {
     const hip = a.addBlockOnFace(hipId, face, 2, {
@@ -109,8 +125,8 @@ function legs(a, hipId, {
     const upper = a.addBoneOnFace(hip.id, 3, BONE.LEG, {
       length, gauge, gain: swing, chain: temper.chain,
     });
-    a.addBlockOnBone(upper.id, length * 0.45, color, {
-      size: [thigh, length * 0.94, thigh * 1.08], shape: SHAPE.CAPSULE, label: 'THIGH',
+    a.addBlockOnBone(upper.id, length * 0.45, UNDER, {
+      size: [thigh, length * 0.94, thigh * 1.08], shape: SHAPE.HEX, label: 'THIGH',
     });
     let last = upper;
     for (let i = 1; i < segments; i++) {
@@ -123,16 +139,41 @@ function legs(a, hipId, {
         lag: temper.lag * i,
         chain: temper.chain,
       });
-      a.addBlockOnBone(seg.id, 0, color, {
-        size: [thigh * 0.85, thigh * 0.85, thigh * 0.85], shape: SHAPE.SPHERE, label: 'KNEE',
+      // Pointed, and proud of the leg: the one place a knee is seen from.
+      //
+      // Not much bigger than the ball it replaced, and the shin a full one.
+      // What a machine can push with comes from the outside of its blocks and
+      // what it weighs from the inside, so big hollow shapes are speed nobody
+      // chose: drawn half as large again the biped ran at 23.9 metres a
+      // second instead of 21.0, which is faster than its legs can step.
+      a.addBlockOnBone(seg.id, 0, trim, {
+        size: [thigh * 0.75, thigh * 1.2, thigh * 0.85], shape: SHAPE.OCTA, label: 'KNEE',
       });
-      a.addBlockOnBone(seg.id, length * 0.44, color, {
-        size: [thigh * 0.85, length * 0.84, thigh * 0.92], shape: SHAPE.CAPSULE, label: 'SHIN',
+      a.addBlockOnBone(seg.id, length * 0.44, trim, {
+        size: [thigh * 0.85, length * 0.84, thigh * 0.92], shape: SHAPE.HEX, label: 'SHIN',
       });
       last = seg;
     }
-    const pad = a.addBlock(last.id, { pos: [0, last.length * 0.92, foot[2] * 0.2] }, color, {
-      size: foot, shape: SHAPE.BEVEL, label: 'FOOT',
+    // Forward is -Z down here: a bone hung off a downward face carries its
+    // frame over with it. Every foot in the game was on backwards. And over
+    // again, so the flat side of the wedge is the sole and the point the toe.
+    //
+    // And level. Set square to a shin that leans, it stood on its heel with
+    // its toe in the air, which took nine centimetres off the biped's leg:
+    // enough that its longest stride no longer covered the ground at its own
+    // cruising speed, and it slid. The drop puts the sole back where it was.
+    const lean = -bend * (segments - 1) * (Math.PI / 180);
+    const fore = foot[2] * 0.2;
+    const drop = foot[2] * 0.68 * Math.sin(lean);
+    const pad = a.addBlock(last.id, {
+      pos: [
+        0,
+        last.length * 0.92 + drop * Math.cos(lean) + fore * Math.sin(lean),
+        drop * Math.sin(lean) - fore * Math.cos(lean),
+      ],
+      rot: tilt((lean * 180) / Math.PI, 0, 180),
+    }, trim, {
+      size: foot, shape: SHAPE.WEDGE, label: 'FOOT',
     });
     out.push({ hip, foot: pad });
   }
@@ -149,9 +190,10 @@ function arms(a, hostId, {
   pauldron = [0.65, 0.8, 1.15], segments = 2, temper = TEMPER.soldier,
 }) {
   const out = [];
+  const trim = trimOf(color);
   for (const face of faces) {
-    const shoulder = a.addBlockOnFace(hostId, face, 2, {
-      size: pauldron, shape: SHAPE.DOME, label: 'PAULDRON',
+    const shoulder = a.addBlockOnFace(hostId, face, trim, {
+      size: pauldron, shape: SHAPE.PRISM, label: 'PAULDRON',
     });
     // The SHOULDER is the joint that gives; everything past it swings with
     // the arm. Its gain is the machine's own, not a flat 0.4 — that figure
@@ -160,8 +202,8 @@ function arms(a, hostId, {
     let last = a.addBoneOnFace(shoulder.id, 3, BONE.ARM, {
       length, gauge, gain: temper.arm, chain: temper.chain,
     });
-    a.addBlockOnBone(last.id, length * 0.45, color, {
-      size: [thick, length * 0.95, thick], shape: SHAPE.CAPSULE, label: 'UPPER ARM',
+    a.addBlockOnBone(last.id, length * 0.45, UNDER, {
+      size: [thick, length * 0.95, thick], shape: SHAPE.HEX, label: 'UPPER ARM',
     });
     for (let i = 1; i < segments; i++) {
       const seg = a.addBone(last.id, bent(last, 12), BONE.ARM, {
@@ -171,12 +213,12 @@ function arms(a, hostId, {
         lag: temper.lag * 1.3 * i,
         chain: temper.chain,
       });
-      a.addBlockOnBone(seg.id, length * 0.42, color, {
-        size: [thick * 0.9, length * 0.86, thick * 0.9], shape: SHAPE.CAPSULE, label: 'FOREARM',
+      a.addBlockOnBone(seg.id, length * 0.42, trim, {
+        size: [thick * 0.9, length * 0.86, thick * 0.9], shape: SHAPE.FRUSTUM, label: 'FOREARM',
       });
       last = seg;
     }
-    const hand = a.addBlockOnBone(last.id, 1, color, {
+    const hand = a.addBlockOnBone(last.id, 1, UNDER, {
       size: [thick, thick, thick * 1.1], shape: SHAPE.BEVEL, label: 'HAND',
     });
     out.push({ hand, shoulder });
@@ -479,22 +521,32 @@ export function presetBiped() {
     custom: { axis: 'y', wave: 'sine', amp: 16, freq: 1, phase: 0, offset: 0, source: 'stride' },
   });
   const chest = a.addBlockOnBone(spine.id, 0.5, 1, {
-    size: [1.75, 1.25, 1.3], shape: SHAPE.BEVEL, label: 'CHEST',
+    size: [2, 1.25, 1.3], shape: SHAPE.BEVEL, label: 'CHEST',
   });
-  a.addBlockOnFace(chest.id, 4, 15, { size: [0.5, 0.25, 0.25], shape: SHAPE.PRISM, label: 'VENT' });
+  const prow = a.addBlock(chest.id, { pos: [0, 0.1, 0.62], rot: tilt(-12, 0, 0) }, 0, {
+    size: [1.25, 0.75, 0.75], shape: SHAPE.OCTA, label: 'PROW',
+  });
+  a.addBlock(prow.id, { pos: [0, 0.1, 0.25], rot: tilt(34, 0, 0) }, 15, {
+    size: [0.25, 0.25, 0.25], shape: SHAPE.OCTA, label: 'VENT',
+  });
 
-  const belly = a.addBlock(core.id, { pos: [0, -0.15, 0] }, 2, {
-    size: [1.15, 1.1, 1.15], label: 'BELLY',
+  const belly = a.addBlock(core.id, { pos: [0, -0.15, 0] }, 1, {
+    size: [1, 1.1, 1.15], label: 'BELLY',
   });
   const pelvis = a.addBlockOnFace(belly.id, 3, 1, {
-    size: [1, 0.6, 1.2], shape: SHAPE.BEVEL, label: 'PELVIS',
+    size: [1, 0.6, 1], shape: SHAPE.BEVEL, label: 'PELVIS',
   });
 
   const neck = a.addBoneOnFace(chest.id, 2, BONE.FACE, { length: 0.4, gauge: 'thin' });
   const skull = a.addBlockOnBone(neck.id, 0.35, 1, {
-    size: [0.9, 0.8, 1], shape: SHAPE.HEX, label: 'HEAD',
+    size: [0.75, 0.75, 0.75], shape: SHAPE.BEVEL, label: 'HEAD',
   });
-  a.addBlockOnFace(skull.id, 4, 15, { size: [0.6, 0.25, 0.1] });
+  a.addBlock(skull.id, { pos: [0, 0.16, 0.12], rot: tilt(12, 0, 0) }, 0, {
+    size: [0.75, 0.75, 1.25], shape: SHAPE.OCTA, label: 'MASK',
+  });
+  a.addBlock(skull.id, { pos: [0, 0, 0.3] }, 15, {
+    size: [0.75, 0.25, 0.25], shape: SHAPE.OCTA, label: 'EYES',
+  });
 
   arms(a, chest.id, { length: 1.05, thick: 0.5, temper: TEMPER.soldier })
     .forEach(({ hand }) => a.addEquipOnFace(hand.id, 4, EQUIP.GATLING, { size: 0.5 }));
@@ -506,6 +558,154 @@ export function presetBiped() {
   a.addEquipOnFace(chest.id, 0, EQUIP.SHOT, { size: 0.5 });
   a.addEquipOnFace(skull.id, 2, EQUIP.LASER, { size: 0.35 });
   a.addEquipOnFace(chest.id, 5, EQUIP.BOOST, { size: 0.8 });
+  return a;
+}
+
+/**
+ * VESPER: a long, thin machine that never sets its feet down.
+ *
+ * The one the front page shows, so the one that has to say what this game is
+ * like to play. It is built out of points: no plate on it is as wide as it is
+ * long, both ends of every limb come to nothing, and there is no sole on the
+ * foot because it has never needed one. Everything that is not armour is dark,
+ * so what reads from across a field is four white blades and a fan of them.
+ *
+ * The fan opens under boost. That is what the bones in it are for.
+ */
+export function presetVesper() {
+  const a = new Assembly('VESPER');
+  const core = a.addCore();
+  // Smaller than it comes, or the middle of it is a metre across.
+  a.setSize(core.id, [0.75, 0.75, 0.75]);
+  const waist = hull(a, core, [1, 1, 1], SHAPE.BEVEL, 1, 'WAIST');
+
+  const spine = a.addBoneOnFace(core.id, 2, BONE.CUSTOM, {
+    length: 0.75, gauge: 'thick', limit: 24,
+    custom: { axis: 'x', wave: 'sine', amp: 3, freq: 0.4, source: 'time' },
+  });
+  const chest = a.addBlockOnBone(spine.id, 0.95, 1, {
+    size: [1.5, 1, 1.25], shape: SHAPE.BEVEL, label: 'CHEST',
+  });
+  // A prow, not a plate: the light goes off either side of it.
+  const prow = a.addBlock(chest.id, { pos: [0, 0.05, 0.5], rot: tilt(-14, 0, 0) }, 3, {
+    size: [1.25, 1, 1.25], shape: SHAPE.OCTA, label: 'PROW',
+  });
+  a.addBlock(prow.id, { pos: [0, 0.16, 0.42], rot: tilt(34, 0, 0) }, 15, {
+    size: [0.25, 0.25, 0.25], shape: SHAPE.OCTA, label: 'HEART',
+  });
+  for (const s of [1, -1]) {
+    a.addBlock(chest.id, { pos: [s * 0.52, 0.5, 0.05], rot: tilt(-24, 0, s * -26) }, 3, {
+      size: [0.25, 1.25, 0.75], shape: SHAPE.OCTA, label: 'COLLAR',
+    });
+  }
+
+  const neck = a.addBoneOnFace(chest.id, 2, BONE.FACE, { length: 0.5, gauge: 'thin' });
+  const skull = a.addBlockOnBone(neck.id, 0.5, 1, {
+    size: [0.5, 0.5, 0.5], shape: SHAPE.BEVEL, label: 'HEAD',
+  });
+  a.addBlock(skull.id, { pos: [0, 0.06, 0.2], rot: tilt(10, 0, 0) }, 3, {
+    size: [0.5, 0.5, 1], shape: SHAPE.OCTA, label: 'MASK',
+  });
+  a.addBlock(skull.id, { pos: [0, 0.02, 0.27] }, 15, {
+    size: [0.5, 0.25, 0.25], shape: SHAPE.OCTA, label: 'EYES',
+  });
+  for (const s of [1, -1]) {
+    a.addBlock(skull.id, { pos: [s * 0.27, 0.36, -0.34], rot: tilt(-56, s * -12, 0) }, 3, {
+      size: [0.25, 1.5, 0.25], shape: SHAPE.OCTA, label: 'HORN',
+    });
+  }
+
+  for (const s of [1, -1]) {
+    const face = s > 0 ? 0 : 1;
+    const shoulder = a.addBlockOnFace(chest.id, face, 1, {
+      size: [0.5, 0.5, 0.5], shape: SHAPE.SPHERE, label: 'SHOULDER',
+    });
+    a.addBlock(shoulder.id, { pos: [s * 0.3, 0.2, -0.05], rot: tilt(-8, 0, s * -32) }, 3, {
+      size: [0.75, 1.75, 1], shape: SHAPE.OCTA, label: 'PAULDRON',
+    });
+    const upper = a.addBoneOnFace(shoulder.id, 3, BONE.ARM, {
+      length: 1, gauge: 'mid', gain: TEMPER.scout.arm, chain: TEMPER.scout.chain,
+    });
+    a.addBlockOnBone(upper.id, 0.45, 1, {
+      size: [0.25, 0.75, 0.25], shape: SHAPE.CAPSULE, label: 'UPPER ARM',
+    });
+    const fore = a.addBone(upper.id, bent(upper, 14), BONE.ARM, {
+      length: 1, gauge: 'thin', lag: TEMPER.scout.lag, chain: TEMPER.scout.chain,
+    });
+    a.addBlock(fore.id, { pos: [s * 0.06, 0.42, -0.05] }, 3, {
+      size: [0.5, 1.5, 0.75], shape: SHAPE.OCTA, label: 'GAUNTLET',
+    });
+    const hand = a.addBlockOnBone(fore.id, 1, 1, {
+      size: [0.25, 0.5, 0.25], shape: SHAPE.HEX, label: 'HAND',
+    });
+    // One hand cuts and the other shoots, so which side it leads with is
+    // something you can see it decide.
+    if (s > 0) {
+      const edge = a.addBlock(hand.id, { pos: [0, 1.15, -0.05], rot: tilt(-7, 0, 0) }, 3, {
+        size: [0.25, 2.5, 0.5], shape: SHAPE.OCTA, label: 'EDGE',
+      });
+      a.addEquipOnFace(edge.id, 4, EQUIP.BLADE, { size: 0.5 });
+    } else {
+      a.addEquipOnFace(hand.id, 4, EQUIP.LASER, { size: 0.5 });
+    }
+  }
+
+  const pack = a.addBlockOnFace(chest.id, 5, 1, {
+    size: [0.75, 0.75, 0.5], shape: SHAPE.BEVEL, label: 'PACK',
+  });
+  a.addEquipOnFace(pack.id, 5, EQUIP.BOOST, { size: 0.6 });
+  a.addEquipOnFace(pack.id, 2, EQUIP.MISSILE, { size: 0.4 });
+  for (const s of [1, -1]) {
+    for (const [i, up] of [38, 74, 112].entries()) {
+      const root = a.addBone(pack.id, {
+        pos: [s * 0.3, 0.22 - i * 0.2, -0.12], rot: tilt(-34 + i * 6, 0, s * -up),
+      }, BONE.CUSTOM, {
+        length: 0.5, gauge: 'thin', limit: 60,
+        custom: {
+          axis: 'z', wave: 'sine', amp: 5, freq: 0.7, phase: i * 0.13,
+          offsetGain: 5 - i, source: 'boost',
+        },
+      });
+      a.addBlockOnBone(root.id, 1.35 - i * 0.12, 3, {
+        size: [0.25, 2.25 - i * 0.25, 0.5], shape: SHAPE.OCTA, label: 'FEATHER',
+      });
+    }
+  }
+
+  const pelvis = a.addBlockOnFace(waist.id, 3, 1, {
+    size: [0.75, 0.5, 0.75], shape: SHAPE.BEVEL, label: 'PELVIS',
+  });
+  a.addEquipOnFace(pelvis.id, 3, EQUIP.FLOAT, { size: 0.4 });
+  a.addBlock(pelvis.id, { pos: [0, -0.1, 0.42], rot: tilt(-12, 0, 0) }, 3, {
+    size: [0.5, 1.25, 0.25], shape: SHAPE.OCTA, label: 'TASSET',
+  });
+  a.addBlock(pelvis.id, { pos: [0, -0.1, -0.5], rot: tilt(24, 0, 0) }, 3, {
+    size: [0.5, 1.75, 0.25], shape: SHAPE.OCTA, label: 'TAIL',
+  });
+  for (const s of [1, -1]) {
+    const hip = a.addBlockOnFace(pelvis.id, s > 0 ? 0 : 1, 1, {
+      size: [0.25, 0.5, 0.5], shape: SHAPE.SPHERE, label: 'HIP',
+    });
+    a.addBlock(hip.id, { pos: [s * 0.2, -0.05, -0.05], rot: tilt(6, 0, s * 14) }, 3, {
+      size: [0.25, 1.5, 0.75], shape: SHAPE.OCTA, label: 'SKIRT',
+    });
+    const thigh = a.addBoneOnFace(hip.id, 3, BONE.LEG, {
+      length: 1.5, gauge: 'mid', gain: TEMPER.scout.hip, chain: TEMPER.scout.chain,
+    });
+    a.addBlockOnBone(thigh.id, 0.7, 1, {
+      size: [0.5, 1.25, 0.5], shape: SHAPE.CAPSULE, label: 'THIGH',
+    });
+    const shin = a.addBone(thigh.id, bent(thigh, -14), BONE.LEG, {
+      length: 1.75, gauge: 'thin', gain: TEMPER.scout.hip * 0.9,
+      lag: TEMPER.scout.lag, chain: TEMPER.scout.chain,
+    });
+    a.addBlock(shin.id, { pos: [0, 0, -0.22], rot: tilt(-10, 0, 0) }, 3, {
+      size: [0.25, 1, 0.5], shape: SHAPE.OCTA, label: 'KNEE',
+    });
+    a.addBlockOnBone(shin.id, 1.05, 3, {
+      size: [0.5, 2.25, 0.75], shape: SHAPE.OCTA, label: 'GREAVE',
+    });
+  }
   return a;
 }
 
@@ -1121,8 +1321,12 @@ export const PRESET_LIST = [
   },
 
   {
+    id: 'vesper', label: 'VESPER', size: 'medium', build: presetVesper,
+    blurb: '足を着けない細身の高機動機。斬って撃てる。迷ったらこれ',
+  },
+  {
     id: 'biped', label: 'STRIDER', size: 'medium', build: presetBiped,
-    blurb: '標準的な二脚。迷ったらこれ',
+    blurb: '標準的な二脚。歩いて撃ち合う',
   },
   {
     id: 'multileg', label: 'CRAWLER', size: 'medium', build: presetMultileg,

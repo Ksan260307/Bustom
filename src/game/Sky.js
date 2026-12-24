@@ -220,36 +220,3 @@ export function skyDome(texture, intensity) {
   mesh.renderOrder = 2;
   return mesh;
 }
-
-/**
- * A ring of distant lights around the arena.
- *
- * The horizon used to end in flat fog, which reads as "the level stopped"
- * rather than "the city is far away". These are additive quads that cost
- * nothing and give the bloom something to catch out at the edge.
- */
-export function makeSkyline(radius, { count = 26, color = 0x3f8fd0 } = {}) {
-  const group = new THREE.Group();
-  group.name = 'skyline';
-
-  const geo = new THREE.PlaneGeometry(1, 1);
-  const mat = new THREE.MeshBasicMaterial({
-    color, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  });
-
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + Math.sin(i * 12.9898) * 0.06;
-    const d = radius * (1.35 + (i % 3) * 0.16);
-    const w = 3 + ((i * 7) % 7);
-    const hgt = 18 + ((i * 13) % 54);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(Math.cos(a) * d, hgt / 2, Math.sin(a) * d);
-    m.scale.set(w, hgt, 1);
-    m.lookAt(0, hgt / 2, 0);
-    group.add(m);
-  }
-
-  group.userData.dispose = () => { geo.dispose(); mat.dispose(); };
-  return group;
-}

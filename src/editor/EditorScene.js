@@ -3972,6 +3972,7 @@ export class EditorScene {
     const id = this.selected;
     const node = id ? this.rig.nodes.get(id) : null;
     if (!node || !node.part.vox) return;
+    this.rig.showCells(id);
 
     const hits = _ray.intersectObject(node.mesh, false);
     if (!hits.length) return;
@@ -4765,6 +4766,7 @@ export class EditorScene {
     this.controls.update();
 
     if (this.painting) this._applySculpt();
+    else if (!SCULPT_TOOLS.has(this.tool)) this.rig.hideCells();
 
     // Mounts change under the builder's hands — a drag, an arrow key, a
     // typed position, an undo — and a ring is positioned from its plate's
@@ -4812,6 +4814,7 @@ export class EditorScene {
         if (live?.has(j.part.id)) continue;
         j.joint.quaternion.slerp(_q.identity(), k);
       }
+      this.rig.easeShoulders(k);
       if (live) this.animator.previewBones(dt, this._previewSignals(), live);
       this.rig.root.position.y = this.groundOffset;
       this.rig.root.rotation.set(0, 0, 0);
