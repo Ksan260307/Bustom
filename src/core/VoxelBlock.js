@@ -544,6 +544,23 @@ export class VoxelBlock {
 
   // ---------------------------------------------------------- meshing
 
+  /** The mesh of this block as it stands, if there is one already. */
+  current(palette) {
+    return this._paletteVersion === palette.version ? this._geometry : null;
+  }
+
+  /**
+   * Take a mesh made from an identical block. The chunks stay unmeshed, so
+   * the first edit after this pays for all of them, once.
+   */
+  adopt(geometry, palette) {
+    // Chunks drawn from an older list of colours are not to be trusted.
+    if (this._paletteVersion !== palette.version) this._dirty.fill(1);
+    this._geometry = geometry;
+    this._paletteVersion = palette.version;
+    return geometry;
+  }
+
   /**
    * Merged geometry for the whole block, in unit-cube space.
    * Only chunks touched since the last call are re-meshed.

@@ -4,6 +4,7 @@ import {
 } from './constants.js';
 import { fxSprite } from '../game/Kit.js';
 import { touchesLine } from './Assembly.js';
+import { bakeRig } from './RigBake.js';
 
 // ============================================================
 //  Rig : turns an Assembly (data) into a live Three.js hierarchy.
@@ -25,6 +26,53 @@ import { touchesLine } from './Assembly.js';
 // ============================================================
 
 const _v = new THREE.Vector3();
+
+/**
+ * Shapes already meshed, for ANY machine, oldest first.
+ *
+ * Each rig kept its own list, so the second of two identical machines — and
+ * a wave is mostly those — was meshed again from nothing: 60% of the 70 ms
+ * one takes to build. What is kept here is the numbers and not the geometry:
+ * every rig wraps its own around them, so tearing one down still frees
+ * exactly what it was drawn with and nothing anybody else is using.
+ */
+const meshed = new Map();
+let meshedFloats = 0;
+/** 24 MB of them. The whole roster is 9; a morning of sculpting is not. */
+const MESHED_MOST = 6e6;
+
+/** Hand out a geometry of this shape, meshing it only if nobody ever has. */
+function sharedShape(key, vox, palette) {
+  let entry = meshed.get(key);
+  if (entry) {
+    // Back to the young end.
+    meshed.delete(key);
+    meshed.set(key, entry);
+    const geo = new THREE.BufferGeometry();
+    for (const [name, array] of entry.arrays) {
+      geo.setAttribute(name, new THREE.BufferAttribute(array, 3));
+    }
+    geo.boundingSphere = entry.sphere.clone();
+    geo.boundingBox = entry.box.clone();
+    return vox.adopt(geo, palette);
+  }
+  const geo = vox.geometry(palette);
+  const arrays = ['position', 'normal', 'color'].map((name) => [name, geo.getAttribute(name).array]);
+  entry = {
+    arrays,
+    sphere: geo.boundingSphere.clone(),
+    box: geo.boundingBox.clone(),
+    floats: arrays.reduce((n, [, a]) => n + a.length, 0),
+  };
+  meshed.set(key, entry);
+  meshedFloats += entry.floats;
+  for (const [old, e] of meshed) {
+    if (meshedFloats <= MESHED_MOST) break;
+    meshed.delete(old);
+    meshedFloats -= e.floats;
+  }
+  return geo;
+}
 
 export function makeBodyMaterial() {
   return new THREE.MeshStandardMaterial({
@@ -114,6 +162,8 @@ export class Rig {
     /** The circle lines a CIRCLE plate draws. Editor only; see _buildRings. */
     this.ringGuides = [];
     this.showRingGuides = false;
+    /** What a fight draws instead of the parts, once `bake` has run. */
+    this.baked = null;
     /** pickable meshes, tagged with userData.partId */
     this.pickables = [];
     /** geometry + materials this rig created itself and must dispose */
@@ -178,27 +228,33 @@ export class Rig {
    * of them a repeat of something already meshed, and 356ms of the 375ms
    * the whole rig took was that meshing.
    *
-   * The key is the block's own encoding plus the palette version, which is
-   * everything `geometry()` reads. Two blocks that encode the same and are
-   * painted from the same palette cannot mesh differently.
+   * The key is the block's own encoding plus the colours somebody added to
+   * the palette, which is everything `geometry()` reads: the standard ones
+   * are the same in every machine. (Not the palette's version, which counts
+   * additions and starts from nothing in each of them.)
    *
-   * Scoped to this rig, deliberately. A geometry shared between two rigs
+   * The GEOMETRY is scoped to this rig, deliberately: one shared between two
    * would outlive whichever was torn down first, and disposal here is a
-   * traverse that frees whatever it finds.
+   * traverse that frees whatever it finds. The numbers in it are not. See
+   * `sharedShape`.
    */
   _sharedGeometry(part) {
     const palette = this.assembly.palette;
+    // Nothing has touched it since it was last drawn.
+    const as = part.vox.current(palette);
+    if (as) return as;
     if (!this._geoCache) this._geoCache = new Map();
     let key;
     try {
-      key = `${palette.version}|${part.vox.n}|${JSON.stringify(part.vox.encode())}`;
+      const own = palette.customEntries().map((e) => e.hex).join(',');
+      key = `${own}|${part.vox.n}|${part.vox.encode().join(',')}`;
     } catch {
       // A block that will not encode still gets a mesh; it just pays for it.
       return part.vox.geometry(palette);
     }
     const had = this._geoCache.get(key);
     if (had) return had;
-    const made = part.vox.geometry(palette);
+    const made = sharedShape(key, part.vox, palette);
     this._geoCache.set(key, made);
     return made;
   }
@@ -547,6 +603,9 @@ export class Rig {
     accent.position.y = t * 0.75;
     accent.userData.partId = part.id;
     accent.userData.kind = 'equip';
+    // Lit by its own emissive, always — unlike a block, whose emissive is
+    // only ever the flash of having just been hit. RigBake asks.
+    accent.userData.lamp = true;
     group.add(accent);
     this.pickables.push(accent);
 
@@ -893,6 +952,10 @@ export class Rig {
       m.emissive.setHex(color);
       m.emissiveIntensity = a;
     }
+    if (this.baked) {
+      this.baked.material.emissive.setHex(color);
+      this.baked.material.emissiveIntensity = a;
+    }
     return this;
   }
 
@@ -1107,6 +1170,18 @@ export class Rig {
 
   // ---------------------------------------------------------- runtime
 
+  /**
+   * Draw this machine as one mesh per joint from now on. See RigBake.js.
+   *
+   * For a machine that is finished being built. The editor never calls it:
+   * everything the `refresh…` methods below change is a part, and once this
+   * has run the parts are no longer what is on screen.
+   */
+  bake() {
+    if (!this.baked) this.baked = bakeRig(this);
+    return this;
+  }
+
   /** Re-mesh one block in place, after a sculpt stroke. */
   refreshBlock(partId) {
     const node = this.nodes.get(partId);
@@ -1192,6 +1267,11 @@ export class Rig {
     for (const m of this._ownedMaterials) m.dispose();
     for (const m of this._boneMaterials.values()) m.dispose();
     this.bodyMaterial.dispose();
+    if (this.baked) {
+      for (const m of this.baked.meshes) m.geometry.dispose();
+      this.baked.material.dispose();
+      this.baked = null;
+    }
     this._owned.length = 0;
     this._ownedMaterials.length = 0;
     this.root.removeFromParent();

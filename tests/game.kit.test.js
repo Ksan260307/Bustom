@@ -220,3 +220,22 @@ whenFetched('the drawn skies', () => {
     }
   });
 });
+
+describe('a sprite painted over the frame', () => {
+  it('is see-through where the file is black', async () => {
+    // Every file is a white shape on OPAQUE black. Used as it comes, the
+    // blot under each machine was a hard dark square.
+    const { maskPixels } = await import('../src/game/Kit.js');
+    const px = maskPixels(new Uint8ClampedArray([
+      0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255,
+    ]));
+    expect([px[3], px[7], px[11]]).toEqual([0, 128, 255]);
+    expect([px[0], px[4], px[8]], 'the colour is left to the material').toEqual([255, 255, 255]);
+  });
+
+  it('and one that was already cut out keeps its shape', async () => {
+    const { maskPixels } = await import('../src/game/Kit.js');
+    const px = maskPixels(new Uint8ClampedArray([255, 255, 255, 0, 255, 255, 255, 90]));
+    expect([px[3], px[7]]).toEqual([0, 90]);
+  });
+});

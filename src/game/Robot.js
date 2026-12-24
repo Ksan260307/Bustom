@@ -5,7 +5,8 @@ import { ZMFBody } from '../zmf/ZMFBody.js';
 import { Animator } from '../anim/Animator.js';
 import { clamp01, damp, lerp as lerpN } from '../zmf/math.js';
 import { STAGGER } from '../core/constants.js';
-import { WeaponSystem } from './Weapons.js';
+import { WeaponSystem, sameSide } from './Weapons.js';
+import { NO_PERKS } from './Upgrades.js';
 
 // ============================================================
 //  Robot : assembly -> rig -> ZMF body -> animator, in one object.
@@ -131,6 +132,17 @@ export class Robot {
     this.assembly = assembly;
     this.world = world;
     this.isPlayer = !!opts.isPlayer;
+    /**
+     * Who this machine fights for. Two on the same one cannot hurt each
+     * other.
+     *
+     * Not the same question as `isPlayer`, which asks whose SCREEN this is.
+     * Against the computer the two answers agree. Between four people they
+     * do not: on each of the four computers a different one of them is the
+     * player, so "both of these are not the player" made the other three
+     * allies of each other, and a different three on every screen.
+     */
+    this.side = opts.side ?? (this.isPlayer ? 0 : 1);
     this.name = opts.name ?? assembly.name;
     /** The fight's replayable number stream, when it has one. */
     this.random = opts.random ?? null;
@@ -178,6 +190,8 @@ export class Robot {
     this.shield = null;
     /** How hard this machine's shots land. One unless a run says otherwise. */
     this.damageScale = 1;
+    /** What a run has handed it. See setPerks. */
+    this.perks = NO_PERKS;
     /** How much it was hurt this frame, 0..1 of its own hull. For the bones. */
     this.hurtThisFrame = 0;
     /**
@@ -396,6 +410,26 @@ export class Robot {
     this.plume.scale.set(0.7 + amt * 0.4, 0.7 + amt * 0.4, 0.6 + amt * 1.4);
   }
 
+  /**
+   * What a run has given this machine to keep, or null to take it all back.
+   *
+   * Always set whole and always measured against the machine as it was
+   * BUILT, for the reason `setToughness` is: added on top of whatever was
+   * there last time, the third one would be counting the first two again.
+   * See Upgrades.js for what each figure means.
+   */
+  setPerks(perks = null) {
+    const k = perks ?? NO_PERKS;
+    this.perks = k;
+    this.setDamageScale(k.damage);
+    const before = this.maxHp;
+    this.setToughness(k.hull);
+    // Thicker plate arrives with the plate on it.
+    if (this.maxHp > before) this.hp += this.maxHp - before;
+    this.body.energyCapacity = (this.stats.energyCapacity ?? 1) * k.energy;
+    return this;
+  }
+
   /** Reload every magazine and drop the blades. Used on respawn. */
   rearm() { this.weapons.reset(); return this; }
 
@@ -427,9 +461,10 @@ export class Robot {
   /**
    * How hard this machine's shots land, as a multiplier.
    *
-   * Only ever moved for opponents, and only by a run's difficulty. The
-   * player's stays at one: a setting is meant to say what you are up
-   * against, not to quietly re-tune the guns you built.
+   * For opponents this is a run's difficulty. The player's is moved only by
+   * something they chose to pick up (see `setPerks`), never by the setting:
+   * that is meant to say what you are up against, not to quietly re-tune the
+   * guns you built.
    */
   setDamageScale(scale = 1) {
     this.damageScale = Math.max(0, scale);
@@ -965,7 +1000,7 @@ export class SimpleAI {
     const me = this.robot.position;
     for (const s of pool) {
       if (s.life <= 0 || !s.owner || s.owner === this.robot) continue;
-      if (s.owner.isPlayer === this.robot.isPlayer) continue;
+      if (sameSide(s.owner, this.robot)) continue;
       _v.copy(s.mesh.position).sub(me);
       const closing = -_v.dot(s.velocity) / Math.max(1e-3, s.velocity.lengthSq());
       if (closing <= 0 || closing > AI.seeAhead) continue;

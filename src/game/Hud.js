@@ -265,7 +265,7 @@ export class Hud {
     if (s.match) this._drawMatch(s.match, ctx, s.topInset ?? 0);
     if (s.mission) this._drawMission(s.mission, ctx, s.topInset ?? 0);
     if (s.practice) this._drawPractice(s.practice, ctx, s.topInset ?? 0);
-    if (s.mission?.offer) this._drawOffer(s.mission.offer, ctx, s.player);
+    if (s.mission?.offer) this._drawOffer(s.mission.offer, ctx, s.player, s.mission.offerLeft);
     // Last, over everything: how close you are to losing is not a detail to
     // be read past other details.
     this._drawVitals(s, ctx, dt);
@@ -312,15 +312,27 @@ export class Hud {
     // Nose-up: turn the world by minus the machine's heading.
     const nose = s.player.body.forward;
     const heading = Math.atan2(nose.x, nose.z);
+    const c = Math.cos(heading);
+    const sn = Math.sin(heading);
+    // Measured along the machine's own two axes: how far to its right, and
+    // how far ahead. Forward is (sin, cos), so right is (-cos, sin) - with
+    // y up, facing +Z puts +X on the LEFT.
+    //
+    // It used to turn by a rotation of the wrong handedness, which is right
+    // at no heading at all: facing +Z it swapped left and right, and facing
+    // +X something twenty metres dead ahead was drawn directly behind.
     const place = (x, z, out) => {
       const dx = x - s.player.position.x;
       const dz = z - s.player.position.z;
-      const c = Math.cos(-heading);
-      const sn = Math.sin(-heading);
-      // Screen up is -y, and forward should point up.
-      out[0] = cx + (dx * c - dz * sn) * scale;
+      out[0] = cx + (dz * sn - dx * c) * scale;
       out[1] = cy - (dx * sn + dz * c) * scale;
       return out;
+    };
+    /** A square piece of ground, turned with everything else on the dial. */
+    const slab = (x, z, r) => {
+      place(x, z, at);
+      const w = Math.max(2, r * 2 * scale);
+      ctx.fillRect(at[0] - w / 2, at[1] - w / 2, w, w);
     };
     const at = [0, 0];
 
@@ -362,15 +374,9 @@ export class Hud {
      * will not be there in a moment" is worth saying.
      */
     ctx.fillStyle = css(arena.grid, 0.28);
-    for (const [x, , z, r] of s.decks ?? []) {
-      ctx.fillRect(at[0] + (x - r) * scale, at[1] + (z - r) * scale,
-        r * 2 * scale, r * 2 * scale);
-    }
+    for (const [x, , z, r] of s.decks ?? []) slab(x, z, r);
     ctx.fillStyle = css(arena.accent, 0.45);
-    for (const [x, z, r] of s.moving ?? []) {
-      ctx.fillRect(at[0] + (x - r) * scale, at[1] + (z - r) * scale,
-        r * 2 * scale, r * 2 * scale);
-    }
+    for (const [x, z, r] of s.moving ?? []) slab(x, z, r);
 
     ctx.strokeStyle = css(arena.grid, 0.5);
     ctx.lineWidth = 1;
@@ -389,7 +395,7 @@ export class Hud {
     // the more urgent question.
     for (const target of s.targets ?? []) {
       place(target.position.x, target.position.z, at);
-      const locked = s.lock && s.lock === target;
+      const locked = s.lock?.robot === target;
       const seat = s.match ? (target.seat ?? -1) : -1;
       ctx.fillStyle = locked ? '#ffd166' : (seat >= 0 ? seatColor(seat) : '#ff6a5c');
       ctx.beginPath();
@@ -470,16 +476,27 @@ export class Hud {
    * Number keys, like the title menu: it exists for three seconds and
    * nobody should have to find it in the key settings.
    */
-  _drawOffer(offer, ctx, player = null) {
+  _drawOffer(offer, ctx, player = null, time = null) {
     const y = this.h * 0.62;
-    const gap = 168;
-    const x0 = this.w / 2 - gap;
+    const gap = 178;
+    const keep = offer.kind === 'upgrade';
+    const x0 = this.w / 2 - ((offer.choices.length - 1) * gap) / 2;
+    const accent = keep ? '#8effc9' : '#4fd2ff';
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#9fc4dd';
+    ctx.globalAlpha = keep ? 0.95 : 0.5;
+    ctx.fillStyle = keep ? accent : '#9fc4dd';
     ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText('CHOOSE ONE', this.w / 2, y - 52);
+    // Told apart from the ordinary break, because it is not one: this is
+    // the only thing in a run that is still there in the next place.
+    ctx.fillText(keep ? 'UPGRADE - KEEP ONE FOR THE RUN' : 'CHOOSE ONE', this.w / 2, y - 64);
+    // How long there is, under the words that say there is something to do.
+    if (time !== null) {
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = accent;
+      const w = 150 * clamp01(time);
+      ctx.fillRect(this.w / 2 - w / 2, y - 58, w, 1.5);
+    }
 
     // What the hull is at, in a number, and only here.
     //
@@ -492,13 +509,22 @@ export class Hud {
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = left > 0.6 ? '#8effc9' : left > 0.3 ? '#ffd166' : '#ff6a5c';
       ctx.font = '700 15px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillText(`HULL ${Math.round(player.hp)} / ${player.maxHp}`, this.w / 2, y - 30);
+      ctx.fillText(`HULL ${Math.round(player.hp)} / ${player.maxHp}`, this.w / 2, y - 38);
     }
 
     offer.choices.forEach((c, i) => {
       const x = x0 + i * gap;
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = '#4fd2ff';
+      // A plate behind each: three lines of loose text over a burning arena
+      // is nine things to find rather than three.
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = '#070d16';
+      ctx.fillRect(x - 82, y - 29, 164, 65);
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 82 + 0.5, y - 29 + 0.5, 163, 64);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = accent;
       ctx.font = '700 15px ui-monospace, Menlo, Consolas, monospace';
       ctx.fillText(`${i + 1}`, x, y - 12);
       ctx.globalAlpha = 0.95;
@@ -781,13 +807,22 @@ export class Hud {
     // A difficulty you cannot see the effect of is a difficulty you argue
     // with rather than answer: ×2.1 says plainly why the same opponent that
     // died in a second now takes four.
+    //
+    // On a line of its own: it shared one with the lives, and three lit pips
+    // sat on top of the end of the word.
     if (m.difficulty) {
-      ctx.textAlign = 'right';
+      ctx.globalAlpha = 0.8;
       ctx.fillStyle = '#ffb37a';
-      ctx.fillText(`${m.difficulty}  ×${m.power.toFixed(1)}`, pad + 132, pad + 46);
-      ctx.textAlign = 'left';
+      ctx.fillText(`${m.difficulty}  ×${m.power.toFixed(1)}`, pad, pad + 64);
       ctx.fillStyle = '#9fc4dd';
     }
+    // What this run has been given so far.
+    (m.taken ?? []).forEach((u, i) => {
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = '#8effc9';
+      ctx.fillText(u.count > 1 ? `${t(u.label)} ×${u.count}` : t(u.label), pad, pad + 82 + i * 13);
+      ctx.fillStyle = '#9fc4dd';
+    });
     ctx.globalAlpha = 0.95;
     ctx.fillStyle = '#dff0ff';
     ctx.font = '700 26px ui-monospace, Menlo, Consolas, monospace';
@@ -803,7 +838,10 @@ export class Hud {
     ctx.fillText(String(m.remaining), pad + 58, pad + 34);
 
     // ---- score and lives, under the wave rather than across the screen
-    const rx = pad + 132;
+    //
+    // Wide enough for the score a finished run comes to. At 132 the fourth
+    // digit was already standing on the number of machines left.
+    const rx = pad + 204;
     ctx.textAlign = 'right';
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = '#9fc4dd';
@@ -828,7 +866,13 @@ export class Hud {
       if (on) ctx.fill(); else ctx.stroke();
     }
 
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Back to the corner of the screen, whatever size the read-out is set
+    // to. This used to put the pixel ratio back by hand and leave the size
+    // out, so at anything but 100% the banner was the wrong size in the
+    // wrong place.
+    ctx.restore();
+    ctx.save();
+    this._drawChain(m, ctx);
     // ---- the banner: what just happened, briefly, where the eyes are
     if (m.banner) {
       const a = clamp01(m.bannerFade ?? 1);
@@ -840,6 +884,29 @@ export class Hud {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Kills one after another, and how long the next one has.
+   *
+   * Over the fight rather than in the corner with the score. It lasts six
+   * seconds and the whole point of it is to be acted on.
+   */
+  _drawChain(m, ctx) {
+    if (!((m.chain ?? 0) >= 2)) return;
+    const x = this.w / 2;
+    const y = this.h * 0.19;
+    const left = clamp01(m.chainLeft ?? 0);
+    ctx.textAlign = 'center';
+    // Goes out rather than off: the last second of it is a warning.
+    ctx.globalAlpha = 0.35 + 0.6 * clamp01(left * 4);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = '700 22px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillText(`${m.chain} CHAIN`, x, y);
+    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillText(`SCORE ×${m.chainWorth.toFixed(2)}`, x, y + 15);
+    const w = 120 * left;
+    ctx.fillRect(x - w / 2, y + 22, w, 2);
   }
 
   /**
@@ -913,7 +980,7 @@ export class Hud {
         // Its own colour while there is room, and the warning colour as it
         // runs out — the same reading as a magazine, in the unit this
         // weapon actually spends.
-        ctx.fillStyle = heat < 0.25 ? '#ff8a5c' : css;
+        ctx.fillStyle = heat < 0.25 ? '#ff8a5c' : hex;
         ctx.fillRect(x + 100, y - 7, bw * heat, 5);
       } else if (w.reloading) {
         // The bar IS the wait: no number, just the thing filling back up.
@@ -1194,9 +1261,12 @@ export class Hud {
     // fall is a speedometer nobody can trust.
     const shown = tel.planarSpeed ?? tel.speed;
     ctx.fillText(shown.toFixed(1), bx + 56, by + 30);
+    // Measured in the font it was drawn in. It was measured in the next one
+    // and doubled, which put the unit on top of the last digit.
+    const past = ctx.measureText(shown.toFixed(1)).width;
     ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
     ctx.globalAlpha = 0.5;
-    ctx.fillText('m/s', bx + 56 + ctx.measureText(shown.toFixed(1)).width * 2.1, by + 30);
+    ctx.fillText('m/s', bx + 56 + past + 5, by + 30);
 
     // ---- energy bar
     //

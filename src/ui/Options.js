@@ -194,6 +194,14 @@ export class Options {
         (id) => { s.set('quality', id); this.render(); },
       ), t(QUALITY[q].blurb)),
 
+      row(t('解像度の自動調整'), h('label', { class: 'optswitch' },
+        h('input', {
+          type: 'checkbox',
+          ...(s.get('adaptive') ? { checked: 'checked' } : {}),
+          onChange: (e) => s.set('adaptive', e.target.checked),
+        }),
+        h('span', {}, t('重いときだけ粗く描いて、なめらかさを保つ')))),
+
       row(t('フレームレート表示'), h('label', { class: 'optswitch' },
         h('input', {
           type: 'checkbox',

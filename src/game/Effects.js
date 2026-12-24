@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { fxSprite } from './Kit.js';
+import { fxSprite, fxMask } from './Kit.js';
 import { clamp01 } from '../zmf/math.js';
+import { ringGeometry, ringTexture } from './Glow.js';
 
 // ============================================================
 //  Effects : the small, constant feedback a fight is made of.
@@ -9,6 +10,7 @@ import { clamp01 } from '../zmf/math.js';
 //    impact         something arrived
 //    dust           the machine is on the ground and moving
 //    landing        a heavy machine just planted itself
+//    fireball       something went off: flash, fire, smoke, a burnt floor
 //    contact shadow where the machine is, relative to the floor
 //
 //  All of it is DECORATION. Nothing here is read back by the fight, and
@@ -64,6 +66,7 @@ export class Effects {
    */
   constructor(scene, world, {
     random = null, impacts = 10, muzzles = 10, puffs = 48, rings = 6, shadows = 10,
+    glows = 30, marks = 12,
   } = {}) {
     this.scene = scene;
     this.world = world;
@@ -82,8 +85,8 @@ export class Effects {
     this.coneGeo = new THREE.ConeGeometry(1, 1, 10, 1, true);
     this.coneGeo.rotateX(-Math.PI / 2);      // opens along +Z
     this.coneGeo.translate(0, 0, 0.5);
-    this.ringGeo = new THREE.TorusGeometry(1, 0.035, 6, 40);
-    this.ringGeo.rotateX(-Math.PI / 2);
+    this.ringGeo = ringGeometry();
+    this.ringTex = ringTexture();
     this.quadGeo = new THREE.PlaneGeometry(1, 1);
     /**
      * The drawn blot, kept as the fallback.
@@ -111,6 +114,20 @@ export class Effects {
     this.plumes = [];
     for (let i = 0; i < Math.max(8, puffs >> 1); i++) this.plumes.push(this._makePlume());
 
+    /**
+     * Fire: loose cards of light, each wearing whichever picture it was
+     * given when it was lit. They always have one, so swapping it is free.
+     */
+    this.glows = [];
+    for (let i = 0; i < glows; i++) this.glows.push(this._makeGlow());
+    /** What a blast leaves on the floor. */
+    this.marks = [];
+    for (let i = 0; i < marks; i++) this.marks.push(this._makeMark());
+    /** The pictures, by what they are used for; the drawn blot until then. */
+    this.maps = {
+      fire: this.blob, flare: this.blob, spray: this.blob, smoke: this.blob, dirt: this.blob,
+    };
+
     /** Contact shadows, handed out to machines and taken back. See `track`. */
     this.shadowPool = [];
     for (let i = 0; i < shadows; i++) this.shadowPool.push(this._makeShadow());
@@ -118,7 +135,7 @@ export class Effects {
     this.shadows = new Map();
 
     this._cursor = {
-      impact: 0, muzzle: 0, puff: 0, ring: 0, slash: 0, plume: 0,
+      impact: 0, muzzle: 0, puff: 0, ring: 0, slash: 0, plume: 0, glow: 0, mark: 0,
     };
   }
 
@@ -224,15 +241,24 @@ export class Effects {
       card.mesh.visible = true;
       card.ready = true;
     }
-    const smoke = fxSprite('smoke');
-    const blot = fxSprite('blob');
+    // The three painted OVER the frame rather than added to it take the
+    // cut-out version: on black, each of these was a dark square.
+    const smoke = fxMask('smoke');
+    const blot = fxMask('blob');
     if (smoke) for (const p of this.puffs) { p.mat.map = smoke; p.mat.needsUpdate = true; }
     // Pooled sprites, not cards riding a hidden group: they are handed
     // their map the way the puffs are, and stay switched off until fired.
     const arc = fxSprite('slash');
     if (arc) for (const e of this.slashes) { e.mat.map = arc; e.mat.needsUpdate = true; }
-    const trail = fxSprite('plume');
+    const trail = fxMask('plume');
     if (trail) for (const p of this.plumes) { p.mat.map = trail; p.mat.needsUpdate = true; }
+    this.maps.fire = fxSprite('scorch') ?? this.maps.fire;
+    this.maps.flare = fxSprite('flare') ?? this.maps.flare;
+    this.maps.spray = fxSprite('spark') ?? this.maps.spray;
+    this.maps.smoke = smoke ?? this.maps.smoke;
+    this.maps.dirt = fxMask('dirt') ?? this.maps.dirt;
+    const burnt = fxMask('scorch');
+    if (burnt) for (const m of this.marks) { m.mat.map = burnt; m.mat.needsUpdate = true; }
     if (blot) {
       for (const mesh of this.shadowPool) {
         mesh.material.map = blot;
@@ -274,7 +300,10 @@ export class Effects {
   /** One puff of the smoke a damaged machine trails. */
   _makePlume() {
     const mat = this._own(new THREE.MeshBasicMaterial({
-      color: 0x2b3038, transparent: true, opacity: 0, depthWrite: false,
+      // The drawn blot until a file turns up: with no map at all this is a
+      // flat dark square, which is what a copy without the kit was showing.
+      color: 0x2b3038, map: this.blob, transparent: true, opacity: 0,
+      depthWrite: false,
     }));
     const mesh = new THREE.Mesh(this.quadGeo, mat);
     mesh.visible = false;
@@ -286,10 +315,43 @@ export class Effects {
     };
   }
 
+  /** One card of light. */
+  _makeGlow() {
+    const mat = this._own(new THREE.MeshBasicMaterial({
+      color: 0xffffff, map: this.blob, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    const mesh = new THREE.Mesh(this.quadGeo, mat);
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return {
+      mesh, mat, life: 0, maxLife: 1, wait: 0, spin: 0, roll: 0, peak: 1,
+      vel: new THREE.Vector3(), from: 1, to: 2,
+      hot: new THREE.Color(), cold: new THREE.Color(),
+    };
+  }
+
+  /** A burn on the floor. */
+  _makeMark() {
+    const mat = this._own(new THREE.MeshBasicMaterial({
+      color: 0x050506, map: this.blob, transparent: true, opacity: 0, depthWrite: false,
+      // It lies ON a floor, so it needs telling which of the two is in front.
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    const mesh = new THREE.Mesh(this.quadGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -2;                   // and under the blot of whoever walks over it
+    this.group.add(mesh);
+    return { mesh, mat, life: 0, maxLife: 1 };
+  }
+
   /** The ring a heavy landing throws out along the floor. */
   _makeRing() {
     const mat = this._own(new THREE.MeshBasicMaterial({
-      color: DUST_COLOR, transparent: true, opacity: 0,
+      color: DUST_COLOR, map: this.ringTex, transparent: true, opacity: 0,
       depthWrite: false, side: THREE.DoubleSide,
     }));
     const mesh = new THREE.Mesh(this.ringGeo, mat);
@@ -406,6 +468,134 @@ export class Effects {
     return e;
   }
 
+  /** Light one card. Everything a fireball is made of goes through here. */
+  _glow(at, map, {
+    from, to, life, peak = 1, hot = 0xffffff, cold = 0xff5a1c, wait = 0, vel = null, spin = 0,
+  }) {
+    const e = this._next('glow', this.glows);
+    e.life = life;
+    e.maxLife = life;
+    e.wait = wait;
+    e.from = from;
+    e.to = to;
+    e.peak = peak;
+    e.hot.setHex(hot);
+    e.cold.setHex(cold);
+    e.spin = spin;
+    e.roll = this._rand(0, Math.PI * 2);
+    e.mat.map = map;
+    e.mat.opacity = 0;
+    e.mesh.position.copy(at);
+    if (vel) e.vel.copy(vel); else e.vel.set(0, 0, 0);
+    e.mesh.visible = false;                  // lit by the next step, not by this one
+    return e;
+  }
+
+  /**
+   * Something went off.
+   *
+   * It was two spheres and a hoop. Fire is not a shape, it is a sequence: a
+   * flash that is over before you can look at it, a body that boils outward
+   * and goes from white through orange to nothing, sparks that leave ahead
+   * of it, smoke that is still climbing when the rest has gone, and a burnt
+   * floor. `cook` adds the ones that go off late — what a machine full of
+   * ammunition does and a single grenade does not.
+   *
+   * @param {THREE.Vector3} at
+   * @param {{scale?: number, cook?: number, color?: number}} [opts]
+   *   `scale` is the radius of the body of it, in metres
+   */
+  fireball(at, { scale = 2, cook = 0, color = 0xff7a26 } = {}) {
+    const rush = 0.9 + 0.25 * Math.min(2, scale / 3);     // big ones are slower
+    this._glow(at, this.maps.flare, {
+      from: scale * 3.2, to: scale * 5, life: 0.16 * rush, peak: 1, hot: 0xfff4dd, cold: 0xffb060,
+    });
+    this._glow(at, this.maps.spray, {
+      from: scale * 1.2, to: scale * 4.2, life: 0.3 * rush, peak: 0.8, hot: 0xffffff, cold: color,
+    });
+    for (let i = 0; i < 4; i++) {
+      _v.set(this._rand(-1, 1), this._rand(-0.3, 1), this._rand(-1, 1));
+      _v2.copy(at).addScaledVector(_v, scale * 0.35);
+      this._glow(_v2, this.maps.fire, {
+        from: scale * this._rand(0.7, 1.1),
+        to: scale * this._rand(2.0, 2.9),
+        life: this._rand(0.32, 0.55) * rush,
+        peak: 0.85,
+        hot: 0xffe2a8,
+        cold: i % 2 ? color : 0xc22a0c,
+        wait: i * 0.03,
+        vel: _v.multiplyScalar(scale * 1.4),
+        spin: this._rand(-1.6, 1.6),
+      });
+    }
+    for (let i = 0; i < cook; i++) {
+      _v.set(this._rand(-1, 1), this._rand(-0.4, 0.9), this._rand(-1, 1));
+      _v2.copy(at).addScaledVector(_v, scale * 0.9);
+      const wait = 0.16 + i * this._rand(0.1, 0.17);
+      this._glow(_v2, this.maps.fire, {
+        from: scale * 0.4, to: scale * this._rand(1.3, 1.8), life: 0.3, peak: 0.9,
+        hot: 0xffffff, cold: color, wait, spin: this._rand(-2, 2),
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      _v2.set(this._rand(-1, 1), this._rand(0, 1), this._rand(-1, 1))
+        .multiplyScalar(scale * 0.5).add(at);
+      this.plume(_v2, null, { scale: scale * 0.95, life: 1.3 + scale * 0.12 });
+    }
+    this.scorch(at, scale);
+    return this;
+  }
+
+  /** Burn whatever is under this point, if it is near enough to be burnt. */
+  scorch(at, scale = 1) {
+    const floor = this._floorAt(at);
+    const height = at.y - floor;
+    if (height > scale * 1.6 || this.world?.weightless) return null;
+    const e = this._next('mark', this.marks);
+    e.life = 14;
+    e.maxLife = 14;
+    e.mesh.position.set(at.x, floor + 0.02, at.z);
+    e.mesh.rotation.z = this._rand(0, Math.PI * 2);
+    // Fainter from further up, which is how far up it was.
+    e.peak = 0.72 * (1 - clamp01(height / (scale * 1.6)) * 0.6);
+    e.mesh.scale.setScalar(scale * this._rand(2.6, 3.4));
+    e.mat.opacity = e.peak;
+    e.mesh.visible = true;
+    return e;
+  }
+
+  /**
+   * A tower has come down here: dust all the way round its foot, and grit
+   * thrown up out of it.
+   */
+  collapse(box) {
+    const w = (box.max.x - box.min.x + box.max.z - box.min.z) / 4;
+    const h = box.max.y - box.min.y;
+    const cx = (box.min.x + box.max.x) / 2;
+    const cz = (box.min.z + box.max.z) / 2;
+    const n = 12;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this._rand(-0.25, 0.25);
+      _v.set(Math.cos(a), 0, Math.sin(a));
+      _v2.set(cx, box.min.y + h * this._rand(0, 0.45), cz).addScaledVector(_v, w * 0.9);
+      this.dust(_v2, _v.multiplyScalar(this._rand(5, 11)), {
+        scale: Math.max(1.6, w * this._rand(0.7, 1.1)), life: this._rand(1.1, 1.9),
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      _v2.set(cx, box.min.y + h * this._rand(0.2, 0.9), cz);
+      this.dust(_v2, null, { scale: Math.max(1.4, w * 0.9), life: 0.9, map: 'dirt' });
+    }
+    return this;
+  }
+
+  /** The top of whatever is under this point. */
+  _floorAt(p) {
+    // A little above it, so standing exactly ON a roof counts as over it.
+    return this.world?.surfaceAt?.(p.x, p.z, p.y + 0.3)
+      ?? this.world?.groundHeight?.(p.x, p.z) ?? 0;
+  }
+
   /** Something left the barrel here, pointing that way. */
   muzzle(at, dir, { scale = 1, color = 0xffffff, life = 0.075 } = {}) {
     const e = this._next('muzzle', this.muzzles);
@@ -427,8 +617,9 @@ export class Effects {
    * It grows and fades rather than travelling far: dust that travels reads
    * as smoke, and smoke reads as damage.
    */
-  dust(at, drift = null, { scale = 1, life = 0.5 } = {}) {
+  dust(at, drift = null, { scale = 1, life = 0.5, map = 'smoke' } = {}) {
     const e = this._next('puff', this.puffs);
+    e.mat.map = this.maps[map];
     e.life = life * this._rand(0.75, 1.25);
     e.maxLife = e.life;
     e.from = scale * this._rand(0.5, 0.8);
@@ -452,7 +643,9 @@ export class Effects {
     r.life = 0.42;
     r.maxLife = 0.42;
     r.scale = scale * (0.8 + power * 1.4);
-    const floor = (this.world?.groundHeight?.(at.x, at.z) ?? 0) + 0.06;
+    // Whatever it landed ON. A machine coming down on a roof threw its ring
+    // out along the street, twenty metres under its feet.
+    const floor = this._floorAt(at) + 0.06;
     r.mesh.position.set(at.x, floor, at.z);
     r.mesh.visible = true;
 
@@ -495,8 +688,9 @@ export class Effects {
         if (!mesh) continue;          // more machines than blots: the last ones go without
         this.shadows.set(robot, mesh);
       }
-      const groundY = this.world?.groundHeight?.(robot.position.x, robot.position.z) ?? 0;
       const foot = robot.position.y - (robot.body?.rideHeight ?? 0);
+      _v.set(robot.position.x, foot + 0.5, robot.position.z);
+      const groundY = this._floorAt(_v);
       const height = Math.max(0, foot - groundY);
       // Spread and fade together, so the blot dies out rather than shrinking
       // to a dot: a machine twenty metres up has no contact to show.
@@ -601,13 +795,38 @@ export class Effects {
       p.mat.opacity = clamp01(t / 0.15) * (1 - t) ** 1.6 * 0.5;
     }
 
+    for (const e of this.glows) {
+      if (e.life <= 0) continue;
+      if (e.wait > 0) { e.wait -= dt; continue; }
+      e.life -= dt;
+      if (e.life <= 0) { e.mesh.visible = false; e.mat.opacity = 0; continue; }
+      const t = 1 - clamp01(e.life / e.maxLife);
+      e.mesh.visible = true;
+      e.vel.multiplyScalar(1 - 2.5 * dt);
+      e.mesh.position.addScaledVector(e.vel, dt);
+      e.roll += e.spin * dt;
+      // Most of the way open almost at once: an explosion that grows at a
+      // steady rate is a balloon.
+      const k = e.from + (e.to - e.from) * (1 - (1 - t) ** 3);
+      e.mesh.scale.set(k, k, 1);
+      e.mat.color.copy(e.hot).lerp(e.cold, clamp01(t * 1.7));
+      e.mat.opacity = e.peak * (1 - t) ** 1.7;
+    }
+
+    for (const m of this.marks) {
+      if (m.life <= 0) continue;
+      m.life -= dt;
+      if (m.life <= 0) { m.mesh.visible = false; m.mat.opacity = 0; continue; }
+      m.mat.opacity = m.peak * clamp01(m.life / 5);
+    }
+
     for (const r of this.rings) {
       if (r.life <= 0) continue;
       r.life -= dt;
       if (r.life <= 0) { r.mesh.visible = false; continue; }
       const t = 1 - clamp01(r.life / r.maxLife);
       r.mesh.scale.setScalar(r.scale * (0.9 + t * 1.6));
-      r.mat.opacity = (1 - t) ** 1.8 * 0.28;
+      r.mat.opacity = (1 - t) ** 1.8 * 0.4;
     }
     return this;
   }
@@ -630,6 +849,11 @@ export class Effects {
       if (p.life <= 0) continue;
       p.mesh.quaternion.copy(_q);
       p.mesh.rotateZ(p.roll);
+    }
+    for (const e of this.glows) {
+      if (e.life <= 0) continue;
+      e.mesh.quaternion.copy(_q);
+      e.mesh.rotateZ(e.roll);
     }
     for (const e of this.slashes) {
       if (e.life <= 0) continue;
@@ -654,6 +878,10 @@ export class Effects {
     for (const e of this.muzzles) if (e.life > 0) n++;
     for (const p of this.puffs) if (p.life > 0) n++;
     for (const r of this.rings) if (r.life > 0) n++;
+    for (const e of this.slashes) if (e.life > 0) n++;
+    for (const p of this.plumes) if (p.life > 0) n++;
+    for (const e of this.glows) if (e.life > 0) n++;
+    for (const m of this.marks) if (m.life > 0) n++;
     return n;
   }
 
@@ -662,6 +890,11 @@ export class Effects {
     for (const e of this.muzzles) { e.life = 0; e.group.visible = false; }
     for (const p of this.puffs) { p.life = 0; p.mesh.visible = false; p.mat.opacity = 0; }
     for (const r of this.rings) { r.life = 0; r.mesh.visible = false; }
+    for (const e of this.slashes) { e.life = 0; e.mesh.visible = false; e.mat.opacity = 0; }
+    for (const p of this.plumes) { p.life = 0; p.mesh.visible = false; p.mat.opacity = 0; }
+    for (const e of [...this.glows, ...this.marks]) {
+      e.life = 0; e.mesh.visible = false; e.mat.opacity = 0;
+    }
     for (const [robot, mesh] of [...this.shadows]) {
       mesh.visible = false;
       mesh.material.opacity = 0;
@@ -680,6 +913,7 @@ export class Effects {
     this.ringGeo.dispose();
     this.quadGeo.dispose();
     this.blob.dispose();
+    this.ringTex.dispose();
     this.group.removeFromParent();
   }
 }

@@ -39,6 +39,8 @@ export const OPTIONS = {
     'No shadows, no glow, no supersampling, distant machines simplified. For an older laptop',
   '影は出す。にじみは軽く、描画は少し粗く': 'Shadows on, glow light, drawn a little coarser',
   'すべて有効。これまでの見た目': 'Everything on — how the game has always looked',
+  '解像度の自動調整': 'Automatic resolution',
+  '重いときだけ粗く描いて、なめらかさを保つ': 'Draw coarser when it is struggling, to stay smooth',
   'フレームレート表示': 'Frame rate',
   '画面の隅に出す': 'Show it in the corner',
 
