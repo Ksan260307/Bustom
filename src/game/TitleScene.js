@@ -283,11 +283,10 @@ export class TitleScene {
       dt, speed: 0, planarSpeed: 0, grounded: 1, airborne: 0, velocity: _still,
       bodyQ: this.stand.quaternion, aimDir: null, locked: 0, thrust: 0.1, jerk: 0,
     });
-    const { bodyLean, bodyBob } = this.animator;
     const { root } = this.rig;
-    root.rotation.set(bodyLean.x, 0, bodyLean.y);
-    root.position.y = this.floorY + bodyBob
-      + (this.hover ? this.hover * (1 + 0.14 * Math.sin(this.time * 0.9)) : 0);
+    root.position.set(0, this.floorY + (this.hover ?? 0), 0);
+    root.quaternion.identity();
+    this.animator.applyBodyCarriage(root);
     this.rig.setPower(1 + 0.16 * Math.sin(this.time * 1.4), this.time * 0.6);
   }
 

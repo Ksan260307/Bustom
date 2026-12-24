@@ -262,8 +262,9 @@ const CHECKS = [
           });
           r.object3D.updateMatrixWorld(true);
           const tip = r.rig.limbs[0].chain[r.rig.limbs[0].chain.length - 1];
-          const v = new (Object.getPrototypeOf(r.position).constructor)(0, tip.length / 2, 0);
-          tip.far.localToWorld(v);
+          // The sole. This was the end of the shin, a hand's breadth up
+          // inside the foot, which never touches anything.
+          const v = r.rig.limbs[0].sole.clone().applyMatrix4(tip.joint.matrixWorld);
           // From the HIP, which is what the game asks with. Asking from
           // forty metres above the foot finds anything under that — and
           // once three of the arenas grew platforms that travel, "anything
@@ -278,7 +279,7 @@ const CHECKS = [
       return {
         worst: Math.max(...moves),
         mean: moves.reduce((x, y) => x + y, 0) / moves.length,
-        dip: Math.max(...feet) - Math.min(...feet),
+        deep: Math.min(...feet),
       };
     };
 
@@ -295,16 +296,23 @@ const CHECKS = [
     // the floor sixty times a second, against an animation that was lifting
     // it: 45 degrees of hip a frame, against 7 without.
     const smooth = walk.worst < walkOff.worst * 1.4 && walk.mean < walkOff.mean * 1.4;
-    // And it is still doing its job: the feet sit closer to the ground.
-    const closer = walk.dip <= walkOff.dip + 0.01;
+    // And no foot goes into the floor. Asked as a depth: it was the height
+    // between the top of a step and the bottom, planted against not, which
+    // is mostly how high the machine picks its feet up. On the flat the two
+    // come to the same, because the body comes down onto its feet by
+    // exactly as much as it should and there is nothing left to correct.
+    //
+    // Five centimetres, on a machine eight metres tall. It gets to three,
+    // with the correction or without, whichever is run first.
+    const closer = walk.deep > -0.05 && walk.deep < 0.1;
 
     return {
       ok: still && smooth && closer,
       note: 'hip deg/frame — standing ' + stand.worst.toFixed(2)
         + ', walking ' + walk.worst.toFixed(2) + '/' + walk.mean.toFixed(2)
         + ' against ' + walkOff.worst.toFixed(2) + '/' + walkOff.mean.toFixed(2)
-        + ' unplanted; foot spread ' + walk.dip.toFixed(3) + 'm vs '
-        + walkOff.dip.toFixed(3) + 'm',
+        + ' unplanted; lowest foot ' + walk.deep.toFixed(3) + 'm vs '
+        + walkOff.deep.toFixed(3) + 'm',
     };
   })()`],
 
