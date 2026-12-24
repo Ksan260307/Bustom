@@ -177,6 +177,51 @@ export function makeSky(renderer, palette = FIELD_SKY, sky = null) {
 }
 
 /**
+ * The painted sky, as something to draw.
+ *
+ * Three will put a texture behind a scene on its own, and draws it FIRST,
+ * over the whole frame — after which the floor, the cover and the machines
+ * cover most of it up again. On an integrated GPU that was 2.3 ms of a 20 ms
+ * frame. This is the same picture drawn last of the solid things, at the
+ * very back of the depth range, so only what is still open gets shaded.
+ */
+export function skyDome(texture, intensity) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: texture }, uIntensity: { value: intensity } },
+    vertexShader: /* glsl */`
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        // The rotation of the camera and none of its position: a sky you
+        // can walk towards is a wall.
+        vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0);
+        gl_Position = p.xyww;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform sampler2D map;
+      uniform float uIntensity;
+      varying vec3 vDir;
+      void main() {
+        // Painted in bands, so which way round you are facing is nothing to
+        // it. Only how far up.
+        float up = asin(clamp(normalize(vDir).y, -1.0, 1.0)) * 0.31830988618 + 0.5;
+        gl_FragColor = vec4(texture2D(map, vec2(0.5, up)).rgb * uIntensity, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
+  mesh.name = 'sky';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+/**
  * A ring of distant lights around the arena.
  *
  * The horizon used to end in flat fog, which reads as "the level stopped"

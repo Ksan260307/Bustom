@@ -290,3 +290,92 @@ describe('the effects layer as a whole', () => {
     expect(() => e.dispose()).not.toThrow();
   });
 });
+
+describe('smoke and blade arcs are effects too', () => {
+  it('are counted, and cleared with the rest', () => {
+    // Both pools were added after `clear` was written and neither was in
+    // it, so smoke from the last arena hung in the next one.
+    const e = fx();
+    e.plume(V());
+    e.slash(V(), V(1, 0, 0));
+    expect(e.liveCount).toBe(2);
+    e.clear();
+    expect(e.liveCount).toBe(0);
+    for (const p of [...e.plumes, ...e.slashes]) expect(p.mesh.visible).toBe(false);
+    e.dispose();
+  });
+
+  it('smoke has a shape before any file arrives', () => {
+    const e = fx();
+    for (const p of e.plumes) expect(p.mat.map, 'a bare dark square').toBeTruthy();
+    e.dispose();
+  });
+});
+
+describe('something going off', () => {
+  /** Run `e` on, collecting what it was doing at each step. */
+  const watch = (e, seconds, read) => {
+    const out = [];
+    for (let i = 0; i < seconds * 60; i++) { e.update(1 / 60); out.push(read()); }
+    return out;
+  };
+  const lit = (e) => e.glows.filter((g) => g.mesh.visible).length;
+
+  it('is a flash, then fire, then smoke, and then a mark on the floor', () => {
+    const e = fx();
+    e.fireball(V(0, 1, 0), { scale: 2 });
+    const light = watch(e, 1, () => lit(e));
+    expect(Math.max(...light)).toBeGreaterThan(3);
+    expect(light.at(-1), 'the fire is out').toBe(0);
+    expect(e.plumes.some((p) => p.life > 0), 'the smoke is not').toBe(true);
+    watch(e, 4, () => 0);
+    expect(e.plumes.some((p) => p.life > 0)).toBe(false);
+    expect(e.marks.filter((m) => m.life > 0), 'and the floor stays burnt').toHaveLength(1);
+    watch(e, 12, () => 0);
+    expect(e.liveCount, 'but not for ever').toBe(0);
+    e.dispose();
+  });
+
+  it('a machine full of ammunition goes on going off', () => {
+    const last = (cook) => {
+      const e = fx();
+      e.fireball(V(0, 1, 0), { scale: 2, cook });
+      const n = watch(e, 2, () => lit(e));
+      e.dispose();
+      return n.findLastIndex((x) => x > 0);
+    };
+    expect(last(4)).toBeGreaterThan(last(0));
+  });
+
+  it('burns what is under it, and only when it is near enough to', () => {
+    const e = fx();
+    expect(e.scorch(V(0, 1, 0), 2)).toBeTruthy();
+    expect(e.scorch(V(0, 30, 0), 2)).toBe(null);
+    e.world.surfaceAt = () => 12;
+    expect(e.scorch(V(0, 13, 0), 2).mesh.position.y, 'the roof, not the street')
+      .toBeCloseTo(12.02, 5);
+    e.dispose();
+  });
+
+  it('never asks for more cards than there are', () => {
+    // A wave going up together, which is what VOLATILE is for.
+    const e = fx();
+    const had = e.group.children.length;
+    for (let i = 0; i < 12; i++) e.fireball(V(i * 3, 1, 0), { scale: 3, cook: 4 });
+    expect(e.group.children.length).toBe(had);
+    e.clear();
+    expect(e.liveCount).toBe(0);
+    e.dispose();
+  });
+
+  it('a ring and a shadow are on whatever is underneath, not on the street', () => {
+    const e = fx();
+    const m = machine(0);
+    m.position.y += 12;
+    e.world.surfaceAt = (x, z, from) => (from >= 12 ? 12 : 0);
+    e.track([m]);
+    expect(e.shadows.get(m).position.y).toBeCloseTo(12.03, 5);
+    expect(e.landing(V(0, 12, 0)).mesh.position.y).toBeCloseTo(12.06, 5);
+    e.dispose();
+  });
+});

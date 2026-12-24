@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { makeSky } from './Sky.js';
+import { makeSky, skyDome } from './Sky.js';
 import { makeBackdrop } from './Backdrop.js';
 import { getArena, DEFAULT_ARENA } from './Arenas.js';
 import { makeTexture, roughnessFrom } from './Textures.js';
 import { surfaceMaps, DETAIL_MEAN } from './Kit.js';
 import { buildProp, variantAt } from './Props.js';
+import { Furniture } from './PropBake.js';
 
 // ============================================================
 //  The arena, built from a description.
@@ -86,6 +87,57 @@ function surfaceOf(kind, colour, accent, opts) {
 
 /** Whether a floor is something somebody laid, or something that was there. */
 const NATURAL = new Set(['stone', 'saltpan', 'regolith']);
+
+/**
+ * Draw survey lines into a floor's own surface.
+ *
+ * Laid over the finished light, the way a line drawn on top would be: they
+ * are paint that glows a little, not a groove that catches the sun. Each
+ * line is a pixel and a bit wide at any distance, and fades out where they
+ * would come closer together than that.
+ *
+ * @param {THREE.MeshStandardMaterial} material
+ * @param {{step: number, reach: number, color: number, axis: number, opacity: number}[]} rules
+ */
+function ruleFloor(material, rules) {
+  const f = (n) => {
+    const s = String(+n.toFixed(5));
+    return s.includes('.') ? s : `${s}.0`;
+  };
+  const rgb = (hex) => {
+    const c = new THREE.Color(hex);
+    return `vec3(${f(c.r)}, ${f(c.g)}, ${f(c.b)})`;
+  };
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFloor;')
+      .replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvFloor = (modelMatrix * vec4(position, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vFloor;
+        vec4 ruled(vec2 at, float cell, float reach, vec3 ink, vec3 axis, float opacity) {
+          vec2 p = at / cell;
+          vec2 w = max(fwidth(p), 1e-5);
+          vec2 d = abs(fract(p - 0.5) - 0.5) / w;
+          vec2 on = (1.0 - min(d / 1.2, 1.0)) * (1.0 - smoothstep(0.12, 0.45, w));
+          vec2 mid = 1.0 - min(abs(p) / w / 1.2, 1.0);
+          float a = max(on.x, on.y) * step(max(abs(at.x), abs(at.y)), reach);
+          return vec4(mix(ink, axis, max(mid.x, mid.y)), a * opacity);
+        }`)
+      .replace('#include <opaque_fragment>', `{
+        vec4 line;
+        ${rules.map((r) => `line = ruled(vFloor, ${f(r.step)}, ${f(r.reach)}, ${rgb(r.color)}, ${rgb(r.axis)}, ${f(r.opacity)});
+        outgoingLight = mix(outgoingLight, line.rgb, line.a);`).join('\n        ')}
+        }
+        #include <opaque_fragment>`);
+  };
+  // The numbers are written into the source, so the source has to be told
+  // apart by them.
+  const key = `ruled|${JSON.stringify(rules)}`;
+  material.customProgramCacheKey = () => key;
+  return material;
+}
 
 export class World {
   constructor(scene, renderer = null, arenaId = DEFAULT_ARENA) {
@@ -227,6 +279,7 @@ export class World {
     });
     this.sky?.dispose();
     this.sky = null;
+    this.dome = null;
     this.keyLight = null;
     this.scene.environment = null;
     this.scene.background = null;
@@ -247,7 +300,7 @@ export class World {
       if (pillar.hp <= 0 || !pillar.box.containsPoint(point)) continue;
       pillar.hp -= amount;
       if (pillar.hp > 0) return null;
-      for (const m of pillar.mesh) m.visible = false;
+      for (const m of pillar.mesh) this.furniture.show(m, false);
       const at = this.colliders.indexOf(pillar.box);
       if (at >= 0) this.colliders.splice(at, 1);
       return pillar;
@@ -331,12 +384,17 @@ export class World {
     // the last round left it there opened differently from the one before.
     this.moverTime = 0;
     this.advanceMovers(0);
+    // ALL of them, not only the ones that fell. A pillar left at one point
+    // of hull stood through the restart like that, and the same seed with
+    // the same presses then lost it to a round it had survived before.
     for (const pillar of this.pillars) {
-      if (pillar.hp > 0) continue;
+      if (pillar.hp <= 0) for (const m of pillar.mesh) this.furniture.show(m, true);
       pillar.hp = pillar.maxHp;
-      for (const m of pillar.mesh) m.visible = true;
-      if (!this.colliders.includes(pillar.box)) this.colliders.push(pillar.box);
     }
+    // And in the order they were built in. What a machine wedged between
+    // two of them is pushed by first depends on it.
+    this.colliders.length = 0;
+    this.colliders.push(...this._standing);
     return this;
   }
 
@@ -429,11 +487,11 @@ export class World {
       // them to reflect, and giving them one would be a mistake dressed up
       // as a feature.
       this.sky = makeSky(this.renderer, arena.sky, arena.reflects ?? null);
-      scene.background = this.sky.texture;
       scene.environment = this.sky.environment;
       // The sky is there to be reflected, not to light the frame: shown at
       // full strength it turns every dark corner into grey haze.
-      scene.backgroundIntensity = 0.45;
+      this.dome = skyDome(this.sky.texture, 0.45);
+      this.group.add(this.dome);
     } else {
       scene.background = new THREE.Color(arena.fogColor);
     }
@@ -516,8 +574,7 @@ export class World {
     // fight that is not happening on one — and worse, tells the player
     // there is somewhere down there to stand.
     if (arena.floorless) {
-      this.backdrop = makeBackdrop(arena);
-      this.group.add(this.backdrop);
+      this._hang(arena);
       this._buildProps(arena);
       return;
     }
@@ -538,6 +595,10 @@ export class World {
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
+    // Last of the solid things. It is the dearest surface in the frame and
+    // every machine and pillar stands in front of some of it; drawn first,
+    // all of that was shaded and then painted over. Worth 1.0 ms.
+    ground.renderOrder = 1;
     this.group.add(ground);
 
     // Faint, now that the floor has a surface of its own: at the old
@@ -546,12 +607,24 @@ export class World {
     // crater field is a diagram drawn over a place, and it was the single
     // strongest thing in frame in both.
     const laid = !NATURAL.has(arena.floor);
+    //
+    // Ruled INTO the floor rather than laid on it. As two helpers it was
+    // 354 lines a hair above the ground, blended over the dearest surface
+    // in the frame: 2.1 ms, and a shimmer in the distance where forty of
+    // them shared a pixel.
     if (laid) {
-      const grid = new THREE.GridHelper(this.arenaRadius * 2, 96, arena.grid, 0x1e2a38);
-      grid.material.transparent = true;
-      grid.material.opacity = floor.map ? 0.16 : 0.55;
-      grid.position.y = 0.012;
-      this.group.add(grid);
+      ruleFloor(ground.material, [
+        // One rule across the whole place, and a finer one near the middle
+        // so slow precision work is readable.
+        {
+          step: (this.arenaRadius * 2) / 96, reach: this.arenaRadius,
+          color: 0x1e2a38, axis: arena.grid, opacity: floor.map ? 0.16 : 0.55,
+        },
+        {
+          step: 0.5, reach: 20,
+          color: 0x223142, axis: arena.grid, opacity: floor.map ? 0.12 : 0.35,
+        },
+      ]);
     }
 
     // A lit ring at the arena edge: it tells you where the floor ends from
@@ -566,15 +639,6 @@ export class World {
     edge.rotation.x = -Math.PI / 2;
     edge.position.y = 0.05;
     this.group.add(edge);
-
-    // finer grid near the origin, so slow precision work is readable
-    if (laid) {
-      const fine = new THREE.GridHelper(40, 80, arena.grid, 0x223142);
-      fine.material.transparent = true;
-      fine.material.opacity = floor.map ? 0.12 : 0.35;
-      fine.position.y = 0.018;
-      this.group.add(fine);
-    }
 
     // ---- boundary ring.
     //
@@ -592,8 +656,15 @@ export class World {
     // fog, and past the fog the flat colour of the sky. That reads as "the
     // level stopped", and it made every place feel like the same box with
     // different furniture in it, because the box was all you could see.
+    this._hang(arena);
+  }
+
+  /** Put the far distance up, and the painted sky away if it is hidden. */
+  _hang(arena) {
     this.backdrop = makeBackdrop(arena);
     this.group.add(this.backdrop);
+    if (this.dome) this.dome.visible = !this.backdrop.userData.covers;
+    return this;
   }
 
   /** The soft cylinder that says where the arena stops. */
@@ -661,6 +732,8 @@ export class World {
     // one place nobody goes: with nothing pulling you down, the fight
     // happens through the whole height of the map and the deck is just the
     // far wall. A floater is the same object, built at a height.
+    /** Everything here that never moves, to be drawn as one. */
+    const fixed = [];
     const standing = arena.pillars.map(([x, z, r, h]) => [x, 0, z, r, h]);
     const floating = arena.floaters ?? [];
     for (const [x, y, z, r, h] of [...standing, ...floating]) {
@@ -675,7 +748,7 @@ export class World {
         m.position.x += x;
         m.position.y += y;
         m.position.z += z;
-        this.group.add(m);
+        fixed.push(m);
       }
       // The BODY decides the collider, not the trim: a lit rim overhanging
       // the block it sits on would let a round stop in mid-air beside it.
@@ -698,7 +771,7 @@ export class World {
       m.position.set(x, y, z);
       m.castShadow = true;
       m.receiveShadow = true;
-      this.group.add(m);
+      fixed.push(m);
       // A lit RIM, not a lit lid.
       //
       // Sat on top, this is a solid glowing square the width of the whole
@@ -708,9 +781,12 @@ export class World {
       // ends here" and is the only thing it was ever meant to say.
       const edge = new THREE.Mesh(new THREE.BoxGeometry(s * 2.12, 0.22, s * 2.12), accentMat);
       edge.position.set(x, y + 0.34, z);
-      this.group.add(edge);
+      fixed.push(edge);
       this.colliders.push(new THREE.Box3().setFromObject(m));
     }
+
+    this.furniture = new Furniture(fixed);
+    for (const m of this.furniture.meshes) this.group.add(m);
 
     // ---- and the ones that do not stay put
     for (const spec of arena.movers ?? []) {
@@ -744,6 +820,8 @@ export class World {
     // Put them where the clock says before anything looks at them: a mover
     // built at its written position and moved on the first step jumps.
     this.advanceMovers(0);
+    /** Everything solid, as it stands before anybody has shot at it. */
+    this._standing = [...this.colliders];
     return this;
   }
 

@@ -110,6 +110,14 @@ const FIELDS = {
   // ---- picture
   quality: { def: 'high', read: (v) => (QUALITY[v] ? v : 'high') },
   showFps: { def: false, read: (v) => v === true },
+  /*
+   * Whether the fight may be drawn into fewer pixels to keep up.
+   *
+   * On by default, because the alternative on a slow machine is not a
+   * sharper game, it is half the frames — and on a fast one it never does
+   * anything at all. See core/RenderScale.js.
+   */
+  adaptive: { def: true, read: (v) => v !== false },
 
   // ---- reading it
   uiScale: {

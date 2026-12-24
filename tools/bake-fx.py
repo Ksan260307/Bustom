@@ -60,12 +60,14 @@ PARTICLES = {
 
 
 def bake(img):
-    """Greyscale in the colour channels, shape in the alpha.
+    """Greyscale in the colour channels, and the alpha left as it came.
 
-    Kenney's sprites are white with an alpha shape. Additive blending
-    multiplies by alpha and adds, so white-times-alpha is exactly right; and
-    for the few things drawn with ordinary transparency the alpha is doing
-    the same job. One file serves both.
+    This used to say the shape was in the alpha and that one file served
+    both kinds of blending. It is not, and it does not: the pack ships the
+    same art cut out AND on black, and what comes out of here is the second
+    kind - every corner is (0, 0, 0, 255). Added to a frame that is right.
+    Painted over one it is a black square, so anything drawn with ordinary
+    transparency asks for `fxMask` in Kit.js, which moves the shape across.
     """
     im = img.convert('RGBA').resize((SIZE, SIZE), Image.LANCZOS)
     a = np.asarray(im, dtype=np.float32)

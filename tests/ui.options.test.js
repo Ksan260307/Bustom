@@ -57,6 +57,7 @@ describe('the options screen', () => {
      */
     const text = panel.el.textContent;
     const promised = ['全体の音量', '音楽', '効果音', '消音', '描画の重さ',
+      '解像度の自動調整',
       'フレームレート表示', '文字の大きさ', '動きを抑える', 'マウス感度',
       '上下を反転', '横移動を反転', '表示言語'];
     for (const label of promised) {

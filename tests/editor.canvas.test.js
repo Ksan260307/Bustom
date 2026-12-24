@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // The workbench builds a real sky through PMREMGenerator, which wants a real
 // WebGL renderer. None of that decides who owns the mouse, so it is stood in
 // for — the rest of the scene is the genuine article.
-vi.mock('../src/game/Sky.js', () => ({
+vi.mock('../src/game/Sky.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   EDITOR_SKY: {},
   makeSky: () => ({ texture: null, environment: null, dispose() {} }),
 }));

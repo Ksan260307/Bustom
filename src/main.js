@@ -23,6 +23,7 @@ import { InputManager, DEFAULT_BINDINGS } from './zmf/InputManager.js';
 import { KineticFeedback } from './zmf/KineticFeedback.js';
 import { SIZE_STEP, ACTION_BITS, STEP } from './core/constants.js';
 import { Settings } from './core/Settings.js';
+import { RenderScale, stepsFor } from './core/RenderScale.js';
 import { packDoc, unpackDoc, isPacked } from './core/Codec.js';
 import { Replay, saveReplay } from './game/Replay.js';
 import { recordMatch } from './game/Standing.js';
@@ -277,6 +278,8 @@ export class App {
      * for rather than three.
      */
     this.post = new PostFX(this.renderer);
+    /** How large a frame of the FIGHT is drawn. See core/RenderScale.js. */
+    this.renderScale = new RenderScale();
 
     mark('post');
     // ---- the machine document
@@ -473,6 +476,9 @@ export class App {
     this.fpsEl.replaceChildren(
       h('b', {}, fps.toFixed(0)),
       ` fps ・ ${worst.toFixed(0)} min`,
+      // Said only when it is doing something, so that a picture gone soft
+      // is a thing with a reason on screen rather than a suspicion.
+      this.post.scale < 1 ? ` ・ ${Math.round(this.post.scale * 100)}%` : '',
     );
     this.fpsEl.classList.toggle('low', fps < 50 && fps >= 30);
     this.fpsEl.classList.toggle('bad', fps < 30);
@@ -502,16 +508,24 @@ export class App {
     // second monitor is the ordinary case, and until now that left the game
     // rendering at the old screen's ratio until it was restarted.
     this._applyPixelRatio();
-    this.post?.setQuality?.({ bloom: q.bloom, msaa: q.msaa });
+    // Only when it moved. This runs on every change to any setting, and
+    // turning the music down is not a reason to go back to full size and
+    // find out all over again that it does not fit.
+    this.renderScale.setEnabled(s.get('adaptive'));
+    if (this._ladderFor !== q.msaa) {
+      this._ladderFor = q.msaa;
+      this.renderScale.setSteps(stepsFor(q.msaa));
+    }
+    this._applyRenderStep();
     /*
-     * And the two costs that are per FRAME rather than per pixel.
+     * And the cost that is per FRAME rather than per pixel. (Its other half,
+     * the size of the shadow map, goes with the step above.)
      *
-     * The four settings above are all fill rate. Measured, turning every one
+     * The settings above are all fill rate. Measured, turning every one
      * of them off saved ten draw calls and two hundred triangles — the same
      * scene, drawn into fewer pixels. A machine that is struggling is
      * usually short of both, and only one half was on offer.
      */
-    this.field?.world?.setShadowMapSize?.(q.shadowMap ?? 2048);
     this.field?.setDetailDistance?.(q.detail ?? 0);
 
     // ---- sound
@@ -541,6 +555,31 @@ export class App {
     // ---- the read-out
     this.fpsEl?.classList.toggle('hidden', !s.get('showFps'));
     return this;
+  }
+
+  /**
+   * Draw at whatever size the tuner has settled on.
+   *
+   * In a fight. The workbench and the title are drawn in full always: one
+   * machine is a fraction of what an arena costs, and at the bench the
+   * picture IS the work — a one-cell detail that goes soft while it is being
+   * placed is a detail placed wrong.
+   */
+  _applyRenderStep() {
+    const q = this.settings.video;
+    const step = FIELD_MODES.has(this.mode) ? this.renderScale.step : null;
+    this.post?.setQuality?.({ bloom: q.bloom, msaa: step ? step.msaa : q.msaa });
+    this.post?.setScale?.(step ? step.scale : 1);
+    const shadow = q.shadowMap ?? 2048;
+    this.field?.world?.setShadowMapSize?.(step ? Math.min(shadow, step.shadow) : shadow);
+    return this;
+  }
+
+  /** Read the GPU's clock, and let the tuner act on it. */
+  _tuneScale(elapsed) {
+    const ms = this.post.timer.read();
+    if (ms !== null) this.renderScale.gpu(ms);
+    if (this.renderScale.frame(elapsed)) this._applyRenderStep();
   }
 
   /**
@@ -1628,7 +1667,8 @@ export class App {
     if (this.mode === mode) return;
     const previous = this.mode;
     this.mode = mode;
-
+    // The bench is drawn in full and a fight at whatever fits.
+    this._applyRenderStep();
 
     if (FIELD_MODES.has(previous)) {
       // Leaving a fight ends the recording, and keeps it. Deliberately not
@@ -1718,17 +1758,16 @@ export class App {
       // the player last chose to be.
       // A run that was reached any other way than through the sortie
       // screen still needs a road under it.
-      if (solo && !this.soloRoad) {
-        this.soloSeed = seedFromClock();
-        this.soloRoad = soloLadder(new Random(this.soloSeed));
-      }
+      if (solo && !this.soloRoad) this._drawRoad();
       this.field.setArena(solo ? this.soloRoad[0].arena : this._savedArena());
       this.field.setEnemyFire(solo ? true : this._savedFire());
       // Free play has no rules in charge; a solo run does, and it is the
       // rules that decide who turns up and when the run is over.
       this.field.setDirector(
         mode === 'solo'
-          ? new SoloRun(this.field, { difficulty: this.difficulty, ladder: this.soloRoad })
+          ? new SoloRun(this.field, {
+            difficulty: this.difficulty, ladder: this.soloRoad, seed: this.soloSeed ?? 1,
+          })
           : null,
       );
       // A fresh draw per run, so two runs are not the same fight — the run
@@ -1802,12 +1841,27 @@ export class App {
     this.feedback.resume();
   }
 
+  /** A new run: the number it all comes out of, and the road it draws. */
+  _drawRoad() {
+    this.soloSeed = seedFromClock();
+    this.soloRoad = soloLadder(new Random(this.soloSeed));
+    return this;
+  }
+
   restartField() {
     if (!FIELD_MODES.has(this.mode)) return;
     this.ui.result.close();
     // In free play "restart" means stand back up. In a run it means throw
     // the run away and start a new one, from wave one, on a new draw.
-    if (this.mode === 'solo') this.field.restart(seedFromClock());
+    //
+    // The road as well. It was drawn on the way in and kept, so starting
+    // over walked the same seven places in the same order however many
+    // times it was asked to.
+    if (this.mode === 'solo') {
+      this._drawRoad();
+      this.field.director?.redraw?.(this.soloSeed, this.soloRoad);
+      this.field.restart(this.soloSeed);
+    }
     else this.field.respawn();
     this.resumeField();
   }
@@ -2031,8 +2085,7 @@ export class App {
     // screen has always listed the stages you were about to walk; now that
     // the order is drawn rather than fixed, it has to be the same draw the
     // run will use, and the only way to be sure of that is to make it once.
-    this.soloSeed = seedFromClock();
-    this.soloRoad = soloLadder(new Random(this.soloSeed));
+    this._drawRoad();
     this.ui.sortie.show();
     return this;
   }
@@ -2328,7 +2381,12 @@ export class App {
       return;
     }
 
-    this.stepBank = Math.min(this.stepBank + elapsed, STEP * MAX_CATCH_UP);
+    // Held for a moment on a kill — but never in a match, whose clock is
+    // not ours to hold, and not for anybody who has asked for less of it.
+    const given = this.field.tempo.take(
+      elapsed, !this.field.netplay && !this.field.reducedMotion,
+    );
+    this.stepBank = Math.min(this.stepBank + given, STEP * MAX_CATCH_UP);
     let steps = 0;
     while (this.stepBank >= STEP && steps < MAX_CATCH_UP) {
       this.input.update(STEP);
@@ -2362,7 +2420,10 @@ export class App {
     this.field.topInset = this.ui?.fieldHintHeight?.() ?? 0;
 
     this.field.present(elapsed);
-    if (paint) this.field.render();
+    if (paint) {
+      this._tuneScale(elapsed);
+      this.field.render();
+    }
     else this.field.scene.updateMatrixWorld(true);
 
     // Asked here rather than inside the rules: whether a screen comes up is
