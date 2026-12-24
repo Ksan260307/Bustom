@@ -3,6 +3,7 @@ import {
   EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE, PROJECTILE_POOL,
 } from '../core/constants.js';
 import { clamp01 } from '../zmf/math.js';
+import { Ribbon, softEdges } from './Glow.js';
 
 // ============================================================
 //  Weapons : what the equipment plates actually do in the field.
@@ -39,6 +40,10 @@ const WARM_DOWN = 0.7;
 const WARM_BLOOM = 1.5;
 const _near2 = new THREE.Vector3();
 const _hitAt = new THREE.Vector3();
+/** Where a beam ends, and the line it is looked for along. */
+const _burn = new THREE.Vector3();
+const _wall = new THREE.Vector3();
+const _ray = new THREE.Ray();
 const _up = new THREE.Vector3(0, 1, 0);
 const _zero = new THREE.Vector3();
 /** +Z, the axis every bolt and beam is modelled along. */
@@ -206,14 +211,33 @@ function grenadeGeometry() {
  * which is the safe way round: a shot that fails to hit is a bug you can
  * see, and a shot that hits its own team is a bug you cannot.
  */
-function sameSide(owner, target) {
+export function sameSide(owner, target) {
   return owner != null
-    && owner.isPlayer !== undefined && target.isPlayer !== undefined
-    && owner.isPlayer === target.isPlayer;
+    && owner.side !== undefined && target.side !== undefined
+    && owner.side === target.side;
 }
 
-/** How many points a missile's smoke trail remembers. */
-const TRAIL_POINTS = 16;
+/**
+ * How far along a straight line the first solid thing is, or Infinity.
+ *
+ * For the weapon with no rounds in it. A round finds cover by arriving
+ * inside it; a beam arrives everywhere at once, and until this it went
+ * through every pillar in the arena as though it were not there.
+ */
+function distanceToCover(world, from, direction, range) {
+  _ray.origin.copy(from);
+  _ray.direction.copy(direction);
+  let best = Infinity;
+  for (const box of world?.colliders ?? []) {
+    // A muzzle already poking into a wall is a beam that stops there.
+    if (box.containsPoint(from)) return 0;
+    if (!_ray.intersectBox(box, _wall)) continue;
+    const d = _wall.distanceTo(from);
+    if (d < best) best = d;
+  }
+  return best <= range ? best : Infinity;
+}
+
 
 /**
  * How far a missile has to open up past its closest approach before it
@@ -240,6 +264,8 @@ export class Projectiles {
     this.boltGeo = boltGeometry();
     this.missileGeo = missileGeometry();
     this.grenadeGeo = grenadeGeometry();
+    /** Rounder than a bolt: the glow is worked out from the way it curves. */
+    this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).rotateX(Math.PI / 2);
 
     // One map per shape, made once and shared by every slot. Swapping which
     // texture a material points at is free; adding or removing one is not,
@@ -269,6 +295,11 @@ export class Projectiles {
     this.starved = 0;
     /** Hits accumulated this frame, for the caller to turn into feedback. */
     this.hits = [];
+    /**
+     * Cover brought down since anybody last looked. Emptied by the caller
+     * and not by `update`: a beam wears a wall before the rounds have moved.
+     */
+    this.broken = [];
   }
 
   _makeSlot() {
@@ -301,62 +332,51 @@ export class Projectiles {
     };
   }
 
+  /**
+   * A white-hot line inside a glow of the weapon's own colour.
+   *
+   * It was one pipe in one flat colour, which is what a length of plastic
+   * tubing looks like. Light that strong is white in the middle whatever
+   * colour it is, and has no edge.
+   */
   _makeBeam() {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.75,
+    const make = (color, power) => softEdges(new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.75,
       blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.boltGeo, mat);
+    }), power);
+    const mat = make(0xffffff, 2.2);
+    const coreMat = make(0xffffff, 0.8);
+    const mesh = new THREE.Group();
+    const glow = new THREE.Mesh(this.beamGeo, mat);
+    const core = new THREE.Mesh(this.beamGeo, coreMat);
+    glow.scale.set(2.1, 2.1, 1);
+    core.scale.set(0.42, 0.42, 1);
+    for (const m of [glow, core]) { m.frustumCulled = false; mesh.add(m); }
     mesh.visible = false;
-    mesh.frustumCulled = false;
     this.group.add(mesh);
-    return { mesh, mat, life: 0 };
+    return { mesh, mat, coreMat, life: 0 };
   }
 
   /**
    * A smoke trail, made once per slot and kept. Only missiles ask for one,
    * and there are never many missiles live, so this stays cheap — but the
-   * line is reused rather than rebuilt, because allocating a geometry per
+   * ribbon is reused rather than rebuilt, because allocating a geometry per
    * shot is how a weapon becomes a frame-rate problem.
    */
   _ensureTrail(s) {
-    if (s.trail) return s.trail;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3));
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.5,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const line = new THREE.Line(geo, mat);
-    line.frustumCulled = false;
-    line.visible = false;
-    this.group.add(line);
-    s.trail = { line, geo, mat };
+    if (!s.trail) {
+      s.trail = new Ribbon();
+      this.group.add(s.trail.mesh);
+    }
     return s.trail;
   }
 
-  /** Lay the whole trail on one point, so a new shot has no old tail. */
   _resetTrail(s, at) {
-    const t = this._ensureTrail(s);
-    const arr = t.geo.getAttribute('position').array;
-    for (let i = 0; i < TRAIL_POINTS; i++) {
-      arr[i * 3] = at.x; arr[i * 3 + 1] = at.y; arr[i * 3 + 2] = at.z;
-    }
-    t.geo.getAttribute('position').needsUpdate = true;
-    t.mat.color.setHex(s.trailColor);
-    t.line.visible = true;
+    this._ensureTrail(s).start(at, s.trailColor, Math.max(0.12, s.radius * 0.9));
   }
 
   _advanceTrail(s) {
-    if (!s.trail) return;
-    const attr = s.trail.geo.getAttribute('position');
-    const arr = attr.array;
-    arr.copyWithin(0, 3);
-    const p = s.mesh.position;
-    const i = (TRAIL_POINTS - 1) * 3;
-    arr[i] = p.x; arr[i + 1] = p.y; arr[i + 2] = p.z;
-    attr.needsUpdate = true;
-    s.trail.mat.opacity = s.mat.opacity * 0.6;
+    s.trail?.push(s.mesh.position, s.velocity, s.mat.opacity * 0.9);
   }
 
   /**
@@ -450,7 +470,7 @@ export class Projectiles {
     s.mat.opacity = 0.95;
     s.mesh.visible = true;
     if (trail) this._resetTrail(s, position);
-    else if (s.trail) s.trail.line.visible = false;
+    else if (s.trail) s.trail.mesh.visible = false;
     this._orient(s);
     return s;
   }
@@ -549,7 +569,7 @@ export class Projectiles {
       // Cover takes what a machine standing there would have taken: a round
       // that is only a third of itself at this range does not chew through
       // a pillar as though it were at full strength.
-      if (inCover) this.world.damageCover(p, Projectiles.damageAt(s, p));
+      if (inCover) this.wear(p, Projectiles.damageAt(s, p));
       if (inCover || p.y <= groundY + 0.05 || Math.hypot(p.x, p.z) > r + 8) {
         // A plain round reports where it struck; one with a blast reports
         // the blast instead, which is the bigger event and the one worth
@@ -579,6 +599,17 @@ export class Projectiles {
       }
     }
     return this;
+  }
+
+  /**
+   * Wear down the cover at a point, and remember it if that was the end of
+   * it. The answer used to be thrown away, so a tower that had been shot out
+   * from under somebody simply was not there on the next frame.
+   */
+  wear(point, amount) {
+    const fell = this.world?.damageCover?.(point, amount);
+    if (fell) this.broken.push(fell);
+    return fell ?? null;
   }
 
   /**
@@ -665,7 +696,7 @@ export class Projectiles {
     s.closest = Infinity;
     s.owner = null;
     s.mesh.visible = false;
-    if (s.trail) s.trail.line.visible = false;
+    if (s.trail) s.trail.mesh.visible = false;
   }
 
   get liveCount() { return this.pool.reduce((n, s) => n + (s.life > 0 ? 1 : 0), 0); }
@@ -678,6 +709,7 @@ export class Projectiles {
    */
   clear() {
     for (const s of this.pool) this._kill(s);
+    this.broken.length = 0;
     this._cursor = 0;
     return this;
   }
@@ -686,9 +718,10 @@ export class Projectiles {
     this.clear();
     for (const s of this.pool) {
       s.mat.dispose();
-      if (s.trail) { s.trail.geo.dispose(); s.trail.mat.dispose(); }
+      s.trail?.dispose();
     }
-    for (const b of this.beams) b.mat.dispose();
+    for (const b of this.beams) { b.mat.dispose(); b.coreMat.dispose(); }
+    this.beamGeo.dispose();
     this.boltTex.dispose();
     this.missileTex.dispose();
     this.grenadeTex.dispose();
@@ -767,7 +800,7 @@ export class WeaponSystem {
         part: node.part,
         type: node.part.equipType,
         meta,
-        ammo: meta.ammo ?? 0,
+        ammo: this.magazine(meta),
         reloadT: 0,
         cooldown: 0,
         /** Semi-auto plates fire once per press, never on the hold. */
@@ -809,7 +842,7 @@ export class WeaponSystem {
   reset() {
     this.activeIndex = Math.min(this.activeIndex, Math.max(0, this.slots.length - 1));
     for (const s of this.slots) {
-      s.ammo = s.meta.ammo ?? 0;
+      s.ammo = this.magazine(s.meta);
       s.reloadT = 0;
       s.cooldown = 0;
       s.armed = true;
@@ -835,9 +868,9 @@ export class WeaponSystem {
       // it is — which is the number the player is actually managing.
       gauge: s.meta.beam ? 1 - s.heat : null,
       ammo: s.ammo,
-      max: s.meta.ammo ?? 0,
+      max: this.magazine(s.meta),
       reloading: s.reloadT > 0,
-      reloadFrac: s.meta.reload ? 1 - clamp01(s.reloadT / s.meta.reload) : 1,
+      reloadFrac: s.meta.reload ? 1 - clamp01(s.reloadT / this.reloadTime(s.meta)) : 1,
     }));
   }
 
@@ -899,11 +932,11 @@ export class WeaponSystem {
        * A reload IS the cooldown. Making it cool is what the word means.
        */
       if (s.meta.beam && (s !== live || !firing || s.reloadT > 0)) {
-        s.heat = Math.max(0, s.heat - dt / Math.max(0.2, s.meta.reload));
+        s.heat = Math.max(0, s.heat - dt / Math.max(0.2, this.reloadTime(s.meta)));
       }
       if (s.reloadT > 0) {
         s.reloadT = Math.max(0, s.reloadT - dt);
-        if (s.reloadT === 0) s.ammo = s.meta.ammo;
+        if (s.reloadT === 0) s.ammo = this.magazine(s.meta);
       }
 
       // A plate you are not holding the trigger on is re-armed, so switching
@@ -957,14 +990,14 @@ export class WeaponSystem {
 
       if (s.reloadT > 0 || s.cooldown > 0) continue;
       if (!s.meta.auto && !s.armed) continue;
-      if (s.ammo <= 0) { s.reloadT = s.meta.reload; continue; }
+      if (s.ammo <= 0) { s.reloadT = this.reloadTime(s.meta); continue; }
 
       if (s.meta.shield) this._raiseShield(s);
       else this._shoot(s, { aimPoint, projectiles, lockTarget, effects, feedback });
       s.ammo--;
-      s.cooldown = s.meta.interval;
+      s.cooldown = s.meta.interval / (this.robot.perks?.rate ?? 1);
       s.armed = false;
-      if (s.ammo <= 0) s.reloadT = s.meta.reload;
+      if (s.ammo <= 0) s.reloadT = this.reloadTime(s.meta);
     }
 
     // Ramp rather than snap: a blade that pops on is a blade that looks like
@@ -975,6 +1008,16 @@ export class WeaponSystem {
     this.robot.rig.setBladeGlow?.(this.bladeGlow);
     return this;
   }
+
+  /** Rounds in a full magazine of this, on this machine. */
+  magazine(meta) {
+    const base = meta.ammo ?? 0;
+    // Rounded up, so a launcher that holds two gets a third out of it.
+    return base > 1 ? Math.ceil(base * (this.robot.perks?.rounds ?? 1) - 1e-6) : base;
+  }
+
+  /** And how long it is empty for. */
+  reloadTime(meta) { return meta.reload * (this.robot.perks?.reload ?? 1); }
 
   /**
    * Where a plate's shots leave from, and which way they go.
@@ -1113,39 +1156,51 @@ export class WeaponSystem {
     } = ctx;
     const spec = slot.meta.beam;
     const { position, direction } = this.muzzle(slot, { aimPoint, lockTarget });
+    // What the machine holding it is worth, the same as every round it fires.
+    const bite = spec.dps * dt * (this.robot.damageScale ?? 1);
 
-    slot.heat = clamp01(slot.heat + spec.drain * dt);
+    // A beam's magazine is how long it can be held.
+    slot.heat = clamp01(slot.heat + (spec.drain / (this.robot.perks?.rounds ?? 1)) * dt);
     if (slot.heat >= 1) {
       // Overheated: it stops, and the cool-down is a full reload.
-      slot.reloadT = slot.meta.reload;
+      slot.reloadT = this.reloadTime(slot.meta);
       slot.heat = 1;
       return;
     }
 
     _to.copy(position).addScaledVector(direction, spec.range);
     let hit = null;
-    let best = Infinity;
+    // Nothing behind cover is in reach, and the cover itself is.
+    const wall = distanceToCover(projectiles?.world, position, direction, spec.range);
+    let best = wall;
     for (const t of targets) {
       if (!t || t === this.robot || !t.alive) continue;
+      if (sameSide(this.robot, t)) continue;
       _hitAt.copy(t.position);
       _hitAt.y += t.hitOffsetY ?? 0;
       if (segmentHitsCapsule(
         position, _to, _hitAt, t.hitHalfHeight ?? 0,
         (t.hitRadius ?? t.radius) + spec.width, _near,
       ) === null) continue;
-      const d = position.distanceTo(t.position);
-      if (d < best) { best = d; hit = t; }
+      const d = position.distanceTo(_near);
+      if (d < best) { best = d; hit = t; _burn.copy(_near); }
     }
-    if (hit) {
-      hit.damage(spec.dps * dt, position);
-      _to.copy(position).addScaledVector(direction, Math.max(1, best));
+    if (hit) hit.damage(bite, position, { type: slot.type, range: best });
+    else if (wall < Infinity) {
+      // A hand's width in, because a pillar is asked whether a point is
+      // INSIDE it and the face of a box is not.
+      _burn.copy(position).addScaledVector(direction, wall + 0.05);
+      projectiles.wear(_burn, bite);
+    }
+    if (best < Infinity) {
+      _to.copy(position).addScaledVector(direction, Math.max(0.2, best));
       // A shower where it lands, thinned out in time. Every frame would
       // recycle the whole pool into one spot and leave nothing for the
       // rounds arriving anywhere else.
       slot.sparkT = (slot.sparkT ?? 0) - dt;
       if (effects && slot.sparkT <= 0) {
         slot.sparkT = 0.06;
-        effects.impact(_near, direction, {
+        effects.impact(_burn, direction, {
           color: slot.part.bulletColor ?? slot.meta.bullet, scale: 0.5, life: 0.16,
         });
       }
@@ -1185,11 +1240,12 @@ export class WeaponSystem {
     if (sh.t <= 0 || sh.hp <= 0) { this.robot.shield = null; return; }
 
     const speed = this.robot.body?.speed ?? 0;
-    const bite = sh.ram * dt * clamp01(0.3 + speed / 18);
+    const bite = sh.ram * dt * clamp01(0.3 + speed / 18) * (this.robot.damageScale ?? 1);
     for (const t of targets) {
       if (!t || t === this.robot || !t.alive) continue;
+      if (sameSide(this.robot, t)) continue;
       if (this.robot.position.distanceTo(t.position) > this.robot.radius + sh.reach + t.radius) continue;
-      t.damage(bite, this.robot.position);
+      t.damage(bite, this.robot.position, { type: 'shield', range: 0 });
     }
   }
 
@@ -1199,8 +1255,10 @@ export class WeaponSystem {
     slot.sparkT = (slot.sparkT ?? 0) - dt;
     for (const t of targets) {
       if (!t || t === this.robot || !t.alive) continue;
-      if (_v.distanceTo(t.position) > t.radius + reach) continue;
-      t.damage(slot.meta.dps * dt, _v);
+      if (sameSide(this.robot, t)) continue;
+      const range = _v.distanceTo(t.position);
+      if (range > t.radius + reach) continue;
+      t.damage(slot.meta.dps * dt * (this.robot.damageScale ?? 1), _v, { type: slot.type, range });
       // Sparks off the blade itself, thinned in time the way the laser's are.
       if (effects && slot.sparkT <= 0) {
         slot.sparkT = 0.05;

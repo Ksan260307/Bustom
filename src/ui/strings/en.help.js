@@ -364,7 +364,36 @@ export const HELP = {
   '{0}機。やられるたびに1つ減り、0になった時点で終了':
     '{0}. One goes each time you fall, and at 0 the run is over',
   'ウェーブ突破': 'Clearing a wave',
-  '機体が少し修復され、弾も補充されます': 'Repairs the machine a little and refills the magazines',
+  '修理・弾・残機から1つ。選ばなければ修理になります':
+    'One of a repair, ammunition or a life. Say nothing and it is the repair',
+  '連続撃破': 'Kills in a row',
+  '{0}秒以内に次を倒すと続き、撃破点が最大{1}倍になります':
+    'Keeps going while the next one falls within {0} seconds, and pays up to ×{1}',
+
+  // ---- waves with a character, and what a run lets you keep
+  '途中から、中身の偏ったウェーブが混ざります。名前は開始時に出ます。':
+    'Later on some waves are all of one kind. The name comes up as they start.',
+  '小さい機体が大量に来る': 'Small machines, and a great many of them',
+  '飛ぶ機体だけが来る': 'Nothing but machines that fly',
+  '突っ込んでくる機体だけが来る': 'Nothing but machines that charge you',
+  '遠くから撃つ機体だけが来る': 'Nothing but machines that shoot from far away',
+  '強化個体が1機だけで来る': 'One elite, on its own',
+  '強化を選ぶ': 'Choosing upgrades',
+  'ウェーブの合間には ': 'Between waves, ',
+  ' で、修理・弾・残機のどれかを選べます。': ' picks a repair, ammunition or a life.',
+  'ステージを突破したときは、代わりに': 'Clearing a stage offers an ',
+  '強化': 'upgrade',
+  'を1つ選びます。その機体で使えるものだけが並び、ランの終わりまで残ります。':
+    ' instead. Only ones your machine can use are put up, and you keep it to the end of the run.',
+  '{0}回まで': 'up to {0} times',
+  '与えるダメージが上がる': 'Everything you hit with hits harder',
+  '撃ち切ったあとの装填が速くなる': 'Empty magazines come back sooner',
+  '連射が速くなる': 'The trigger cycles faster',
+  '弾倉が増える。ビームは長く照射できる': 'Bigger magazines. Beams can be held for longer',
+  '装甲が増える': 'More hull',
+  'EN が長持ちする': 'EN lasts longer',
+  '1機倒すごとに装甲が戻る': 'Every machine put down gives back some hull',
+  '倒した敵が爆発し、近くの敵を巻き込む': 'What you destroy explodes, and takes its neighbours with it',
   '全ステージ突破': 'Clearing every stage',
   'ALL CLEAR。{0} 点': 'ALL CLEAR. {0} points',
   'スコア': 'Score',

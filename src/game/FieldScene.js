@@ -5,6 +5,7 @@ import { Robot, SimpleAI, HABITS } from './Robot.js';
 import { Projectiles } from './Weapons.js';
 import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
+import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
 import { PostFX } from './PostFX.js';
 import { Random, seedFromClock } from '../core/Random.js';
@@ -83,6 +84,9 @@ const LOCK_RANGE_BIAS = 0.06;
  * should too.
  */
 const LOCK_GRACE = 0.4;
+
+/** Seconds of the fight between one machine built ahead of time and the next. */
+const BUILD_GAP = 0.2;
 
 /**
  * The actions that take the three offers between waves.
@@ -201,6 +205,9 @@ export class FieldScene {
      * carries a run of forty waves.
      */
     this.retired = [];
+    /** Kinds still to be built ahead of the wave that wants them. */
+    this._toBuild = [];
+    this._buildAt = 0;
     this.ais = [];
     /**
      * The rules of the current run, or null for the free-play arena.
@@ -241,6 +248,8 @@ export class FieldScene {
      * the same presentation stream as the wreckage, for the same reason.
      */
     this.effects = new Effects(this.scene, this.world, { random: this.visualRandom });
+    /** How fast the fight's clock is being let run. Read by App.frame. */
+    this.tempo = new Tempo();
     /**
      * Metres run since each machine last kicked up dust (see `_groundDust`).
      * Weak, because a machine that has been thrown away must not be kept
@@ -296,7 +305,9 @@ export class FieldScene {
         this.netSeats.push(this.player);
       } else {
         const asm = builds[i].clone();
-        const bot = new Robot(asm, this.world, { name: asm.name, random: this.random });
+        const bot = new Robot(asm, this.world, {
+          name: asm.name, random: this.random, side: i,
+        });
         this.scene.add(bot.object3D);
         this.enemies.push(bot);
         this.netSeats.push(bot);
@@ -313,7 +324,13 @@ export class FieldScene {
     // draws four dots and had no way to say which was whose: everybody but
     // the local player came out in one shared colour, which answers "is
     // that me" and not "which of the other three is that".
-    this.netSeats.forEach((r, seat) => { if (r) r.seat = seat; });
+    this.netSeats.forEach((r, seat) => {
+      if (!r) return;
+      r.seat = seat;
+      // Everybody for themselves, and by seat, which is the one thing about
+      // a machine every computer in the match agrees on.
+      r.side = seat;
+    });
 
     for (let i = 0; i < this.netSeats.length; i++) {
       const r = this.netSeats[i];
@@ -464,6 +481,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.tempo.reset();
     this._flushRespawns();
     for (let i = 0; i < this.netSeats.length; i++) {
       const r = this.netSeats[i];
@@ -597,6 +615,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.tempo.reset();
     // The place can be chosen before there is a machine to put in it — the
     // app restores the saved arena as part of entering the field, which
     // happens either side of the machine being loaded depending on how the
@@ -676,6 +695,62 @@ export class FieldScene {
   }
 
   /**
+   * Have these standing by.
+   *
+   * A machine takes a tenth of a second to put together, and a wave asked
+   * for all of its own on the step it began: measured on the laptop this is
+   * tuned for, up to 575 ms with nothing moving, at the one moment the
+   * player is being told to fight. Asked for at the START of a break they
+   * can be made during it, one at a time.
+   *
+   * Counted against every machine there already is. The wave being cleared
+   * away will be on the shelf by the time this one is wanted.
+   *
+   * @param {string[]} presets one entry per machine, repeats included
+   */
+  prepare(presets) {
+    const have = [...this.retired, ...this.enemies].map((e) => e.presetKey);
+    this._toBuild = presets.filter((preset) => {
+      const at = have.indexOf(preset);
+      if (at < 0) return true;
+      have.splice(at, 1);
+      return false;
+    });
+    this._buildAt = this.time + BUILD_GAP;
+    return this;
+  }
+
+  /**
+   * One of them, if it is time.
+   *
+   * On the fight's clock and not the screen's. Building one draws from the
+   * fight's own generator — each of them is given a rhythm — so when it
+   * happens is part of the fight.
+   */
+  _buildAhead() {
+    if (!this._toBuild.length || this.time < this._buildAt) return;
+    this._buildAt = this.time + BUILD_GAP;
+    const bot = this._makeEnemy(this._toBuild.shift());
+    bot.alive = false;
+    bot.wrecked = true;
+    bot.object3D.visible = false;
+    this.retired.push(bot);
+  }
+
+  /** Put one together. Where it stands and how hard it is comes later. */
+  _makeEnemy(preset) {
+    const asm = PRESETS[preset].build();
+    asm.name = `EN-${preset.toUpperCase()}`;
+    const bot = new Robot(asm, this.world, { name: asm.name, random: this.random });
+    // Tagged with what it was built from, so the next wave can reuse it
+    // rather than build a second machine of exactly the same kind.
+    bot.presetKey = preset;
+    this.scene.add(bot.object3D);
+    this.ais.push(new SimpleAI(bot));
+    return bot;
+  }
+
+  /**
    * Put one opponent on the field and hand it back.
    *
    * A retired machine of the same build is reused rather than rebuilt.
@@ -690,14 +765,10 @@ export class FieldScene {
     const shelved = this.retired.findIndex((e) => e.presetKey === preset);
     let bot = shelved >= 0 ? this.retired.splice(shelved, 1)[0] : null;
     if (!bot) {
-      const asm = PRESETS[preset].build();
-      asm.name = `EN-${preset.toUpperCase()}`;
-      bot = new Robot(asm, this.world, { name: asm.name, random: this.random });
-      // Tagged with what it was built from, so the next wave can reuse it
-      // rather than build a second machine of exactly the same kind.
-      bot.presetKey = preset;
-      this.scene.add(bot.object3D);
-      this.ais.push(new SimpleAI(bot, { style, range, aggression, habit, ace }));
+      bot = this._makeEnemy(preset);
+      // Wanted before its turn came. Not twice.
+      const queued = this._toBuild.indexOf(preset);
+      if (queued >= 0) this._toBuild.splice(queued, 1);
     }
     this.enemies.push(bot);
     const ai = this.ais.find((a) => a.robot === bot);
@@ -808,6 +879,7 @@ export class FieldScene {
     this.projectiles.clear();
     this.debris.clear();
     this.effects.clear();
+    this.tempo.reset();
     this._flushRespawns();
     this.player.wrecked = false;
     // A corner, and a different one each time: coming back to exactly the
@@ -827,6 +899,11 @@ export class FieldScene {
     this.active = true;
     this.input.setEnabled(true);
     this.hud.visible = true;
+    // Put back what `exit` took away. `setArena` sets this too, but returns
+    // early when the place has not changed - so the first arena of a session
+    // was shown at the renderer's 1.18 rather than its own 1.58, and coming
+    // back to the same one showed it at the workbench's 1.5.
+    this.world.applyExposure(this.renderer, this.arena);
     // A practice session is "since you got here", not "since the program
     // started" — the second only ever goes up and says nothing about the
     // machine you just changed.
@@ -1024,6 +1101,7 @@ export class FieldScene {
       // the way out of a menu.
       for (const code of inp.keysFor?.(action) ?? []) inp.pressed?.delete(code);
       this.director.choose(i);
+      this.feedback.ui?.('select');
       return;
     }
   }
@@ -1266,6 +1344,13 @@ export class FieldScene {
       robot.wrecked = true;
       const mine = robot === this.player;
       this.debris.burst(robot, { power: mine ? 1.15 : 1 });
+      this.effects.fireball(robot.position, {
+        scale: Math.max(1.6, (robot.hitRadius ?? 1) * 1.7), cook: 4,
+      });
+      // The picture holds on it. Yours longer than theirs, because it is
+      // the one you will be trying to work out.
+      this.tempo.hold(mine ? 0.09 : 0.05);
+      if (mine) this.tempo.slow(0.45, 0.7);
       this.hitPulse = Math.max(this.hitPulse, mine ? 0.9 : 0.55);
       this.feedback.boom?.(mine ? 1 : 0.75);
       // A machine coming apart is bigger than any single hit on it, so it
@@ -1282,9 +1367,14 @@ export class FieldScene {
         });
         this.hud.markHit(robot.position, 1, true);
       }
+      // Set off by whoever brought it down, if they have been given that.
+      if (!mine) this._goOff(robot);
       // With rules in charge, whether anything comes back is their call.
-      if (this.director) this.director.onDown(robot);
-      else {
+      if (this.director) {
+        this.director.onDown(robot);
+        // The last one of a wave is let fall slower than the rest.
+        if (!mine && this.director.remaining === 0) this.tempo.slow(0.4, 0.8);
+      } else {
         this.pendingRespawns.push({ robot, at: this.time + FieldScene.RESPAWN_DELAY });
         // And on the practice range, one more thing you put down. The only
         // score the free field has, and it had none.
@@ -1296,6 +1386,26 @@ export class FieldScene {
         this.player.setLocked(false);
       }
     }
+  }
+
+  /**
+   * A wreck that takes its neighbours with it.
+   *
+   * Measured in the hull it had, so a drone goes off like a drone and a
+   * siege frame like a siege frame — and one going off beside another is
+   * how a crowd becomes the thing you were hoping for.
+   */
+  _goOff(robot) {
+    const share = this.player.perks?.volatile ?? 0;
+    if (share <= 0 || !this.director) return;
+    const reach = 7 + (robot.hitRadius ?? 1) * 3;
+    for (const e of this.enemies) {
+      if (e === robot || !e.alive) continue;
+      const d = Math.max(0, e.position.distanceTo(robot.position) - (e.hitRadius ?? 1));
+      if (d > reach) continue;
+      e.damage(robot.maxHp * share * (1 - d / reach), robot.position);
+    }
+    this.effects.fireball(robot.position, { scale: reach * 0.5, color: 0xff4f1c });
   }
 
   /** Put wrecks back on the field once their timer is up. */
@@ -1426,6 +1536,27 @@ export class FieldScene {
       const miss = clamp01(range * 0.006 + _cross.length() * 0.045);
       if (this.random.unit() > miss) t.damage(1.6, this.player.position);
     }
+  }
+
+  /**
+   * Whatever was shot down since the last step, coming down.
+   *
+   * The arena answers "that one is gone" and nothing used to be listening:
+   * a tower twenty metres tall was there on one frame and not on the next,
+   * in silence, and the first you knew of it was being shot through where
+   * it had been.
+   */
+  _coverFell() {
+    const fell = this.projectiles.broken;
+    for (const pillar of fell) {
+      const { box } = pillar;
+      this.debris.shatter(box, pillar.mesh[0].material);
+      this.effects.collapse(box);
+      const near = 1 - clamp01(this.player.position.distanceTo(box.getCenter(_v)) / 70);
+      this.hitPulse = Math.max(this.hitPulse, 0.15 + near * 0.45);
+      this.feedback.boom?.(0.3 + near * 0.4);
+    }
+    fell.length = 0;
   }
 
   /**
@@ -1764,6 +1895,7 @@ export class FieldScene {
 
     this._checkDeaths();
     this.director?.update(dt);
+    this._buildAhead();
     this._updateRespawns(dt);
     this.debris.update(dt);
 
@@ -1783,6 +1915,7 @@ export class FieldScene {
       // that carried it.
       if (hit.blast) {
         this.debris.blast?.(hit.position, hit.blast * 0.45);
+        this.effects.fireball(hit.position, { scale: hit.blast * 0.42 });
         this.hitPulse = Math.max(this.hitPulse, 0.5);
         this.feedback.boom?.(0.45);
       } else {
@@ -1802,6 +1935,8 @@ export class FieldScene {
         if (hit.robot) this.feedback.hit?.(weight, hit.robot !== this.player);
       }
     }
+
+    this._coverFell();
 
     // After everything that could kill somebody, and inside the same step,
     // so the round ends on the tick the last machine actually fell.
@@ -1847,6 +1982,11 @@ export class FieldScene {
      */
     const p = (this.netplay && this.netSeats[this.watching]) || this.player;
 
+    // One machine a frame. Pouring one is a few milliseconds, and a wave
+    // of eight arrives all at once. The ones on the field first, then the
+    // ones standing by for the next wave.
+    (this._machines().find((r) => !r.rig.baked && r.object3D.visible)
+      ?? this.retired.find((r) => !r.rig.baked))?.rig.bake();
 
     // ---- camera
     const tel = p.body.telemetry();

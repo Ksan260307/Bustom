@@ -158,7 +158,8 @@ describe('a run is a ladder of places', () => {
     for (const m of run.members) run.onDown(m);
     tick(run, 0.1);
     expect(run.state).toBe('stageclear');
-    tick(run, 6);
+    // Something to choose, and time to read it: said nothing to, it goes on.
+    tick(run, 11);
     expect(run.stage).toBe(1);
     expect(field.arenas.length, 'the arena was changed').toBe(before + 1);
     expect(field.arenas.at(-1)).toBe(SOLO_STAGES[1].arena);

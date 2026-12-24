@@ -75,9 +75,12 @@ export class TitleScene {
     this.skyline = makeSkyline(62, { count: 30 });
     scene.add(this.skyline);
 
-    scene.add(new THREE.HemisphereLight(0xbcd8ff, 0x2c3646, 0.55));
+    // Lit like something on show. This is the player's own machine, on the
+    // first screen anybody sees, and it was a silhouette: the only light on
+    // the side facing the camera was what the sky gave it.
+    scene.add(new THREE.HemisphereLight(0xbcd8ff, 0x2c3646, 1.0));
 
-    const key = new THREE.DirectionalLight(0xfff2e2, 2.6);
+    const key = new THREE.DirectionalLight(0xfff2e2, 3.6);
     key.position.set(6, 9, 5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -88,8 +91,15 @@ export class TitleScene {
     key.shadow.camera.updateProjectionMatrix();
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x6fc7ff, 1.5);
-    rim.position.set(-7, 4, -6);
+    // From beside the camera, low and cool, so no way the stand turns shows
+    // a side with nothing on it.
+    const fill = new THREE.DirectionalLight(0x9fcaff, 1.5);
+    fill.position.set(-4, 3, 9);
+    scene.add(fill);
+
+    // And hard from behind, which is what cuts it out of the dark.
+    const rim = new THREE.DirectionalLight(0x6fc7ff, 4.2);
+    rim.position.set(-7, 5, -6);
     scene.add(rim);
 
     this._owned = [floor.geometry, floor.material, ring.geometry, ring.material];
@@ -128,9 +138,24 @@ export class TitleScene {
     this.rig = null;
   }
 
-  enter() { this.active = true; return this; }
+  /**
+   * Its own exposure, the way every arena has one.
+   *
+   * It had whatever was left lying about: 1.18 on the way in from the
+   * desktop, 1.5 on the way back from a fight. And the workbench got the
+   * same, depending on whether you had been anywhere first.
+   */
+  enter() {
+    this.active = true;
+    if (this.renderer) this.renderer.toneMappingExposure = 1.6;
+    return this;
+  }
 
-  exit() { this.active = false; return this; }
+  exit() {
+    this.active = false;
+    if (this.renderer) this.renderer.toneMappingExposure = 1.5;
+    return this;
+  }
 
   resize(w, h) {
     this.camera.aspect = w / h;
@@ -143,7 +168,9 @@ export class TitleScene {
    */
   update(dt) {
     this.time += dt;
-    this.stand.rotation.y = (this.time / TURN_SECONDS) * Math.PI * 2;
+    // Starting a little off square, so the first thing seen is its face and
+    // the turn is toward the light rather than away from it.
+    this.stand.rotation.y = (this.time / TURN_SECONDS) * Math.PI * 2 - 0.6;
 
     const dist = this.camDistance ?? 9;
     const sway = Math.sin(this.time * 0.24) * 0.09;

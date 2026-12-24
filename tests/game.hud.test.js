@@ -208,3 +208,159 @@ function hud9px() {
   return [...text.matchAll(/\b(\d+)px ui-monospace/g)]
     .map((m) => Number(m[1])).filter((n) => n < 9).length;
 }
+
+describe('the dial in the corner', () => {
+  /** Where the dial drew each dot, relative to its own middle. */
+  const dots = (nose, targets, extra = {}) => {
+    const arcs = [];
+    const ctx = new Proxy({}, {
+      get: (_t, k) => (k === 'arc' ? (x, y, r) => arcs.push([x, y, r]) : () => {}),
+      set: () => true,
+    });
+    const hud = Object.create(Hud.prototype);
+    hud.w = 1280;
+    hud.h = 720;
+    hud._drawMinimap({
+      arena: { radius: 100, accent: 0xffffff, grid: 0xffffff },
+      player: { position: new THREE.Vector3(), body: { forward: nose } },
+      targets,
+      ...extra,
+    }, ctx);
+    const { cx, cy, r } = hud.mapAt;
+    return arcs.filter((a) => a[2] < r / 2).map(([x, y, size]) => ({
+      right: x - cx, up: cy - y, size,
+    }));
+  };
+
+  it('puts what is ahead at the top and what is right on the right', () => {
+    // At four headings, because the old sum was wrong differently at each:
+    // mirrored facing +Z, and back to front facing +X.
+    for (const a of [0, Math.PI / 2, Math.PI, 2.3]) {
+      const nose = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      const right = new THREE.Vector3().crossVectors(nose, new THREE.Vector3(0, 1, 0));
+      const [ahead, beside] = dots(nose, [
+        { position: nose.clone().multiplyScalar(20) },
+        { position: right.multiplyScalar(20) },
+      ]);
+      expect(ahead.up, `ahead, facing ${a}`).toBeGreaterThan(5);
+      expect(Math.abs(ahead.right)).toBeLessThan(1e-6);
+      expect(beside.right, `to the right, facing ${a}`).toBeGreaterThan(5);
+      expect(Math.abs(beside.up)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('marks the one that is locked', () => {
+    const mine = { position: new THREE.Vector3(0, 0, 20) };
+    const other = { position: new THREE.Vector3(20, 0, 0) };
+    const [a, b] = dots(new THREE.Vector3(0, 0, 1), [mine, other], { lock: { robot: mine } });
+    expect(a.size, 'the lock is a robot AND an aim point').toBeGreaterThan(b.size);
+  });
+});
+
+describe('the corners of the read-out', () => {
+  let prevWindow;
+  beforeEach(() => {
+    prevWindow = globalThis.window;
+    globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  });
+  afterEach(() => { globalThis.window = prevWindow; });
+
+  /** A context that remembers where things went, and at what size. */
+  function drafting() {
+    const marks = [];
+    const set = { font: '10px x', fillStyle: '' };
+    const at = [{ k: 1, x: 0, y: 0 }];
+    const top = () => at[at.length - 1];
+    const px = () => Number(/(\d+(?:\.\d+)?)px/.exec(set.font)?.[1] ?? 10);
+    const does = {
+      save: () => at.push({ ...top() }),
+      restore: () => { if (at.length > 1) at.pop(); },
+      setTransform: (k, b, c, d, x, y) => Object.assign(top(), { k, x, y }),
+      translate: (x, y) => { top().x += x * top().k; top().y += y * top().k; },
+      measureText: (s) => ({ width: String(s).length * px() * 0.6 }),
+      fillText: (s, x, y) => marks.push({
+        text: String(s), x: top().x + x * top().k, y: top().y + y * top().k,
+        size: px() * top().k, width: String(s).length * px() * 0.6 * top().k,
+      }),
+      fillRect: (x, y, w, h) => marks.push({ rect: true, w, h, fill: set.fillStyle }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+    };
+    const ctx = new Proxy(set, {
+      get: (t, k) => does[k] ?? (k in t ? t[k] : () => {}),
+      set: (t, k, v) => { t[k] = v; return true; },
+    });
+    const hud = new Hud({ width: 1, height: 1, style: {}, getContext: () => ctx });
+    hud.resize(1280, 720);
+    return { hud, marks, find: (s) => marks.find((m) => m.text === s) };
+  }
+
+  const mission = (over = {}) => ({
+    wave: 12, stage: 4, stages: 7, difficulty: 'NORMAL', power: 1.7, remaining: 3,
+    score: 123456, kills: 30, lives: 3, banner: 'WAVE 12', bannerFade: 1, ...over,
+  });
+
+  it('puts the unit beside the number and not on it', () => {
+    const { hud, find } = drafting();
+    hud.draw(scene(telemetry({ planarSpeed: 24.1 })), 1 / 60);
+    const n = find('24.1');
+    expect(find('m/s').x).toBeGreaterThanOrEqual(n.x + n.width);
+  });
+
+  it('draws the heat of a beam in the colour of the beam', () => {
+    // It named a function where it meant a colour, and a canvas ignores
+    // that: the bar came out in whatever was used last.
+    const { hud, marks } = drafting();
+    hud.draw({
+      ...scene(telemetry()),
+      weapons: [{ label: 'LASER', color: 0xff2fa0, active: true, gauge: 0.8 }],
+    }, 1 / 60);
+    expect(marks.some((m) => m.rect && m.fill === '#ff2fa0' && Math.abs(m.w - 62 * 0.8) < 1e-6))
+      .toBe(true);
+  });
+
+  it('a banner is in the middle at every size, and grows with the rest', () => {
+    for (const scale of [0.8, 1, 1.5]) {
+      const { hud, find } = drafting();
+      hud.setScale(scale);
+      hud.draw({ ...scene(telemetry()), mission: mission() }, 1 / 60);
+      const b = find('WAVE 12');
+      expect(b.x, `at ${scale}`).toBeCloseTo(640, 5);
+      expect(b.size, `at ${scale}`).toBeCloseTo(34 * scale, 5);
+    }
+  });
+
+  it('a real score does not stand on the number of machines left', () => {
+    const { hud, find } = drafting();
+    hud.draw({ ...scene(telemetry()), mission: mission() }, 1 / 60);
+    const score = find('123,456');
+    // Right-aligned, so it reaches back from where it was put.
+    expect(score.x - score.width).toBeGreaterThan(find('LEFT').x + find('LEFT').width);
+  });
+
+  it('says a chain is on once there is one, and what it is worth', () => {
+    const { hud, marks, find } = drafting();
+    hud.draw({ ...scene(telemetry()), mission: mission({ chain: 1, chainWorth: 1, chainLeft: 1 }) }, 1 / 60);
+    expect(marks.some((m) => /CHAIN/.test(m.text ?? ''))).toBe(false);
+    hud.draw({ ...scene(telemetry()), mission: mission({ chain: 4, chainWorth: 1.75, chainLeft: 0.5 }) }, 1 / 60);
+    expect(find('4 CHAIN')).toBeTruthy();
+    expect(find('SCORE ×1.75')).toBeTruthy();
+  });
+
+  it('tells an upgrade apart from a repair, and lists what was kept', () => {
+    const offer = (kind) => ({
+      kind, choices: [1, 2, 3].map((i) => ({ label: `C${i}`, note: 'n', id: `${i}` })),
+    });
+    const { hud, find } = drafting();
+    hud.draw({ ...scene(telemetry()), mission: mission({ offer: offer('break'), offerLeft: 1 }) }, 1 / 60);
+    expect(find('CHOOSE ONE')).toBeTruthy();
+    hud.draw({
+      ...scene(telemetry()),
+      mission: mission({
+        offer: offer('upgrade'), offerLeft: 1, taken: [{ id: 'plate', label: 'THICK PLATE', count: 2 }],
+      }),
+    }, 1 / 60);
+    expect(find('UPGRADE - KEEP ONE FOR THE RUN')).toBeTruthy();
+    expect(find('THICK PLATE ×2')).toBeTruthy();
+  });
+});
