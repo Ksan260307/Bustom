@@ -32,6 +32,8 @@ import { copyParts, pasteParts } from './Clipboard.js';
 const _ray = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 const _v = new THREE.Vector3();
+/** The workbench does not tip over. */
+const _level = new THREE.Quaternion();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
@@ -933,10 +935,7 @@ export class EditorScene {
     this.rig.root.position.set(0, this.groundOffset, 0);
     this.rig.root.rotation.set(0, 0, 0);
     this.rig.root.updateMatrixWorld(true);
-    if (this.animator) {
-      this.animator.bodyBob = 0;
-      this.animator.bodyLean.set(0, 0);
-    }
+    this.animator?.stand();
     this._syncSelectionVisuals();
     return this;
   }
@@ -4781,10 +4780,12 @@ export class EditorScene {
       _v.set(0, 0, speed);
       this.animator.update({
         dt, speed, planarSpeed: speed, grounded: 1, airborne: 0,
-        velocity: _v, bodyQ: this.rig.root.quaternion,
+        velocity: _v, bodyQ: _level,
         aimDir: null, locked: 0, thrust: 0.25, jerk: 0,
       });
-      this.rig.root.position.y = this.groundOffset + this.animator.bodyBob;
+      this.rig.root.position.set(0, this.groundOffset, 0);
+      this.rig.root.quaternion.identity();
+      this.animator.applyBodyCarriage(this.rig.root);
     } else if (this.animator) {
       // Idle: settle to rest so the silhouette is honest — except that a
       // moving bone that is selected runs, because every slider in that

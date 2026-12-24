@@ -396,10 +396,9 @@ export class Robot {
     this.rig.updateRollers(dt);
 
     // Bob and lean are visual carriage only — the physics body never moves.
-    this.rig.root.position.set(0, this.animator.bodyBob, 0);
-    this.rig.root.rotation.set(
-      this.animator.bodyLean.x, this.animator.bodyTwist, this.animator.bodyLean.y,
-    );
+    this.rig.root.position.set(0, 0, 0);
+    this.rig.root.quaternion.identity();
+    this.animator.applyBodyCarriage(this.rig.root);
   }
 
   /**

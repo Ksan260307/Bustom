@@ -38,6 +38,7 @@ function runFight(seed, script, steps = 300) {
   const projectiles = new Projectiles(new THREE.Scene(), world, { max: 256 });
   const inputs = robots.map(() => new FrameInput());
 
+  let shots = 0;
   for (let t = 0; t < steps; t++) {
     const frames = script(t);
     for (let i = 0; i < robots.length; i++) {
@@ -51,8 +52,9 @@ function runFight(seed, script, steps = 300) {
       }, 1 / 60);
     }
     projectiles.update(1 / 60, robots);
+    shots = Math.max(shots, projectiles.pool.filter((s) => s.life > 0).length);
   }
-  return { hash: hashFight({ robots, projectiles, random }), robots, projectiles };
+  return { hash: hashFight({ robots, projectiles, random }), robots, projectiles, shots };
 }
 
 /** A press pattern with enough going on to shake something loose. */
@@ -86,7 +88,7 @@ describe('the same seed and the same presses make the same fight', () => {
     expect(hex(b.hash), `${hex(a.hash)} against ${hex(b.hash)}`).toBe(hex(a.hash));
     // And something actually happened, or this proves nothing.
     expect(a.robots[0].position.distanceTo(a.robots[1].position)).toBeGreaterThan(1);
-    expect(a.projectiles.pool.some((s) => s.life > 0)).toBe(true);
+    expect(a.shots, 'the most in the air at once').toBeGreaterThan(3);
   });
 
   it('and a different seed does not', () => {

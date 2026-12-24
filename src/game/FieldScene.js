@@ -6,6 +6,7 @@ import { Projectiles } from './Weapons.js';
 import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
 import { Wake } from './Wake.js';
+import { FOOTFALL } from '../anim/Animator.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
 import { PostFX } from './PostFX.js';
@@ -1743,7 +1744,7 @@ export class FieldScene {
    *
    * Taken from the gait clock the animator is already running rather than
    * from anything new: each limb reads the cycle at its own point in it, so
-   * a foot lands when its own phase passes the bottom of the swing. Which
+   * a foot lands when its own phase gets to where that is. Which
    * means the sound cannot drift out of step with the legs — it is the same
    * number that put them there.
    *
@@ -1765,7 +1766,7 @@ export class FieldScene {
     const weight = clamp01(robot.stats.weightClass ?? 0.5);
     for (let i = 0; i < limbs.length; i++) {
       // Where this leg is in the cycle, its own offset included.
-      const p = ((an.gaitPhase + (limbs[i].phaseOffset ?? 0)) % 1 + 1) % 1;
+      const p = ((an.gaitPhase - FOOTFALL + (limbs[i].phaseOffset ?? 0)) % 1 + 1) % 1;
       const was = this._stepPhase[i];
       this._stepPhase[i] = p;
       // The wrap is the plant. Comparing against the previous frame rather

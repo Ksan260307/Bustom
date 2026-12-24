@@ -84,7 +84,7 @@ npm run game
 
 出撃前に **SORTIE 画面**が開く。ここで決めるのは3つ:
 
-- **どの機体で出るか** — 編集中のもの、保存したもの、収録機体20種から選ぶ
+- **どの機体で出るか** — 編集中のもの、保存したもの、収録機体24種から選ぶ
 - **難易度** — 5段階
 - 行き先（7ステージ）と、自分の機体の HULL / 質量 / 機動 / 武器数の確認
 
@@ -194,16 +194,16 @@ npm run game
 | 宇宙 | **0** | 足場のない広い空間。止まるのも噴射しだい |
 | 月 | **1.6** | 一跳びで建物を越え、落ちてくるまでが長い |
 
-### 収録機体（20）
+### 収録機体（24）
 
-5階級。質量で **3.7 〜 277**、身長で **1.4m 〜 19.7m**。
+5階級。質量で **4.0 〜 399**、身長で **2.0m 〜 21.7m**。
 
 | 階級 | 機体 |
 |---|---|
-| 極小 | GNAT / MITE / SPARK / TICK |
+| 極小 | GNAT / MITE / SPARK / TICK / QUILL |
 | 小型 | POGO / DART / SCARAB / PIP |
-| 中型 | STRIDER / CRAWLER / FUNNEL / LANCE / TURTLE |
-| 大型 | TITAN / SPIDER / HAULER / WYVERN |
+| 中型 | VESPER / STRIDER / CRAWLER / FUNNEL / LANCE / TURTLE |
+| 大型 | TITAN / SPIDER / HAULER / WYVERN / ANVIL / MYRIAPOD |
 | 超大型 | COLOSSUS / LEVIATHAN / FORTRESS |
 
 エディタの出発点にもなり、ソロプレイの相手としても出てくる。序盤のウェーブは極小、
@@ -235,7 +235,7 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # <!-- counted:tests -->1,776件（77ファイル）<!-- /counted:tests -->。約1分
+npm test         # <!-- counted:tests -->1,795件（78ファイル）<!-- /counted:tests -->。約1分
 npm run smoke    # 実物のシェルで<!-- counted:smoke -->70件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
@@ -257,8 +257,8 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 | | |
 |---|---|
 <!-- counted:size -->| アセットキット `public/kit/` | 31.5 MB |
-| ビルド `dist/` | 38.3 MB |
-| うちソースマップ | 5.3 MB |<!-- /counted:size -->
+| ビルド `dist/` | 38.4 MB |
+| うちソースマップ | 5.4 MB |<!-- /counted:size -->
 
 日英の対訳は <!-- counted:strings -->1,375件<!-- /counted:strings -->。
 `npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
@@ -278,9 +278,9 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（<!-- counted:tests -->1,776件（77ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm test`（<!-- counted:tests -->1,795件（78ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
 - **`npm run smoke`（<!-- counted:smoke -->70件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
-  実際のポインタイベントがエディタに届くか、20機のプリセットが本当に立つか、
+  実際のポインタイベントがエディタに届くか、24機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか
 - **`npm run smoke:packaged`** — electron-builder が作った .exe が起動するか。
   上の2つとは別の問いで、パッケージング固有の欠落はここでしか見つからない
