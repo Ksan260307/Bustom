@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rig } from '../core/Rig.js';
+import { ENERGY } from '../core/Livery.js';
 import { computeStats } from '../core/Assembly.js';
 import { ZMFBody } from '../zmf/ZMFBody.js';
 import { Animator } from '../anim/Animator.js';
@@ -167,6 +168,9 @@ export class Robot {
 
     this.object3D = new THREE.Group();
     this.object3D.add(this.rig.root);
+    this.rig.setEnergy(this.isPlayer ? ENERGY.mine : ENERGY.theirs);
+    /** How far along its markings the light has run. */
+    this._flow = 0;
 
     const rideHeight = Math.max(0.35, -this.rig.restLowestY);
     this.body = new ZMFBody(this.stats, world, { rideHeight });
@@ -348,6 +352,10 @@ export class Robot {
       aimDir = _aim.copy(b.assist.aimPoint).sub(b.position);
       if (aimDir.lengthSq() > 1e-4) aimDir.normalize(); else aimDir = null;
     }
+    // Nothing locked and firing anyway: the arm still comes up. A gun went
+    // off at the end of an arm hanging by the machine's side.
+    const shooting = !aimDir && this.weapons.shooting;
+    if (shooting) aimDir = _aim.copy(b.aimForward);
 
     this.animator.update({
       dt,
@@ -359,6 +367,7 @@ export class Robot {
       bodyQ: this.object3D.quaternion,
       aimDir,
       locked: b.locked ? 1 : 0,
+      shooting: shooting ? 1 : 0,
       thrust: b.inertia.thrustOutput,
       jerk: b.inertia.jerkMag,
       stagger: b.stagger,
@@ -376,6 +385,7 @@ export class Robot {
       energy: b.energy,
       activeWeapon: this.weapons.active?.type ?? null,
       fired: this.weapons.firedThisFrame,
+      cut: this.weapons.bladeGlow,
       hurt: this.hurtThisFrame,
     });
     // Read once and cleared: these are instants, and an instant that stays
@@ -387,13 +397,29 @@ export class Robot {
 
     // Bob and lean are visual carriage only — the physics body never moves.
     this.rig.root.position.set(0, this.animator.bodyBob, 0);
-    this.rig.root.rotation.set(this.animator.bodyLean.x, 0, this.animator.bodyLean.y);
+    this.rig.root.rotation.set(
+      this.animator.bodyLean.x, this.animator.bodyTwist, this.animator.bodyLean.y,
+    );
+  }
+
+  /**
+   * How hard the light in its markings burns: up with the thrusters, and
+   * guttering once it has a third of its hull left. A machine about to go
+   * says so from across the field.
+   */
+  _power() {
+    const push = 1 + (this.body.boostOutput ?? 0) * 0.9;
+    const left = this.hp / Math.max(1, this.maxHp);
+    if (left > 0.34) return push;
+    const t = this.body.time;
+    return push * (Math.sin(t * 31) * Math.sin(t * 17.3) > 0.15 ? 0.25 : 0.85);
   }
 
   _updateFx(dt) {
     // The boost flame belongs to the plates that produce it, not to the
     // machine's general exhaust.
     this.rig.setBoostGlow(this.body.boostOutput ?? 0, Math.sin(this.body.time * 47) * 0.5 + 0.5);
+    this.rig.setPower(this._power(), this._flow += dt * (4 + (this.body.boostOutput ?? 0) * 14));
 
     if (this.hitFlash > 0) {
       this.hitFlash *= Math.exp(-dt / HIT_FLASH.decay);

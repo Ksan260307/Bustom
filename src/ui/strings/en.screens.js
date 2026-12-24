@@ -100,7 +100,7 @@ export const SCREENS = {
   'ゲームを終了': 'Quit',
   'まだ記録がありません': 'No record yet',
   '▶ もう一度': '▶ Again',
-  '🔧 機体を組む': '🔧 Build a machine',
+  '機体を組む': 'Build a machine',
   '← タイトルへ': '← Title',
   '到達ステージ': 'Stage reached',
   '到達ウェーブ': 'Wave reached',

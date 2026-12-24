@@ -315,6 +315,19 @@ describe('WeaponSystem', () => {
     firing: false, aimPoint: null, projectiles: null, targets: [], lockTarget: null, ...over,
   });
 
+  it('says when a gun is being fired, so the arm can come up', () => {
+    const gun = machine(EQUIP.GATLING);
+    gun.weapons.update(ctx({ firing: true }), 1 / 60);
+    expect(gun.weapons.shooting).toBe(true);
+    gun.weapons.update(ctx(), 1 / 60);
+    expect(gun.weapons.shooting).toBe(false);
+
+    // A blade is swung, not pointed.
+    const blade = machine(EQUIP.BLADE);
+    blade.weapons.update(ctx({ firing: true }), 1 / 60);
+    expect(blade.weapons.shooting).toBe(false);
+  });
+
   it('makes one slot per weapon plate, and ignores the systems', () => {
     const r = machine(EQUIP.BEAM, EQUIP.GATLING, EQUIP.BOOST, EQUIP.GRAVITY);
     expect(r.weapons.slots.map((s) => s.type)).toEqual([EQUIP.BEAM, EQUIP.GATLING]);

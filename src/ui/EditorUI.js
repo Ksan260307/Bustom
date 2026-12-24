@@ -76,7 +76,7 @@ export const SCULPT_LIST = [
  * ordinary walker, the thing that never lands, and the one that has to
  * reach you. Anybody who does not like all three has learned something.
  */
-const FIRST_PICKS = ['biped', 'dart', 'tick'];
+const FIRST_PICKS = ['vesper', 'biped', 'dart'];
 
 /** Standard bullet colours: bright, saturated, and legible against the field. */
 const BULLET_COLORS = [
@@ -924,7 +924,7 @@ export class EditorUI {
           h('label', { class: 'field' }, h('span', {}, t('場所')), this.pauseArena),
           this.pauseCeasefire,
         ),
-        h('button', { title: t('言語・音量・画質・操作'), class: 'wide', onClick: () => app.openOptions() }, t('⚙ 設定')),
+        h('button', { title: t('言語・音量・画質・操作'), class: 'wide', onClick: () => app.openOptions() }, t('設定')),
         h('button', { title: t('キーの割り当てを変える'), class: 'wide', onClick: () => this.keyConfig.show() }, t('⌨ キー設定')),
         h('button', { title: t('操作と仕組みの説明'), class: 'wide', onClick: () => this.help.show('field') }, t('？ 使い方')),
         // Nor this, mid-run: the editor rebuilds the machine the run is
@@ -1850,7 +1850,7 @@ export class EditorUI {
     this.editBtn.classList.toggle('active', mode === 'edit');
     this.partBtn.classList.toggle('active', isPart);
 
-    for (const el of [this.leftPanel, this.rightPanel, this.hint]) {
+    for (const el of [this.leftPanel, this.rightPanel, this.leftTab, this.rightTab, this.hint]) {
       el.classList.toggle('hidden', !editing);
     }
     this.topbar.classList.toggle('hidden', mode !== 'edit');

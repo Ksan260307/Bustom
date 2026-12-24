@@ -190,12 +190,14 @@ export class VoxelBlock {
     }
     this._geometry = null;
     this._pristineFor = null;
+    this._cut = null;
   }
 
   markAllDirty() {
     this._dirty.fill(1);
     this._geometry = null;
     this._pristineFor = null;
+    this._cut = null;
   }
 
   // ---------------------------------------------------------- bulk ops
@@ -229,8 +231,27 @@ export class VoxelBlock {
       this.data[i] = v;
       changed = true;
     }
-    if (changed) this.markAllDirty();
-    return changed;
+    if (!changed) return false;
+    const cut = this._cut;
+    this.markAllDirty();
+    if (cut && cut.color >= 0) this._cut = { shape: cut.shape, color: colorIndex };
+    return true;
+  }
+
+  /**
+   * The one colour this block is, if it is still exactly `shape` and one
+   * colour all over. -1 once anybody has carved it or painted on it.
+   *
+   * Remembered from when it was cut, because every rig asks this about every
+   * block and going through thirty-two thousand cells to answer was going to
+   * cost more than the mesh it saves.
+   */
+  plainColor(shape) {
+    if (!this._cut || this._cut.shape !== shape) {
+      const used = this.isPristine(shape) ? [...this.usedColors()] : [];
+      this._cut = { shape, color: used.length === 1 ? used[0] : -1 };
+    }
+    return this._cut.color;
   }
 
   /**
@@ -381,6 +402,7 @@ export class VoxelBlock {
     if (solid === 0) return this.fill(colorIndex);
     this.solid = solid;
     this.markAllDirty();
+    this._cut = { shape, color: colorIndex };
     return this;
   }
 
@@ -761,6 +783,7 @@ export class VoxelBlock {
     b.data.set(this.data);
     b.solid = this.solid;
     b.markAllDirty();
+    b._cut = this._cut;
     return b;
   }
 }

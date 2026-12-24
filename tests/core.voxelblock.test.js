@@ -396,3 +396,23 @@ describe('VoxelBlock serialisation', () => {
     expect(c.solid).toBe(b.solid - 1);
   });
 });
+
+describe('the one colour a block is', () => {
+  it('is known for as long as nobody has touched it', () => {
+    const b = new VoxelBlock(16, 0).fillShape('wedge', 3);
+    expect(b.plainColor('wedge')).toBe(3);
+    expect(b.plainColor('box'), 'it is not a box').toBe(-1);
+  });
+
+  it('is nothing once it has been painted or carved', () => {
+    const painted = new VoxelBlock(16, 0).fillShape('box', 3);
+    expect(painted.plainColor('box')).toBe(3);
+    painted.paint(2, 2, 0, 1, 5);
+    expect(painted.plainColor('box')).toBe(-1);
+
+    const carved = new VoxelBlock(16, 0).fillShape('box', 3);
+    expect(carved.plainColor('box')).toBe(3);
+    carved.set(0, 0, 0, 0);
+    expect(carved.plainColor('box')).toBe(-1);
+  });
+});

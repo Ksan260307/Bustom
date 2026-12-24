@@ -138,6 +138,19 @@ describe('what told the parts apart', () => {
     }
   });
 
+  it('the light in its markings is its side, before and after baking', () => {
+    const rig = new Rig(PRESETS.biped.build());
+    rig.setEnergy(0xff4a26);
+    rig.bake();
+    rig.setPower(1.7, 3);
+    for (const mat of [rig.bodyMaterial, rig.baked.material]) {
+      const { uEnergy, uPower, uFlow } = mat.userData.livery;
+      expect(uEnergy.value.getHex()).toBe(0xff4a26);
+      expect([uPower.value, uFlow.value]).toEqual([1.7, 3]);
+    }
+    rig.dispose();
+  });
+
   it('a machine hit in the middle of a flash is not poured glowing', () => {
     const { rig } = plated('beam');
     rig.setHitFlash(0.8);
