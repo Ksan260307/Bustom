@@ -17,15 +17,22 @@ ours. It is built out of the same three facts the game is built out of:
   - a machine seen head-on, which is how the game presents one on the
     title screen
 
-    python tools/bake-icon.py
+    python tools/bake-icon.py            write them
+    python tools/bake-icon.py --check    fail if the committed ones are stale
 
 Writes `build/icon.png` (1024, what electron-builder wants for every
 platform) and `public/icon.png` (64, for the page's own favicon).
+
+The check compares PIXELS, not files. CI used to rebake and `git diff` the
+result, and that could not pass: the same picture deflates to 38,326 bytes
+on Windows and 39,801 on Linux, with not one pixel of difference.
 """
+import io
 import os
 import re
+import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -128,24 +135,70 @@ def draw(size):
     return img
 
 
-def main():
-    out_build = os.path.join(ROOT, 'build')
-    os.makedirs(out_build, exist_ok=True)
+# Windows wants a real .ico with several sizes in it, or the taskbar scales
+# the 1024 down badly.
+ICO_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
+
+
+def bake():
+    """Every file this writes: its path, its bytes, and what to say about it."""
+    def encoded(img, fmt, **kw):
+        buf = io.BytesIO()
+        img.save(buf, fmt, **kw)
+        return buf.getvalue()
 
     big = draw(1024)
-    big.save(os.path.join(out_build, 'icon.png'))
-    print('build/icon.png        1024x1024')
+    return [
+        ('build/icon.png', encoded(big, 'PNG'), '1024x1024'),
+        ('build/icon.ico', encoded(big, 'ICO', sizes=ICO_SIZES),
+         ', '.join('%dx%d' % s for s in ICO_SIZES)),
+        ('public/icon.png', encoded(draw(64), 'PNG'), '64x64'),
+    ]
 
-    # Windows wants a real .ico with several sizes in it, or the taskbar
-    # scales the 1024 down badly.
-    sizes = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
-    big.save(os.path.join(out_build, 'icon.ico'), sizes=sizes)
-    print('build/icon.ico        %s' % ', '.join('%dx%d' % s for s in sizes))
 
-    fav = draw(64)
-    fav.save(os.path.join(ROOT, 'public', 'icon.png'))
-    print('public/icon.png       64x64')
+def pictures(data):
+    """The pictures in a PNG or an ICO, by size."""
+    img = Image.open(io.BytesIO(data))
+    if img.format == 'ICO':
+        return {s: img.ico.getimage(s).convert('RGBA') for s in img.info['sizes']}
+    return {img.size: img.convert('RGBA')}
+
+
+def stale(path, data):
+    """Why the committed file is not this picture any more, or None."""
+    if not os.path.exists(path):
+        return 'is missing'
+    with open(path, 'rb') as f:
+        have, want = pictures(f.read()), pictures(data)
+    if have.keys() != want.keys():
+        return 'holds different sizes'
+    for size in want:
+        # Channel by channel: `getbbox` on an RGBA difference looks at the
+        # alpha alone, and a colour that moved leaves that at zero.
+        for a, b in zip(have[size].split(), want[size].split()):
+            if ImageChops.difference(a, b).getbbox():
+                return 'is out of date at %dx%d' % size
+    return None
+
+
+def main():
+    check = '--check' in sys.argv[1:]
+    bad = 0
+    for name, data, note in bake():
+        path = os.path.join(ROOT, *name.split('/'))
+        if check:
+            why = stale(path, data)
+            print('%-21s %s' % (name, why or 'is current'))
+            bad += why is not None
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+        print('%-21s %s' % (name, note))
+    if bad:
+        print('Run: python tools/bake-icon.py')
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
