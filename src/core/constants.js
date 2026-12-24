@@ -1518,11 +1518,25 @@ function numbersIn(value, out) {
   return out;
 }
 
+/**
+ * Bumped when the RULES change and no number does.
+ *
+ * The fingerprint below is made of numbers, and "a beam stops at a wall" is
+ * not one. A recording from before that rule plays back a fight in which it
+ * did not, so it has to be turned away the same as one from before a round
+ * was made heavier.
+ *
+ *   2  beams stop at cover and wear it; blades, beams and barriers leave
+ *      their own side alone and carry the difficulty of whoever holds them
+ */
+const RULES = 2;
+
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
   const nums = [];
   for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
   numbersIn([BUDGET, STAGGER, LANDING, DRIFT, FALL, AIR, HOVER, RUN], nums);
+  nums.push(RULES);
   let h = 0x811c9dc5;
   for (const n of nums) {
     // Through a float64 view, so 0.42 and 0.4200000001 are different — which

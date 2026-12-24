@@ -14,6 +14,9 @@
 //  fight and must not depend on how fast the screen happens to be.
 // ============================================================
 
+import { Random } from '../core/Random.js';
+import { drawUpgrades, perksOf, tally } from './Upgrades.js';
+
 /** The opponents a wave is built from, in the order they get mixed in. */
 /**
  * Everything a run can send at you, and how each one fights.
@@ -159,6 +162,55 @@ function leadSizeForWave(n) {
   return 'huge';
 }
 
+/**
+ * Waves with a character.
+ *
+ * The table below decides how MANY and how BIG, and the mix rotated through
+ * the roster in the order it is written down — so wave seven was the same
+ * six machines in every run there has ever been, and after three runs a
+ * player was reciting it. Some waves are now about something instead: the
+ * same amount of trouble, all of one kind, so that what you brought is good
+ * at it or is not.
+ *
+ *   from   the first wave it can turn up on
+ *   takes  which machines it is made of
+ *   count  how many, next to an ordinary wave
+ *   tough  how hard each one is, next to an ordinary wave
+ */
+export const THEMES = [
+  {
+    id: 'swarm', label: 'SWARM', from: 4,
+    blurb: '小さい機体が大量に来る',
+    takes: (o) => o.size === 'tiny' || o.size === 'small', count: 1.5, tough: 0.5,
+  },
+  {
+    id: 'air', label: 'AIR RAID', from: 4,
+    blurb: '飛ぶ機体だけが来る',
+    takes: (o) => o.style === 'flyer', count: 1, tough: 0.85,
+  },
+  {
+    id: 'charge', label: 'CHARGE', from: 5,
+    blurb: '突っ込んでくる機体だけが来る',
+    takes: (o) => o.style === 'rusher', count: 1, tough: 0.9,
+  },
+  {
+    id: 'crossfire', label: 'CROSSFIRE', from: 6,
+    blurb: '遠くから撃つ機体だけが来る',
+    takes: (o) => o.range >= REACH.mid, count: 0.8, tough: 0.9,
+  },
+  {
+    // One machine, and nothing else on the field to hide behind.
+    id: 'duel', label: 'DUEL', from: 6, blurb: '強化個体が1機だけで来る',
+    takes: () => true, count: 0, tough: 3.2,
+  },
+];
+
+/** How often a wave that could be about something is. */
+const THEME_CHANCE = 0.55;
+
+/** Smallest first, for reaching down when a theme is short of machines. */
+const SIZE_ORDER = ['tiny', 'small', 'medium', 'large', 'huge'];
+
 /** Everything of a given size, in the order they are listed. */
 const OF_SIZE = (size) => OPPONENTS.filter((o) => o.size === size);
 
@@ -284,6 +336,13 @@ const OVER_WAIT = 2.6;
  * already walking at you is disorienting rather than exciting.
  */
 const STAGE_WAIT = 4.2;
+/**
+ * And how long there is to choose what to keep. Longer again, because it is
+ * three things to read rather than one — and cut short by choosing.
+ */
+const UPGRADE_WAIT = 9;
+/** What is left of a break once there is nothing left to decide in it. */
+const CHOSEN_WAIT = 1.3;
 
 /**
  * The dials of a run, in one place and exported, so the help screen can
@@ -405,10 +464,34 @@ export const SOLO_RULES = {
   quickPerWave: 8,
   /** What finishing the whole ladder is worth, on top of everything else. */
   clearBonus: 20000,
+  /**
+   * Kills one after another are worth more than kills.
+   *
+   * Everything else here pays for being careful: not being hit, not
+   * missing. Nothing paid for going to the next one while the last is still
+   * coming down, which is the part of a fight worth watching.
+   */
+  chainWithin: 6,
+  chainStep: 0.25,
+  chainMost: 3,
+  /** Hull put back between one place and the next, whatever else is taken. */
+  stageRepair: 0.3,
+  /** How many tries can be saved up past what the setting starts with. */
+  spareLives: 2,
 };
 
 const MAX_AT_ONCE = SOLO_RULES.maxAtOnce;
 const ACE_EVERY = SOLO_RULES.aceEvery;
+
+/** Fisher-Yates, into a copy: the roster is everybody's. */
+function shuffled(list, rng) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = rng.next() % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 export class SoloRun {
   /**
@@ -416,7 +499,18 @@ export class SoloRun {
    *   `retireEnemies` and `respawn`. Anything with those four works, which
    *   is what makes this testable without a renderer.
    */
-  constructor(field, { lives = null, difficulty = DEFAULT_DIFFICULTY, ladder = null } = {}) {
+  constructor(field, {
+    lives = null, difficulty = DEFAULT_DIFFICULTY, ladder = null, seed = 1,
+  } = {}) {
+    /**
+     * What the waves and the upgrades are drawn from.
+     *
+     * Its own, not the fight's. The fight draws a number for every round
+     * that scatters, so sharing one would make what comes at you in wave
+     * nine depend on how long you held the trigger in wave two.
+     */
+    this.seed = seed;
+    this.rng = new Random(seed);
     /**
      * The road this run walks. Handed in so the sortie screen can show the
      * same one the run will use, rather than drawing a second one.
@@ -464,15 +558,36 @@ export class SoloRun {
     this.lastBonus = null;
     /** Offered during the break; see `offers`. */
     this.offer = null;
+    /** What this run has been given to keep, by id, in order. */
+    this.taken = [];
+    /** What the wave is about, if it is about anything. */
+    this.theme = null;
+    this._lastTheme = null;
+    /** The next wave, once it has been drawn. See _planWave. */
+    this.next = null;
+    /** Kills in a row, and how long the next one has. */
+    this.chain = 0;
+    this.chainT = 0;
+    this.bestChain = 0;
     this.banner = 'READY';
     this.bannerFor = INTRO;
+    return this;
+  }
+
+  /** Make the next `begin` a different run rather than this one again. */
+  redraw(seed, ladder = null) {
+    this.seed = seed;
+    this.ladder = ladder ?? this.ladder;
     return this;
   }
 
   /** Clear the field and start counting down to the first wave. */
   begin() {
     this.reset();
+    this.rng.reseed(this.seed);
     this.field.retireEnemies();
+    // Everything the last run handed out goes back on the shelf.
+    this.field.player?.setPerks?.(null);
     // What took the machine apart LAST time is not part of this run.
     // `revive()` clears the blow list between lives and this is not on it,
     // so a second run in the same session showed the first one's damage
@@ -482,7 +597,23 @@ export class SoloRun {
     // run from the last stage puts you back at the bottom of the ladder.
     this.field.setArena?.(this.ladder[0].arena);
     this._say(this._stageBanner(), INTRO);
+    this._planWave(1);
     return this;
+  }
+
+  /**
+   * Decide what the next wave is, before it is wanted.
+   *
+   * So that the arena can have it standing by. What is drawn is the same
+   * whenever it is drawn, which is why this may move and the run does not.
+   */
+  _planWave(n) {
+    const theme = this._drawTheme(n);
+    this._lastTheme = theme ?? this._lastTheme;
+    const specs = SoloRun.waveSpecs(n, this.difficulty, this.rng, theme);
+    this.next = { n, theme, specs };
+    this.field.prepare?.(specs.map((s) => s.preset));
+    return this.next;
   }
 
   /** The place this rung of the ladder happens in. */
@@ -521,8 +652,19 @@ export class SoloRun {
       banner: this.bannerFor > 0 ? this.banner : '',
       bannerFade: Math.min(1, this.bannerFor / 0.6),
       offer: this.offer,
+      // How much of the time to choose in is left, 0..1.
+      offerLeft: this.offer ? Math.max(0, Math.min(1, this.timer / this.offer.seconds)) : 0,
       bonus: this.lastBonus,
+      chain: this.chain,
+      chainLeft: Math.max(0, this.chainT / SOLO_RULES.chainWithin),
+      chainWorth: this.chainWorth,
+      taken: tally(this.taken),
     };
+  }
+
+  /** What the next kill is multiplied by. */
+  get chainWorth() {
+    return Math.min(SOLO_RULES.chainMost, 1 + SOLO_RULES.chainStep * Math.max(0, this.chain - 1));
   }
 
   /** The run, as the result screen wants it. */
@@ -534,6 +676,8 @@ export class SoloRun {
       stage: Math.min(this.stage + 1, this.ladder.length),
       stages: this.ladder.length,
       cleared: this.cleared,
+      bestChain: this.bestChain,
+      taken: tally(this.taken),
       /*
        * What took the machine apart, and from how far away.
        *
@@ -556,15 +700,24 @@ export class SoloRun {
    * — because either alone runs out of road: numbers alone turn into a
    * crowd you cannot see through, and toughness alone turns into one long
    * unchanging fight.
+   *
+   * With no generator this is the reference table, the one the help screen
+   * prints. A run hands in its own and gets the same wave — as many, as big,
+   * as hard — made of different machines.
    */
-  static waveSpecs(n, difficulty = DEFAULT_DIFFICULTY) {
+  static waveSpecs(n, difficulty = DEFAULT_DIFFICULTY, rng = null, theme = null) {
     const d = getDifficulty(difficulty);
     // One number, climbing. See DIFFICULTIES.
     const power = powerAt(difficulty, n);
     // How many at once is the SETTING's, not one number for all five. Four
     // is a fight you can see through and eight is one that surrounds you,
     // and that difference is not available by making the same six tougher.
-    const count = Math.min(d.atOnce ?? MAX_AT_ONCE, 2 + Math.floor(n / 2));
+    const most = d.atOnce ?? MAX_AT_ONCE;
+    const usual = Math.min(most, 2 + Math.floor(n / 2));
+    // A swarm may go two over what is otherwise the most there can be: they
+    // are small, and there being too many of them is the entire idea.
+    const count = theme
+      ? Math.max(1, Math.min(most + 2, Math.round(usual * theme.count))) : usual;
     // Hit points climb gently. At 0.16 a wave, wave twenty was five thousand
     // hit points on the field — about three minutes of unbroken hitting at
     // what a good weapon actually does. Toughness makes a fight LONGER, and
@@ -575,7 +728,7 @@ export class SoloRun {
     // fifteen times the hit points by wave twenty on the middle setting —
     // the same climb counted twice. One curve, chosen by the player, and
     // the wave only decides where along it we are.
-    const toughness = power;
+    const toughness = power * (theme?.tough ?? 1);
     // How hard the wave presses. The first few leave gaps you can move in;
     // by the fifth there is barely a pause. The run used to ramp only in
     // hit points, which makes later waves longer rather than harder — the
@@ -590,14 +743,38 @@ export class SoloRun {
      * different run, not so much that wave one is a siege frame.
      */
     const shifted = Math.max(1, n + (d.sizeStep ?? 0) * 4);
-    const pool = sizesForWave(shifted).flatMap(OF_SIZE);
-    const leads = OF_SIZE(leadSizeForWave(shifted));
+    let pool = sizesForWave(shifted).flatMap(OF_SIZE);
+    let leads = OF_SIZE(leadSizeForWave(shifted));
+    if (theme) {
+      // Three kinds at the least. Where this part of the run has fewer than
+      // that — nothing small charges, say — it reaches down a size, never
+      // up: a theme is a different wave and not a harder one.
+      const at = SIZE_ORDER.indexOf(leads[0].size);
+      const fit = pool.filter(theme.takes);
+      for (let i = at; i >= 0 && fit.length < 3; i--) {
+        for (const o of OF_SIZE(SIZE_ORDER[i])) if (theme.takes(o) && !fit.includes(o)) fit.push(o);
+      }
+      if (fit.length) pool = fit;
+      const heads = leads.filter(theme.takes);
+      leads = heads.length ? heads : pool;
+    }
+    // Shuffled once and then dealt from, so a wave is a spread rather than
+    // whatever happened to be drawn twice.
+    //
+    // Whatever leads goes to the back of the line, or it leads a column of
+    // itself.
+    const lead = leads[(rng ? rng.next() : n - 1) % leads.length];
+    const order = rng
+      ? [...shuffled(pool, rng).filter((o) => o !== lead), ...pool.filter((o) => o === lead)]
+      : pool;
+    // From the second place on, a run deals from the top.
+    const from = rng ? -1 : n - 1;
 
     const specs = [];
     for (let i = 0; i < count; i++) {
       // Offset by the wave number so the mix rotates rather than always
       // leading with the same machine.
-      const kind = pool[(i + n - 1) % pool.length];
+      const kind = order[(i + from + order.length) % order.length];
       specs.push({
         // What it hits for. Held under the toughness on purpose: a run
         // where opponents take three times as long to kill is a slog, and
@@ -607,11 +784,29 @@ export class SoloRun {
     }
     // The one at the front is a size up, and every fifth wave it is also
     // properly hard: something that takes real work rather than more time.
-    specs[0] = { ...specs[0], ...leads[(n - 1) % leads.length] };
+    specs[0] = { ...specs[0], ...lead };
     if (n % (d.aceEvery ?? ACE_EVERY) === 0) {
       specs[0] = { ...specs[0], toughness: toughness * 2.4, aggression: 1, ace: true };
+    } else if (theme?.id === 'duel') {
+      specs[0] = { ...specs[0], aggression: 1, ace: true };
     }
     return specs;
+  }
+
+  /**
+   * What wave `n` is about, or nothing.
+   *
+   * Never the first few, never the one an elite leads — that one is already
+   * about something — and never the same thing twice running.
+   */
+  _drawTheme(n) {
+    // Drawn whether or not it is used, so what a later wave gets does not
+    // hang on whether this one was allowed any.
+    const roll = this.rng.unit();
+    const pick = this.rng.next();
+    if (n % (this.rules.aceEvery ?? ACE_EVERY) === 0 || roll > THEME_CHANCE) return null;
+    const open = THEMES.filter((th) => n >= th.from && th !== this._lastTheme);
+    return open.length ? open[pick % open.length] : null;
   }
 
   /** What putting one down is worth, later waves being worth more. */
@@ -627,6 +822,10 @@ export class SoloRun {
     this.time += dt;
     this.timer -= dt;
     this.bannerFor = Math.max(0, this.bannerFor - dt);
+    if (this.chain > 0) {
+      this.chainT -= dt;
+      if (this.chainT <= 0) { this.chain = 0; this.chainT = 0; }
+    }
 
     switch (this.state) {
       case 'intro':
@@ -659,6 +858,8 @@ export class SoloRun {
    */
   onDown(robot) {
     if (robot === this.field.player) {
+      this.chain = 0;
+      this.chainT = 0;
       this.lives -= 1;
       if (this.lives <= 0) {
         this.lives = 0;
@@ -676,9 +877,18 @@ export class SoloRun {
     const i = this.members.indexOf(robot);
     if (i < 0) return this;                 // not one of ours
     this.kills += 1;
+    this.chain += 1;
+    this.chainT = SOLO_RULES.chainWithin;
+    this.bestChain = Math.max(this.bestChain, this.chain);
     this.score += Math.round(
-      SoloRun.killScore(this.wave, this.members[i].ace === true) * this.rules.score,
+      SoloRun.killScore(this.wave, this.members[i].ace === true)
+        * this.rules.score * this.chainWorth,
     );
+    // Only for a machine that is still standing: a kill traded for your own
+    // life does not hand some of it back.
+    const p = this.field.player;
+    const share = p?.perks?.salvage ?? 0;
+    if (share > 0 && p.alive) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * share);
     return this;
   }
 
@@ -690,7 +900,10 @@ export class SoloRun {
     // moment, and clearing them is what puts those machines back within
     // reach of the next wave instead of leaving it to build new ones.
     this.field.retireEnemies();
-    this.members = SoloRun.waveSpecs(n, this.difficulty).map((spec) => {
+    const plan = this.next?.n === n ? this.next : this._planWave(n);
+    this.next = null;
+    this.theme = plan.theme;
+    this.members = plan.specs.map((spec) => {
       const bot = this.field.spawnEnemy(spec);
       // Remembered on the machine so the score knows what it just killed,
       // whichever wave it turns up in.
@@ -705,7 +918,9 @@ export class SoloRun {
     const p = this.field.player;
     if (p?.weapons) p.weapons.shotsFired = 0;
     if (p) p.shotsLanded = 0;
-    this._say('WAVE ' + n, 1.8);
+    // What it is about gets longer on the screen than a number does: it is
+    // the one banner in the run that changes what you do next.
+    this._say(this.theme ? `WAVE ${n}  ${this.theme.label}` : 'WAVE ' + n, this.theme ? 2.6 : 1.8);
     return this;
   }
 
@@ -715,6 +930,10 @@ export class SoloRun {
     // the choice did not matter.
     this.score += Math.round((300 * this.wave + this._payBonus()) * this.rules.score);
     this.stageWave += 1;
+    // Except after the last of them, when there is nobody left to send.
+    if (this.stageWave < this.stageSpec.waves || this.stage + 1 < this.ladder.length) {
+      this._planWave(this.wave + 1);
+    }
 
     // Still more to do here, so it is an ordinary break: a breath, and
     // something to choose from.
@@ -730,10 +949,41 @@ export class SoloRun {
     // worth a longer pause: the ground is about to change under you, and
     // arriving somewhere new mid-sentence is disorienting.
     this.state = 'stageclear';
-    this.timer = STAGE_WAIT;
     this._say(this._stageBanner() + ' CLEAR', STAGE_WAIT);
-    this.offer = this._buildOffer();
+    // After the last one there is nowhere left to use anything.
+    const last = this.stage + 1 >= this.ladder.length;
+    this.offer = last ? null : (this._buildUpgrades() ?? this._buildOffer());
+    this.timer = this.offer?.seconds ?? STAGE_WAIT;
     return this;
+  }
+
+  /**
+   * One of three, to keep.
+   *
+   * The repair comes with it whichever is taken. Choosing between a gun and
+   * a hull you need to survive the next minute is not a choice.
+   */
+  _buildUpgrades() {
+    const p = this.field.player;
+    if (!p) return null;
+    const drawn = drawUpgrades(this.rng, p, this.taken);
+    if (!drawn.length) return null;
+    return {
+      pick: 0,
+      kind: 'upgrade',
+      seconds: UPGRADE_WAIT,
+      choices: drawn.map((u) => ({
+        id: u.id,
+        label: u.label,
+        note: u.note,
+        apply: () => {
+          this.taken.push(u.id);
+          p.setPerks?.(perksOf(this.taken));
+          p.hp = Math.min(p.maxHp, p.hp + p.maxHp * SOLO_RULES.stageRepair);
+          p.rearm?.();
+        },
+      })),
+    };
   }
 
   /**
@@ -802,8 +1052,14 @@ export class SoloRun {
   _buildOffer() {
     const p = this.field.player;
     if (!p) return null;
+    // Lives stop being on the table once there are a few saved. Taking one
+    // every time was always the right answer, which is not a choice either.
+    const spare = this.lives < this.startingLives + SOLO_RULES.spareLives;
+    const bounty = Math.round(500 * this.wave * this.rules.score);
     return {
       pick: 0,
+      kind: 'break',
+      seconds: BREAK,
       choices: [
         {
           id: 'repair',
@@ -820,11 +1076,16 @@ export class SoloRun {
             p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15);
           },
         },
-        {
+        spare ? {
           id: 'hold',
           label: 'RESERVE',
           note: '+1 LIFE',
           apply: () => { this.lives += 1; },
+        } : {
+          id: 'bounty',
+          label: 'BOUNTY',
+          note: `+${bounty.toLocaleString('en-US')} SCORE`,
+          apply: () => { this.score += bounty; },
         },
       ],
     };
@@ -841,6 +1102,8 @@ export class SoloRun {
     if (!choice) return null;
     choice.apply();
     this.offer = null;
+    // Nothing left to wait for.
+    this.timer = Math.min(this.timer, CHOSEN_WAIT);
     this._say(choice.label, 1.2);
     return choice.id;
   }

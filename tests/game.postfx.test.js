@@ -142,4 +142,34 @@ describe('the post chain', () => {
     expect(fx.uniforms.tDiffuse.value).toBe(fx.target.texture);
     expect(fx.target.width).toBeGreaterThan(0);
   });
+
+  it('does not copy down a depth buffer nobody reads', () => {
+    // Three does unless told not to, and it was 3.6 ms of a 25.8 ms frame.
+    const fx = new PostFX(fakeRenderer());
+    expect(fx.target.resolveDepthBuffer).toBe(false);
+    fx.setQuality({ msaa: 2 });
+    expect(fx.target.resolveDepthBuffer, 'and not after a change of setting either').toBe(false);
+  });
+
+  it('draws the scene smaller without touching the glow', () => {
+    const fx = new PostFX(fakeRenderer());
+    fx.setSize(1280, 720);
+    const glow = [fx.bright.width, fx.bloomA[0].width, fx.bloomB[0].width];
+    expect(fx.uniforms.uSharp.value, 'nothing to sharpen at full size').toBe(0);
+
+    fx.setScale(0.75);
+    expect([fx.target.width, fx.target.height]).toEqual([960, 540]);
+    expect([fx.bright.width, fx.bloomA[0].width, fx.bloomB[0].width],
+      'every lamp would have swelled').toEqual(glow);
+    expect(fx.uniforms.uSharp.value).toBeGreaterThan(0);
+    expect(fx.uniforms.uTexel.value.x).toBeCloseTo(1 / 960);
+
+    // The window can change while it is down there, and so can the setting.
+    fx.setSize(800, 600);
+    expect([fx.target.width, fx.target.height]).toEqual([600, 450]);
+    fx.setQuality({ msaa: 0 });
+    expect([fx.target.width, fx.target.height]).toEqual([600, 450]);
+    fx.setScale(1);
+    expect(fx.target.width).toBe(800);
+  });
 });

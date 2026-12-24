@@ -2,7 +2,8 @@ import {
   describe, it, expect, vi, beforeEach, afterEach,
 } from 'vitest';
 
-vi.mock('../src/game/Sky.js', () => ({
+vi.mock('../src/game/Sky.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   EDITOR_SKY: {},
   FIELD_SKY: {},
   makeSky: () => ({ texture: null, environment: null, dispose() {} }),
@@ -185,6 +186,18 @@ describe('the fight screen', () => {
     }).not.toThrow();
   });
 
+  it('lights the place it opens in, not only the ones it moves to', () => {
+    // Setting the arena you are already in does nothing, so the exposure
+    // only ever arrived with a CHANGE of place.
+    field.load(PRESETS.biped.build());
+    field.enter();
+    expect(field.renderer.toneMappingExposure).toBeCloseTo(field.arena.exposure);
+    field.exit();
+    field.enter();
+    expect(field.renderer.toneMappingExposure, 'and again on the way back')
+      .toBeCloseTo(field.arena.exposure);
+  });
+
   it('lets go of a networked session when the screen does', () => {
     // Nothing good comes of a socket outliving the screen.
     field.load(PRESETS.biped.build());
@@ -197,5 +210,109 @@ describe('the fight screen', () => {
   it('and of a recording', () => {
     field.setReplay(null);
     expect(field.replay ?? null).toBe(null);
+  });
+
+  // ---------------------------------------------------------- weight
+
+  /** Step the fight, the way the app does. */
+  const run = (n) => {
+    for (let i = 0; i < n; i++) {
+      field.input.update(1 / 60);
+      field.update(1 / 60);
+      field.input.endFrame();
+    }
+  };
+  /** Rules that decide nothing, for the parts that ask whether there are any. */
+  const rules = (over = {}) => ({
+    remaining: 2, onDown() {}, update() {}, begin() {}, readout: {}, ...over,
+  });
+
+  it('says so when a tower comes down', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    const pillar = field.world.pillars[0];
+    field.projectiles.wear(pillar.box.getCenter(pillar.box.min.clone()), 1e9);
+    expect(field.debris.pieceCount).toBe(0);
+    run(1);
+    expect(field.debris.pieceCount, 'it was there, and then it was not').toBeGreaterThan(8);
+    expect(field.projectiles.broken, 'once').toEqual([]);
+    expect(field.hitPulse).toBeGreaterThan(0);
+  });
+
+  it('holds the picture on a kill, for a few frames', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    expect(field.tempo.idle).toBe(true);
+    field.enemies[0].damage(1e9, field.player.position);
+    run(1);
+    expect(field.tempo.held).toBeGreaterThan(0.02);
+    field.restart(3);
+    expect(field.tempo.idle, 'and does not carry it into the next fight').toBe(true);
+  });
+
+  it('lets the last one of a wave fall slower than the rest', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    field.director = rules({ remaining: 1 });
+    field.enemies[0].damage(1e9, field.player.position);
+    run(1);
+    expect(field.tempo.slowT, 'there is another one').toBe(0);
+    field.director = rules({ remaining: 0 });
+    field.enemies[1].damage(1e9, field.player.position);
+    run(1);
+    expect(field.tempo.slowT).toBeGreaterThan(0.3);
+  });
+
+  it('a wreck takes its neighbours with it, once you have been given that', () => {
+    const beside = (perks) => {
+      field.load(PRESETS.biped.build());
+      field.enter();
+      field.director = rules();
+      field.player.setPerks(perks);
+      const [a, b, c] = field.enemies;
+      b.position.copy(a.position).x += 5;
+      c.position.copy(a.position).x += 90;
+      a.revive(a.position.clone());
+      a.damage(1e9, field.player.position);
+      const was = [b.hp, c.hp];
+      field._checkDeaths();
+      return [was[0] - b.hp, was[1] - c.hp];
+    };
+    expect(beside(null)).toEqual([0, 0]);
+    const [near, far] = beside({ ...field.player.perks, volatile: 0.35 });
+    expect(near).toBeGreaterThan(0);
+    expect(far).toBe(0);
+  });
+
+  it('puts the next wave together during the break, and only what is short', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    field.director = rules();
+    field.retireEnemies();
+    const have = field.retired[0].presetKey;
+    const shelf = field.retired.length;
+    field.prepare([have, 'gnat', 'gnat']);
+    run(4);
+    expect(field.retired, 'not all in the first step').toHaveLength(shelf);
+    run(60);
+    expect(field.retired).toHaveLength(shelf + 2);
+    expect(field.enemies, 'and none of them is in the fight').toHaveLength(0);
+    for (const e of field.retired) expect(e.object3D.visible).toBe(false);
+
+    // Which is then where the wave comes from.
+    const waiting = field.retired.filter((e) => e.presetKey === 'gnat');
+    expect(waiting).toContain(field.spawnEnemy({ preset: 'gnat' }));
+  });
+
+  it('a wave that will not wait still gets its machines, and only once', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    field.director = rules();
+    field.retireEnemies();
+    field.prepare(['dart']);
+    const bot = field.spawnEnemy({ preset: 'dart' });
+    run(60);
+    expect(field.enemies).toEqual([bot]);
+    expect(field.retired.some((e) => e.presetKey === 'dart'), 'built a second one').toBe(false);
   });
 });

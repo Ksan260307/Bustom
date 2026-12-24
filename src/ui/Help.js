@@ -7,8 +7,9 @@ import { SHAPE_GROUPS, SHAPES } from '../core/Shapes.js';
 import { ACTION_GROUPS, ACTION_LABEL, keyLabel, padLabel } from '../zmf/InputManager.js';
 import {
   SoloRun, SOLO_RULES, SOLO_STAGES, SOLO_WAVES,
-  DIFFICULTIES, DIFFICULTY_ORDER, powerAt,
+  DIFFICULTIES, DIFFICULTY_ORDER, THEMES, powerAt,
 } from '../game/SoloRun.js';
+import { UPGRADES } from '../game/Upgrades.js';
 import { PRESETS, SIZE_CLASSES, presetsOfSize } from '../core/Assembly.js';
 
 /** What each size class is called where a player will read it. */
@@ -500,10 +501,18 @@ export class Help {
         t(SIZE_HELP[size]),
         presetsOfSize(size).map((id) => t(PRESETS[id].label)).join(' / '),
       ])),
+      para(t('途中から、中身の偏ったウェーブが混ざります。名前は開始時に出ます。')),
+      keyTable(THEMES.map((th) => [th.label, t(th.blurb)])),
+      h('h4', {}, t('強化を選ぶ')),
+      para(t('ウェーブの合間には '), h('b', {}, '1 / 2 / 3'), t(' で、修理・弾・残機のどれかを選べます。'),
+        h('br'), t('ステージを突破したときは、代わりに'), h('b', {}, t('強化')),
+        t('を1つ選びます。その機体で使えるものだけが並び、ランの終わりまで残ります。')),
+      keyTable(UPGRADES.map((u) => [u.label, `${t(u.blurb)}（${t('{0}回まで', [u.most])}）`])),
       h('h4', {}, t('残機とスコア')),
       keyTable([
         [t('残機'), t('{0}機。やられるたびに1つ減り、0になった時点で終了', [SOLO_RULES.lives])],
-        [t('ウェーブ突破'), t('機体が少し修復され、弾も補充されます')],
+        [t('ウェーブ突破'), t('修理・弾・残機から1つ。選ばなければ修理になります')],
+        [t('連続撃破'), t('{0}秒以内に次を倒すと続き、撃破点が最大{1}倍になります', [SOLO_RULES.chainWithin, SOLO_RULES.chainMost])],
         [t('全ステージ突破'), t('ALL CLEAR。{0} 点', [SOLO_RULES.clearBonus.toLocaleString('en-US')])],
         [t('スコア'), t('撃破ごとに加算（後半のウェーブほど高い）＋ウェーブ突破ボーナス')],
         [t('強化個体'), t('{0}ウェーブごとに1機。硬いぶん撃破点は{1}倍', [SOLO_RULES.aceEvery, SOLO_RULES.aceScore])],

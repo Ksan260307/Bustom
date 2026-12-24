@@ -399,8 +399,19 @@ function skyShell(radius, map, { tint = 0xffffff, brightness = 1 } = {}) {
     depthWrite: false,
     color: new THREE.Color(tint).multiplyScalar(brightness),
   });
+  // Pinned to the far end of the depth range and drawn after everything
+  // solid, so that only the sky you can SEE is shaded. Drawn first, as the
+  // back of a picture is usually painted, the ground and the machines were
+  // then painted over two thirds of it.
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = gl_Position.w;',
+    );
+  };
+  mat.customProgramCacheKey = () => 'sky-shell';
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = -8;                    // behind the stars and the planet
+  mesh.renderOrder = 2;
+  mesh.userData.covers = true;
   mesh.userData.dispose = () => { geo.dispose(); mat.dispose(); };
   return mesh;
 }
@@ -666,6 +677,8 @@ export function makeBackdrop(arena) {
   }
 
   for (const p of parts) group.add(p);
+  /** Whether this already fills the whole sky, with nothing to see behind. */
+  group.userData.covers = sky.children.some((o) => o.userData.covers);
   group.userData.dispose = () => {
     for (const p of parts) p.userData.dispose?.();
     sky.traverse((o) => o.userData?.dispose?.());

@@ -4,7 +4,8 @@ import {
 
 // The workbench builds a real sky through PMREMGenerator, which wants a real
 // WebGL renderer. Nothing about the panels depends on it.
-vi.mock('../src/game/Sky.js', () => ({
+vi.mock('../src/game/Sky.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   EDITOR_SKY: {},
   makeSky: () => ({ texture: null, environment: null, dispose() {} }),
 }));

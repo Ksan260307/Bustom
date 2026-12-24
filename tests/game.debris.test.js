@@ -294,3 +294,37 @@ describe('Debris', () => {
     expect(debris.blastCount).toBe(1);
   });
 });
+
+describe('what comes down', () => {
+  const world = testWorld();
+
+  it('a wreck is the colour of the machine, not of the blow that killed it', () => {
+    // The pieces copy its paint, and they were copying it mid-flash: every
+    // wreck in the game lay there in pink.
+    const robot = new Robot(PRESETS.biped.build(), world);
+    const debris = new Debris(new THREE.Scene(), world);
+    robot.damage(robot.maxHp * 2, new THREE.Vector3(0, 0, 5));
+    expect(robot.rig.bodyMaterial.emissiveIntensity, 'it was lit').toBeGreaterThan(0);
+    debris.burst(robot, { sparks: 0 });
+    const painted = debris.pieces.filter((p) => p.mesh.material.vertexColors);
+    expect(painted.length).toBeGreaterThan(3);
+    for (const p of painted) expect(p.mesh.material.emissiveIntensity).toBe(0);
+    debris.dispose();
+  });
+
+  it('a tower comes down in lumps of itself, out of the space it filled', () => {
+    const debris = new Debris(new THREE.Scene(), world);
+    const box = new THREE.Box3(new THREE.Vector3(-3, 0, -3), new THREE.Vector3(3, 14, 3));
+    const stone = new THREE.MeshStandardMaterial();
+    debris.shatter(box, stone, new THREE.Vector3(0, 2, -20));
+    expect(debris.pieceCount).toBeGreaterThan(10);
+    for (const p of debris.pieces) {
+      expect(p.mesh.material, 'and does not fade the towers still standing').toBe(stone);
+      expect(box.containsPoint(p.mesh.position)).toBe(true);
+    }
+    for (let i = 0; i < 60 * 5; i++) debris.update(1 / 60);
+    expect(debris.pieceCount).toBe(0);
+    expect(stone.opacity).toBe(1);
+    debris.dispose();
+  });
+});

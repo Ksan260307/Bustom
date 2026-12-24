@@ -2,7 +2,8 @@ import {
   describe, it, expect, vi, beforeEach, afterEach,
 } from 'vitest';
 
-vi.mock('../src/game/Sky.js', () => ({
+vi.mock('../src/game/Sky.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   EDITOR_SKY: {},
   makeSky: () => ({ texture: null, environment: null, dispose() {} }),
 }));

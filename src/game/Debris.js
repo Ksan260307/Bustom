@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp01 } from '../zmf/math.js';
+import { ringGeometry, ringTexture, softEdges } from './Glow.js';
 
 // ============================================================
 //  Debris : what is left when a machine loses.
@@ -59,8 +60,8 @@ export class Debris {
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.flashGeo = new THREE.IcosahedronGeometry(1, 2);
-    this.ringGeo = new THREE.TorusGeometry(1, 0.045, 8, 48);
-    this.ringGeo.rotateX(-Math.PI / 2);
+    this.ringGeo = ringGeometry();
+    this.ringTex = ringTexture();
 
     this.blasts = [];
     for (let i = 0; i < blasts; i++) this.blasts.push(this._makeBlast());
@@ -72,6 +73,9 @@ export class Debris {
         color, transparent: true, opacity: 0, side,
         blending: THREE.AdditiveBlending, depthWrite: false,
       });
+      // Fire has no outline.
+      if (geo === this.flashGeo) softEdges(mat, side === THREE.BackSide ? 1.6 : 2.4);
+      else mat.map = this.ringTex;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.visible = false;
       mesh.frustumCulled = false;
@@ -112,6 +116,10 @@ export class Debris {
    */
   burst(robot, { power = 1, sparks = 18 } = {}) {
     rng = this.random;
+    // Out with the flash of the blow that did it. The pieces take a copy of
+    // the machine's paint, and they were taking it lit up: every wreck came
+    // down in the pink of the hit it died of, and stayed that way.
+    robot.rig?.setHitFlash?.(0);
     robot.object3D.updateMatrixWorld(true);
     const centre = _v.copy(robot.position).clone();
     // Half the machine's extent: a fireball measured off the full bounding
@@ -161,8 +169,10 @@ export class Debris {
       const mesh = new THREE.Mesh(this.sparkGeo, this.sparkMat);
       mesh.position.copy(centre);
       mesh.frustumCulled = false;
-      const k = rand(0.06, 0.16) * scale;
-      mesh.scale.set(k, k, k * rand(3, 9));
+      // Hairs, not planks. At a sixth of a metre through, every spark off a
+      // big machine was a length of timber.
+      const k = rand(0.014, 0.034) * scale;
+      mesh.scale.set(k, k, scale * rand(0.35, 1.1));
       this.group.add(mesh);
 
       const dir = randomAxis(new THREE.Vector3());
@@ -177,6 +187,59 @@ export class Debris {
         life: rand(0.25, 0.6),
         fade: 0.6,
         spark: true,
+      });
+    }
+    return this;
+  }
+
+  /**
+   * A tower coming down.
+   *
+   * It used to be there on one frame and not on the next. The lumps are cut
+   * out of the box it filled and wear what it was made of, and most of them
+   * go DOWN — a wall that has been shot through falls, it does not explode.
+   *
+   * @param {THREE.Box3} box        what it filled
+   * @param {THREE.Material} material what it was made of
+   * @param {THREE.Vector3|null} [from] where the last of it was hit from
+   */
+  shatter(box, material, from = null) {
+    rng = this.random;
+    const size = box.getSize(new THREE.Vector3());
+    const mid = box.getCenter(new THREE.Vector3());
+    const wide = Math.max(size.x, size.z);
+    // More of them for a taller tower, and never so many that a second one
+    // falling finds the pool already spent.
+    const n = Math.min(26, 10 + Math.round(size.y * 0.9));
+    for (let i = 0; i < n; i++) {
+      if (this.pieces.length >= this.maxPieces) break;
+      const mesh = new THREE.Mesh(this.sparkGeo, material);
+      mesh.scale.set(
+        wide * rand(0.12, 0.34), Math.min(size.y, wide) * rand(0.14, 0.4), wide * rand(0.12, 0.34),
+      );
+      mesh.position.set(
+        rand(box.min.x, box.max.x), rand(box.min.y, box.max.y), rand(box.min.z, box.max.z),
+      );
+      mesh.quaternion.setFromAxisAngle(randomAxis(_axis), rand(0, Math.PI));
+      mesh.castShadow = true;
+      this.group.add(mesh);
+
+      const vel = mesh.position.clone().sub(mid).setY(0).normalize()
+        .multiplyScalar(rand(1.5, 5));
+      vel.y = rand(-1, 3.5);
+      // Pushed the way the round was going.
+      if (from) vel.add(_v.copy(mid).sub(from).setY(0).normalize().multiplyScalar(rand(1, 5)));
+      this.pieces.push({
+        mesh,
+        vel,
+        axis: randomAxis(new THREE.Vector3()),
+        spin: rand(0.8, 4),
+        life: rand(2.6, 4.4),
+        fade: 0.7,
+        // It keeps the arena's own material, which is not see-through and
+        // is on every other tower, so it goes by getting smaller.
+        shrink: mesh.scale.clone(),
+        spark: false,
       });
     }
     return this;
@@ -239,7 +302,8 @@ export class Debris {
 
       // Sparks share one material, so their fade is driven by the youngest.
       const a = clamp01(p.life / p.fade);
-      if (!p.spark) p.mesh.material.opacity = a;
+      if (p.shrink) p.mesh.scale.copy(p.shrink).multiplyScalar(a);
+      else if (!p.spark) p.mesh.material.opacity = a;
     }
 
     // one shared spark material: fade it with whatever is still burning
@@ -294,6 +358,7 @@ export class Debris {
     this.sparkMat.dispose();
     this.flashGeo.dispose();
     this.ringGeo.dispose();
+    this.ringTex.dispose();
     this.group.removeFromParent();
   }
 }

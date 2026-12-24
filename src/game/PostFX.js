@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GpuTimer } from '../core/RenderScale.js';
 
 // ============================================================
 //  ZMF §8.1 (Visual) : bloom, chromatic aberration along the thrust vector,
@@ -75,6 +76,8 @@ uniform float uNoise;      // 0..1  jerk grain
 uniform float uFlash;      // 0..1  impact flash
 uniform float uTime;
 uniform float uVignette;
+uniform vec2  uTexel;      // one pixel of the scene buffer
+uniform float uSharp;      // 0 at full size
 varying vec2 vUv;
 
 float hash(vec2 p) {
@@ -92,6 +95,20 @@ void main() {
   col.r = texture2D(tDiffuse, uv + off).r;
   col.g = texture2D(tDiffuse, uv).g;
   col.b = texture2D(tDiffuse, uv - off).b;
+
+  // --- give back the edge that stretching took off.
+  // Held between the darkest and brightest of its own neighbours, so it can
+  // steepen an edge and cannot invent one: without that, every lamp in a
+  // dark arena gets a black outline.
+  if (uSharp > 0.001) {
+    vec3 n = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb;
+    vec3 s = texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb;
+    vec3 e = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb;
+    vec3 w = texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb;
+    vec3 lo = min(col, min(min(n, s), min(e, w)));
+    vec3 hi = max(col, max(max(n, s), max(e, w)));
+    col = clamp(col + (col - (n + s + e + w) * 0.25) * uSharp, lo, hi);
+  }
 
   // --- bloom, two scales at once: a tight glow right around the source
   // and a wide halo well beyond it. One blur radius can be one or the
@@ -117,8 +134,16 @@ void main() {
     col += n * uNoise * 0.09;
   }
 
-  // --- impact flash
-  col = mix(col, vec3(1.0, 0.94, 0.86), uFlash * 0.42);
+  // --- impact flash: the picture is overexposed, not painted over.
+  //
+  // It was a mix toward white, and most of a night is near black — so the
+  // frame a machine blew up on came out as an even grey fog, with the
+  // explosion the palest thing in it. Turned UP instead, what was already
+  // bright goes off the top and what was dark stays dark. The edge gets a
+  // little heat of its own, so being hit with nothing lit in view still says
+  // so.
+  col *= 1.0 + uFlash * 1.5;
+  col += vec3(1.0, 0.42, 0.20) * uFlash * 0.16 * smoothstep(0.55, 1.45, r);
 
   // --- vignette
   col *= 1.0 - uVignette * smoothstep(0.55, 1.35, r);
@@ -131,6 +156,11 @@ void main() {
   // renders as un-encoded linear light, i.e. far too dark.
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+
+  // Half a step of noise, on the very last write. These are night skies: a
+  // long slow ramp through the darkest dozen values a screen has, and
+  // without it they come out as contour lines.
+  gl_FragColor.rgb += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
 }
 `;
 
@@ -147,6 +177,31 @@ function bloomTarget(w, h) {
   return t;
 }
 
+/**
+ * The buffer the scene is drawn into.
+ *
+ * `resolveDepthBuffer: false` is the interesting line. A multisampled target
+ * is copied down to an ordinary one when it is finished with, and three
+ * copies the DEPTH as well unless told not to — for shaders that want to
+ * read it afterwards, which nothing here does. Measured on an integrated
+ * GPU at 1280×960 that copy was 3.6 ms of a 25.8 ms frame: more than the
+ * whole shadow pass, spent on something nobody looked at.
+ */
+function sceneTarget(w, h, samples) {
+  return new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    type: THREE.HalfFloatType,
+    depthBuffer: true,
+    stencilBuffer: false,
+    resolveDepthBuffer: false,
+    // MSAA on the offscreen target. `antialias: true` on the canvas does
+    // nothing once the scene is drawn into a target instead, which is why
+    // every edge in the game used to be a staircase.
+    samples,
+  });
+}
+
 export class PostFX {
   constructor(renderer, { bloom = 0.85 } = {}) {
     this.renderer = renderer;
@@ -157,18 +212,14 @@ export class PostFX {
     /** What the scene target was actually built with. */
     this._samples = 4;
 
+    /** How much of the screen's own resolution the scene is drawn at. */
+    this.scale = 1;
+    /** Times what the GPU spends on a frame. See core/RenderScale.js. */
+    this.timer = new GpuTimer(renderer.getContext?.());
+
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.target = new THREE.WebGLRenderTarget(size.x, size.y, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      type: THREE.HalfFloatType,
-      depthBuffer: true,
-      stencilBuffer: false,
-      // MSAA on the offscreen target. `antialias: true` on the canvas does
-      // nothing once the scene is drawn into a target instead, which is why
-      // every edge in the game used to be a staircase.
-      samples: 4,
-    });
+    this._full = [size.x, size.y];
+    this.target = sceneTarget(size.x, size.y, 4);
 
     // ---- bloom chain, three sizes deep.
     //
@@ -227,6 +278,8 @@ export class PostFX {
        * unlit.
        */
       uVignette: { value: 0.17 },
+      uTexel: { value: new THREE.Vector2(1 / size.x, 1 / size.y) },
+      uSharp: { value: 0 },
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -248,10 +301,41 @@ export class PostFX {
     const pr = this.renderer.getPixelRatio();
     const dw = Math.max(1, Math.floor(w * pr));
     const dh = Math.max(1, Math.floor(h * pr));
-    this.target.setSize(dw, dh);
+    this._full = [dw, dh];
+    this._fitScene();
+    // The glow stays the size it was, whatever the scene is drawn at. Its
+    // reach is counted in its own pixels, so a smaller one would spread
+    // wider across the screen, and every lamp in the arena would swell each
+    // time the scale came down a step. The whole chain is 0.9 ms.
     this.bright.setSize(Math.max(1, dw >> 1), Math.max(1, dh >> 1));
     for (const t of this.bloomA) t.setSize(Math.max(1, dw >> 2), Math.max(1, dh >> 2));
     for (const t of this.bloomB) t.setSize(Math.max(1, dw >> 3), Math.max(1, dh >> 3));
+  }
+
+  /** Size the scene buffer to the screen, at whatever scale is in force. */
+  _fitScene() {
+    const w = Math.max(1, Math.floor(this._full[0] * this.scale));
+    const h = Math.max(1, Math.floor(this._full[1] * this.scale));
+    if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
+    this.uniforms.uTexel.value.set(1 / w, 1 / h);
+    // More of it the further it is being stretched, and none at all when it
+    // is not: a frame drawn at full size has lost nothing to put back.
+    this.uniforms.uSharp.value = this.scale < 1 ? 0.35 + (1 - this.scale) * 0.9 : 0;
+    return this;
+  }
+
+  /**
+   * Draw the scene at a fraction of the screen's resolution.
+   *
+   * Only the scene. The read-out is its own canvas and stays sharp, which
+   * is most of why this can be done during a fight without being noticed.
+   */
+  setScale(scale) {
+    const next = Math.max(0.4, Math.min(1, Number(scale) || 1));
+    if (next === this.scale) return false;
+    this.scale = next;
+    this._fitScene();
+    return true;
   }
 
   /** How much light spills. 0 turns the whole chain off, cost included. */
@@ -274,11 +358,7 @@ export class PostFX {
       this._samples = want;
       const { width, height } = this.target;
       this.target.dispose();
-      this.target = new THREE.WebGLRenderTarget(width, height, {
-        type: THREE.HalfFloatType,
-        colorSpace: THREE.NoColorSpace,
-        samples: want,
-      });
+      this.target = sceneTarget(width, height, want);
       /*
        * `tDiffuse`, which is what this uniform is actually called.
        *
@@ -369,6 +449,7 @@ export class PostFX {
       r.setRenderTarget(null);
       return;
     }
+    if (!out) this.timer.begin();
     r.setRenderTarget(this.target);
     r.clear();
     r.render(scene, camera);
@@ -379,6 +460,7 @@ export class PostFX {
     r.setRenderTarget(out);
     r.render(this.scene, this.camera);
     if (out) r.setRenderTarget(null);
+    else this.timer.end();
   }
 
   dispose() {

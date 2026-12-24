@@ -349,6 +349,69 @@ export function fxSprite(name) {
   return fx.get(name) ?? null;
 }
 
+/**
+ * Turn a sprite's pixels into a white shape with its form in the ALPHA.
+ *
+ * Brightness times whatever alpha was already there, so it is right for
+ * either kind of file: the pack ships the same art twice, once cut out and
+ * once on black, and a sprite that has already been cut out has nothing but
+ * white to measure.
+ *
+ * @param {Uint8ClampedArray} data RGBA, rewritten in place
+ */
+export function maskPixels(data) {
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    data[i + 3] = Math.round((lum * data[i + 3]) / 255);
+    data[i] = data[i + 1] = data[i + 2] = 255;
+  }
+  return data;
+}
+
+const masks = new Map();
+
+/**
+ * One effect sprite, for anything drawn with ORDINARY blending.
+ *
+ * All twelve files are a white shape on opaque black: measured, every
+ * corner is (0, 0, 0, 255). Added to the frame, black is nothing and the
+ * file is exactly right. Painted OVER the frame, black is black — so the
+ * blot under every machine was a hard dark square, and so were the dust it
+ * kicked up and the smoke it trailed when it was losing. The drawn
+ * fallbacks were fine, which is why the tests were: only a machine that had
+ * the files saw it.
+ *
+ * Null without a DOM or without the file, like everything else here.
+ */
+export function fxMask(name) {
+  const src = fx.get(name);
+  if (!src?.image || typeof document === 'undefined') return null;
+  const had = masks.get(name);
+  if (had) return had;
+
+  const w = src.image.width;
+  const h = src.image.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext?.('2d', { willReadFrequently: true });
+  if (!ctx || !w || !h) return null;
+  ctx.drawImage(src.image, 0, 0);
+  const px = ctx.getImageData(0, 0, w, h);
+  maskPixels(px.data);
+  // Handed over as raw pixels rather than as the canvas. A canvas stores
+  // its colour already multiplied by the alpha, so a fully clear texel
+  // comes back black and the soft edge of every puff picks up a dark rim.
+  const tex = new THREE.DataTexture(new Uint8Array(px.data.buffer), w, h, THREE.RGBAFormat);
+  tex.flipY = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  masks.set(name, tex);
+  return tex;
+}
+
 /** One of the photographed skies, or null. */
 export function skyPanorama(name) {
   return (name && skies.get(name)) ?? null;
@@ -381,8 +444,10 @@ export function clearKit() {
   }
   tiled.clear();
   for (const tex of [
-    ...envs.values(), ...fx.values(), ...space.values(), ...skies.values(),
+    ...envs.values(), ...fx.values(), ...masks.values(),
+    ...space.values(), ...skies.values(),
   ]) tex.dispose?.();
+  masks.clear();
   surfaces.clear();
   envs.clear();
   fx.clear();
