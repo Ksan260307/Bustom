@@ -24,9 +24,12 @@ const read = (p) => fs.readFileSync(path.join(KIT, p));
  * So these checks SKIP rather than fail when the files are absent. What
  * they must never do is pass quietly when the files are present and wrong,
  * which is why the skip is all-or-nothing: a half-fetched kit fails.
+ *
+ * `BLOSTOM_COUNT` is set by tools/stamp-readme.mjs, which lists the tests
+ * without running them and has to get the same number everywhere.
  */
 const fetched = fs.existsSync(path.join(KIT, 'surface'));
-const whenFetched = fetched ? describe : describe.skip;
+const whenFetched = fetched || process.env.BLOSTOM_COUNT ? describe : describe.skip;
 
 // ============================================================
 //  The files the game ships with.
