@@ -9,8 +9,8 @@
 //
 //  At the end of a stage you now take one thing and KEEP it. Which three are
 //  on the table comes out of the run's own seed, and only things this
-//  machine can use are ever put there: a deeper magazine is not a choice for
-//  something that carries a blade.
+//  machine can use are ever put there: a quicker trigger is not a choice for
+//  something that only carries a blade.
 //
 //  Numbers only, like the table of weapons: what each one does is a figure
 //  the machine or its rack reads (see `Robot.setPerks`), so nothing here has
@@ -36,7 +36,10 @@ export const NO_PERKS = Object.freeze({
 
 const hasGun = (p) => slots(p).some((s) => s.meta?.speed);
 const hasBeam = (p) => slots(p).some((s) => s.meta?.beam);
+const hasBlade = (p) => slots(p).some((s) => s.meta?.combo);
 const slots = (p) => p?.weapons?.slots ?? [];
+/** Anything that runs out and comes back. A shield is not worth offering for. */
+const runsOut = (p) => hasGun(p) || hasBeam(p) || hasBlade(p);
 
 /**
  * `most` is how many times one can be taken. Past three or four of the same
@@ -51,7 +54,7 @@ export const UPGRADES = [
   {
     id: 'loader', label: 'FAST LOADER', note: '-20% RELOAD TIME', most: 3,
     blurb: '撃ち切ったあとの装填が速くなる',
-    fits: (p) => hasGun(p) || hasBeam(p),
+    fits: runsOut,
     add: (k) => { k.reload *= 0.8; },
   },
   {
@@ -63,7 +66,7 @@ export const UPGRADES = [
   {
     id: 'magazine', label: 'DEEP MAGAZINE', note: '+35% ROUNDS', most: 3,
     blurb: '弾倉が増える。ビームは長く照射できる',
-    fits: (p) => hasGun(p) || hasBeam(p),
+    fits: runsOut,
     add: (k) => { k.rounds += 0.35; },
   },
   {

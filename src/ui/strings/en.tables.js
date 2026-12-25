@@ -80,8 +80,8 @@ export const TABLES = {
   'ショット': 'Burst',
   '3発をまとめて撃つ。中距離向き。遠いと威力が落ちる':
     'Three slugs at once. Middle distance — it thins out further off',
-  '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。ENを消費する':
-    'Goes in and cuts. Hold for four in a row; the last one throws. Drains energy',
+  '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。使い切ると5秒で戻る。ENも消費する':
+    'Goes in and cuts. Hold for four in a row; the last one throws. Then five seconds to come back. Drains energy too',
   'ミサイル': 'Missile',
   '小型ミサイルを5発ばらまく。白い航跡を引いて追尾する':
     'Five small missiles, spread wide. They trail white and follow',

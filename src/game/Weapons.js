@@ -891,7 +891,7 @@ export class WeaponSystem {
          * so a long burst is still a choice and still lands, just loosely.
          */
         warmth: 0,
-        span: meta.dps ? this._span(node, meta) : 0,
+        span: meta.combo ? this._span(node, meta) : 0,
       });
     }
     this.activeIndex = Math.min(this.activeIndex, Math.max(0, this.slots.length - 1));
@@ -926,6 +926,39 @@ export class WeaponSystem {
     return this.active;
   }
 
+  /**
+   * Nothing to pull the trigger on until something has come back.
+   *
+   * Not the same as "something is coming back": a blade with a cut left in it
+   * is recovering the others and can still be used.
+   */
+  get dry() {
+    const s = this.active;
+    return !!s && s.reloadT > 0 && !(s.meta.combo && s.ammo > 0);
+  }
+
+  /** One gone, and the wait for it starts again from here. */
+  spend(s) {
+    s.ammo = Math.max(0, s.ammo - 1);
+    s.reloadT = this.reloadTime(s.meta);
+  }
+
+  /**
+   * The wait is over: what comes back.
+   *
+   * A magazine, for a gun. For a blade that was used until it was empty, the
+   * same: all of it. For one that was put away with something left, one cut,
+   * and then the wait starts over for the next. So finishing what was started
+   * comes back four times as fast as poking with it, which is the point: a
+   * blade that could be held down for a whole fight was held down for a whole
+   * fight.
+   */
+  _comesBack(s) {
+    const full = this.magazine(s.meta);
+    s.ammo = s.meta.combo && s.ammo > 0 ? Math.min(full, s.ammo + 1) : full;
+    if (s.ammo < full) s.reloadT = this.reloadTime(s.meta);
+  }
+
   next() { return this.select(this.activeIndex + 1); }
   prev() { return this.select(this.activeIndex - 1); }
 
@@ -954,7 +987,7 @@ export class WeaponSystem {
       // designs sharing a panel. The editor keeps the Japanese labels.
       label: s.meta.en ?? s.meta.label,
       color: s.part.bulletColor ?? s.meta.accent,
-      melee: !!s.meta.dps,
+      melee: !!s.meta.combo,
       // A laser has no magazine, so its bar shows how far from overheating
       // it is — which is the number the player is actually managing.
       gauge: s.meta.beam ? 1 - s.heat : null,
@@ -999,7 +1032,7 @@ export class WeaponSystem {
     // the arena and land the same volley you were going to land anyway, and
     // the heavy weapons buy nothing that the light ones do not.
     if ((this.robot.body?.stagger ?? 0) > STAGGER.fireBlock) firing = false;
-    this.shooting = firing && !!this.active && !this.active.meta.dps;
+    this.shooting = firing && !!this.active && !this.active.meta.combo;
 
     for (const s of this.slots) {
       // Cooldowns and reloads run on EVERY plate, selected or not. Switching
@@ -1028,25 +1061,27 @@ export class WeaponSystem {
       if (s.meta.beam && (s !== live || !firing || s.reloadT > 0)) {
         s.heat = Math.max(0, s.heat - dt / Math.max(0.2, this.reloadTime(s.meta)));
       }
-      if (s.reloadT > 0) {
+      // A blade is not recovering while it is being swung. See Swing.
+      if (s.reloadT > 0 && !(this.swing.on && this.swing.slot === s)) {
         s.reloadT = Math.max(0, s.reloadT - dt);
-        if (s.reloadT === 0) s.ammo = this.magazine(s.meta);
+        if (s.reloadT === 0) this._comesBack(s);
       }
 
       // A plate you are not holding the trigger on is re-armed, so switching
       // to a semi-auto never carries a stale "already fired this press".
       if (!firing || s !== live) s.armed = true;
-      if (s !== live || (!firing && !(s.meta.dps && this.swing.on))) continue;
+      if (s !== live || (!firing && !(s.meta.combo && this.swing.on))) continue;
 
-      if (s.meta.dps) {
+      if (s.meta.combo) {
         /**
-         * ---- blade: no ammo, no projectile. A press is a cut: see Melee.js.
+         * ---- blade: no projectile. A press is a cut: see Melee.js.
          *
-         * Paid for out of the same tank that flies the machine. It used to
-         * be free — no magazine, no reload, no heat — so the answer was
-         * always to hold it down and forget about it. Now keeping it lit is
-         * a decision against staying in the air.
+         * Four cuts to a blade, and out of the same tank that flies the
+         * machine for as long as it is lit. The tank was the only price it
+         * had, and that made it dearer without making it a decision: the
+         * answer was still to hold it down for the whole fight.
          */
+        if (s.ammo <= 0 && !this.swing.on) continue;
         const body = this.robot.body;
         const drain = s.meta.drain ?? 0;
         if (drain > 0 && body) {
