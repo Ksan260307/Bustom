@@ -8,6 +8,7 @@ import { Rig } from '../src/core/Rig.js';
 import { armourGeometry } from '../src/core/Armour.js';
 import { ZMFBody } from '../src/zmf/ZMFBody.js';
 import { SyntheticInput } from '../src/game/Robot.js';
+import { CUTS } from '../src/anim/Poses.js';
 import { testWorld } from './helpers/dom.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -19,7 +20,8 @@ function valuePerSecond(type) {
     const duty = (1 / m.beam.drain) / ((1 / m.beam.drain) + m.reload);
     return m.beam.dps * duty;
   }
-  if (m.dps) return m.dps;
+  // All four, over the time they take and the wait after them.
+  if (m.combo) return m.combo / (CUTS.reduce((n, c) => n + c.seconds, 0) + m.reload);
   if (m.shield) return m.shield.hp / m.shield.seconds;
   const shots = m.shots ?? 1;
   const interval = m.interval || 1 / 60;
@@ -68,6 +70,9 @@ describe('what a weapon costs against what it is worth', () => {
     for (const t of WEAPON_TYPES) {
       const m = EQUIP_META[t];
       if (!m.ammo || !m.reload) continue;
+      // A blade is, and is meant to be. Held down it was fighting on its own,
+      // so it is two seconds of cutting and five of doing something else.
+      if (m.combo) continue;
       const cycle = m.ammo * (m.interval || 0) + m.reload;
       expect(m.reload / cycle, `${t} is reloading most of the time`).toBeLessThan(0.7);
     }

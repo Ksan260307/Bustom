@@ -123,7 +123,7 @@ export const EDITOR2 = {
   径: 'Diameter',
   '装弾 / リロード': 'Rounds / reload',
   '{0} 発 / {1}s': '{0} rounds / {1}s',
-  接触ダメージ: 'Contact damage',
+  '4連撃の合計': 'All four cuts',
   止める: 'Stop',
   '編集中だけ': 'Workbench only',
   '正転 ↻': 'Forward ↻',

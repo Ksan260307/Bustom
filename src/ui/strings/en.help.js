@@ -269,7 +269,7 @@ export const HELP = {
 
   // ---- equipment
   '装弾{0} / リロード{1}秒': '{0} rounds / {1}s reload',
-  '接触{0}/秒': '{0}/s on contact',
+  '4連撃の合計{0}': '{0} for all four cuts',
   '1枚': 'one only',
   '1枚のみ': 'One only',
   '武器（丸いプレート）': 'Weapons — the round plates',
@@ -284,8 +284,8 @@ export const HELP = {
   'サークル': 'Ring',
   '貼った場所を中心に円線が出ます。下に詳しく': 'Draws a ring around where it sits — more below',
   'ブレード': 'Blade',
-  '貼ったブロックが刃になり、近くの相手へ踏み込んで斬ります。押し続けると4連撃。出している間はENを消費':
-    'The block becomes the edge, and the machine goes in to whoever is near. Hold for four cuts. Drains energy while it is out',
+  '貼ったブロックが刃になり、近くの相手へ踏み込んで斬ります。1太刀で1発使い、4連撃で空に。使い切ると5秒で全部、途中でやめると5秒に1発ずつ戻ります':
+    'The block becomes the edge, and the machine goes in to whoever is near. A cut is a round, and there are four. Empty, all of it is back in five seconds; stopped short, one comes back every five',
   'グラビティとフロートは正反対なので、同時には付けられません。':
     'Gravity and Float are opposites, so they cannot both be fitted.',
 

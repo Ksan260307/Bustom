@@ -119,13 +119,14 @@ describe('what is put on the table', () => {
   });
 
   it('is only ever what this machine can use', () => {
-    // A magazine is not a choice for something that carries a blade.
+    // A trigger is not a choice for something that carries a blade. What it
+    // has in it and how soon that is back are, now that it runs out.
     const seen = new Set();
     const r = armed(EQUIP.BLADE);
     for (let seed = 1; seed < 80; seed++) {
       for (const u of drawUpgrades(new Random(seed), r, [])) seen.add(u.id);
     }
-    expect([...seen].sort()).toEqual(['cell', 'overcharge', 'plate', 'salvage', 'volatile']);
+    expect([...seen].sort()).toEqual(['cell', 'loader', 'magazine', 'overcharge', 'plate', 'salvage', 'volatile']);
   });
 
   it('stops offering what there is no more of, and runs dry rather than looping', () => {

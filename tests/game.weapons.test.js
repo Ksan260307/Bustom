@@ -467,7 +467,7 @@ describe('WeaponSystem', () => {
     expect(direction.dot(r.body.forward)).toBeCloseTo(1, 3);
   });
 
-  it('a blade burns nothing and damages what it touches', () => {
+  it('a blade damages what it touches, and that was one of what it has', () => {
     const r = machine(EQUIP.BLADE);
     r.object3D.updateMatrixWorld(true);
     const at = r.weapons.slots[0].node.plate.getWorldPosition(new THREE.Vector3());
@@ -478,7 +478,7 @@ describe('WeaponSystem', () => {
     }
     expect(near.hp).toBeLessThan(100);
     expect(far.hp).toBe(100);
-    expect(r.weapons.slots[0].ammo, 'no magazine to run down').toBe(0);
+    expect(r.weapons.slots[0].ammo).toBe(EQUIP_META.blade.ammo - 1);
   });
 
   it('a blade lights up while held and fades when let go', () => {
@@ -1497,8 +1497,8 @@ describe('the blade runs on the tank', () => {
   };
 
   it('costs energy to hold lit', () => {
-    // It had no magazine, no reload and no heat: the one weapon with no
-    // price at all, so the answer was to hold it down and forget about it.
+    // Beside what it has in it: going in with one is also a decision against
+    // staying in the air.
     const r = bladed();
     const before = r.body.energy;
     for (let i = 0; i < 60; i++) {
@@ -1540,7 +1540,7 @@ describe('the guns do not all speak with one voice', () => {
     // shield had no voice at all, so pressing the trigger on either of them
     // was silent.
     for (const t of WEAPON_TYPES) {
-      if (EQUIP_META[t].dps) continue;
+      if (EQUIP_META[t].combo) continue;
       expect(WEAPON_VOICE[t], `${t} has no voice`).toBeTruthy();
     }
   });
