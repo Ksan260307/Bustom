@@ -3,7 +3,7 @@ import {
   BONE, BONE_GAUGE, BONE_META, FACE_NORMAL, FACE_AXIS, DEFAULT_VOX, snapSize,
   RING_PLANE_DEFAULT, isRingPlane,
   BONE_LENGTH_MIN, BONE_LENGTH_MAX, BONE_RADIUS_MIN, BONE_RADIUS_MAX,
-  EQUIP, EQUIP_META, EQUIP_SIZE_DEFAULT, snapEquipSize,
+  EQUIP, EQUIP_META, EQUIP_SIZE_DEFAULT, EQUIP_THICKNESS, snapEquipSize,
   CIRCLE_RADIUS_DEFAULT, snapCircleRadius,
   SPIN_RPM_MIN, SPIN_RPM_MAX, CUSTOM_DEFAULT, SIZE_STEP, WEAPON_SLOTS,
   WEAPON_SAME_MAX,
@@ -142,6 +142,14 @@ export function touchesLine(part, local, quat, radius) {
 }
 
 /**
+ * How big a part is, on each axis. A plate's own size is one number: how wide
+ * it is, both ways, and always as thin as the next.
+ */
+export function boxOf({ size = [1, 1, 1] }) {
+  return Array.isArray(size) ? size : [size, EQUIP_THICKNESS, size];
+}
+
+/**
  * Where a child would sit if you snapped it flush against one face of a
  * block. Sockets are gone, but this is still the sensible default when the
  * builder clicks on a surface, and it keeps the presets readable.
@@ -149,7 +157,7 @@ export function touchesLine(part, local, quat, radius) {
 export function faceAnchor(parentPart, face, childSize = [0, 0, 0], at = null, gap = 0) {
   const axis = FACE_AXIS[face];
   const n = FACE_NORMAL[face];
-  const size = parentPart.size ?? [1, 1, 1];
+  const size = boxOf(parentPart);
   const half = (size[axis] ?? 1) / 2;
   const out = [0, 0, 0];
   let reach = half;
@@ -212,6 +220,18 @@ export const isAssemblyFormat = (tag) =>
  * without the things v1 did not have.
  */
 export const ASSEMBLY_VERSION = 4;
+
+/** What a part is called until somebody calls it something. */
+export const PLAIN_LABEL = { core: 'CORE', block: 'BLOCK', bone: 'BONE', equip: 'EQUIP' };
+
+/** A name longer than this is not one. It arrives from strangers, too. */
+const LABEL_MAX = 40;
+
+/** The name somebody gave this part, or null if nobody has. */
+export const givenName = (part) => {
+  const { label, kind } = part;
+  return typeof label === 'string' && label && label !== PLAIN_LABEL[kind] ? label : null;
+};
 
 /**
  * Everything a document is allowed to be, before any of it is believed.
@@ -323,14 +343,83 @@ export function assemblyFault(data) {
   return null;
 }
 
+/** More than this is not a machine that got away from somebody. */
+const TRIM_MOST = 5000;
+
+/**
+ * A document with no more in it than a machine may have.
+ *
+ * Laying copies round a circle did not look at the limits, and a machine of
+ * 1,075 blocks saved without a murmur. The door it comes back in by has
+ * always looked, so it was refused there: the work was in the file, and the
+ * game started on a preset and said it could not be read.
+ *
+ * What was put on last goes first, which is the copies and not what they
+ * are copies of, and nothing goes while something still hangs off it unless
+ * there is no other way.
+ *
+ * @param {object} data as `Assembly.toJSON` writes it; not changed
+ * @returns {{ data: object, left: number }} and how many were left off
+ */
+export function withinBudget(data) {
+  const all = data?.parts;
+  if (!Array.isArray(all) || all.length > TRIM_MOST || !all.every((o) => o && typeof o === 'object')) {
+    return { data, left: 0 };
+  }
+  const kind = (o) => (o.kind === 'bone' || o.kind === 'equip' ? o.kind : 'block');
+  const cells = (o) => (o.vox ? (Number(o.vox.n ?? data.voxRes) || 0) ** 3 : 0);
+  const used = { block: 0, bone: 0, equip: 0, voxel: 0 };
+  const kids = new Map(all.map((o) => [o.id, 0]));
+  for (const o of all) {
+    used[kind(o)]++;
+    used.voxel += cells(o);
+    if (kids.has(o.parent)) kids.set(o.parent, kids.get(o.parent) + 1);
+  }
+  const over = (k) => used[k] > BUDGET[k];
+  const helps = (o) => o.id !== data.root && (over(kind(o)) || (over('voxel') && cells(o) > 0));
+
+  let parts = all;
+  while (over('block') || over('bone') || over('equip') || over('voxel')) {
+    let at = parts.findLastIndex((o) => helps(o) && !kids.get(o.id));
+    if (at < 0) at = parts.findLastIndex(helps);
+    if (at < 0) break;
+    const gone = new Set([parts[at].id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const o of parts) if (gone.has(o.parent) && !gone.has(o.id)) { gone.add(o.id); grew = true; }
+    }
+    if (gone.has(data.root)) break;
+    for (const o of parts) {
+      if (!gone.has(o.id)) continue;
+      used[kind(o)]--;
+      used.voxel -= cells(o);
+      if (kids.has(o.parent)) kids.set(o.parent, kids.get(o.parent) - 1);
+    }
+    parts = parts.filter((o) => !gone.has(o.id));
+  }
+  return parts === all ? { data, left: 0 } : { data: { ...data, parts }, left: all.length - parts.length };
+}
+
 export class Assembly {
   constructor(name = 'NEW ROBO') {
+    /** How many parts were left off to get it open. See `openOwn`. */
+    this.trimmed = 0;
     this.name = name;
     this.parts = new Map();
     this.rootId = null;
     this.palette = new Palette();
     /** Sculpt resolution shared by every block in the build. */
     this.voxRes = DEFAULT_VOX;
+    /**
+     * Any leg turned round on this one is somebody's own choice, and not
+     * left over from when the twin of every pair was. See `evenLegs`.
+     */
+    this.evened = true;
+  }
+
+  /** Is there a leg that swings the other way? */
+  get turned() {
+    return this.list().some((p) => p.kind === 'bone' && p.boneType === BONE.LEG && p.invert);
   }
 
   // ---------------------------------------------------------- creation
@@ -620,21 +709,27 @@ export class Assembly {
    * Some plates argue with each other — a machine cannot both refuse to
    * leave the ground and never touch it — so saying which one is in the way
    * beats silently doing nothing.
+   *
+   * @param {string} type
+   * @param {string|null} [instead] the plate it would be put in place of,
+   *   which is then not in its way. Counted, it was: a full rack could not
+   *   have one gun swapped for another, and every machine that comes with
+   *   the game has a full rack.
    */
-  blockedBy(type) {
+  blockedBy(type, instead = null) {
     const meta = EQUIP_META[type];
     if (!meta) return 'unknown';
-    if (meta.unique && this.countEquip(type) >= 1) return 'unique';
+    const there = this.equips().filter((p) => p.id !== instead);
+    const many = (kind) => there.filter((p) => p.equipType === kind).length;
+    if (meta.unique && many(type) >= 1) return 'unique';
     if (meta.category === 'weapon') {
-      if (this.weaponCount() >= WEAPON_SLOTS) return 'rack';
+      const guns = there.filter((p) => EQUIP_META[p.equipType]?.category === 'weapon');
+      if (guns.length >= WEAPON_SLOTS) return 'rack';
       // And no more than three of one kind: see WEAPON_SAME_MAX.
-      if (this.countEquip(type) >= WEAPON_SAME_MAX) return 'same';
+      if (many(type) >= WEAPON_SAME_MAX) return 'same';
     }
-    if (!this.hasRoomFor('equip')) return 'budget';
-    for (const other of meta.conflicts ?? []) {
-      if (this.countEquip(other) > 0) return other;
-    }
-    return null;
+    if (there.length >= BUDGET.equip) return 'budget';
+    return (meta.conflicts ?? []).find((other) => many(other) > 0) ?? null;
   }
 
   /** How many weapon plates are fitted. Systems do not use the rack. */
@@ -658,7 +753,7 @@ export class Assembly {
     const meta = EQUIP_META[type];
     if (!part || part.kind !== 'equip' || !meta) return false;
     if (part.equipType === type) return true;
-    if (this.blockedBy(type)) return false;
+    if (this.blockedBy(type, id)) return false;
     /*
      * A colour somebody CHOSE follows the plate; a default follows the
      * weapon.
@@ -681,6 +776,7 @@ export class Assembly {
     part.ringRadius = meta.ring
       ? snapCircleRadius(part.ringRadius ?? CIRCLE_RADIUS_DEFAULT)
       : null;
+    part.ringPlane = meta.ring ? (part.ringPlane ?? RING_PLANE_DEFAULT) : null;
     return true;
   }
 
@@ -986,6 +1082,7 @@ export class Assembly {
 
     const out = new Assembly(this.name);
     out.voxRes = this.voxRes;
+    out.evened = this.evened;
     out.parts.clear();
 
     const colorMap = new Map();
@@ -1016,7 +1113,8 @@ export class Assembly {
       } else if (p.kind === 'equip') {
         Object.assign(copy, {
           equipType: p.equipType, size: p.size, bulletColor: p.bulletColor,
-          spin: p.spin ? { ...p.spin } : null, ringRadius: p.ringRadius,
+          spin: p.spin ? { ...p.spin } : null,
+          ringRadius: p.ringRadius, ringPlane: p.ringPlane,
         });
       } else {
         copy.size = [...p.size];
@@ -1056,6 +1154,7 @@ export class Assembly {
     };
 
     const idMap = new Map();
+    const links = [];
     let rootCopy = null;
 
     source.walk((p) => {
@@ -1069,15 +1168,21 @@ export class Assembly {
       let copy;
       if (p.kind === 'bone') {
         copy = this.addBone(destParent, m, p.boneType, {
+          // All of it. This was a list of the settings bones had when it was
+          // written, so a copied knee bent both ways and a copied tail
+          // followed at the default instead of at what it had been given.
           length: p.length, radius: p.radius, limit: p.limit, invert: p.invert,
-          gain: p.gain, lag: p.lag, custom: { ...p.custom },
+          limitBack: p.limitBack, limitMode: p.limitMode, hinge: p.hinge,
+          gain: p.gain, lag: p.lag, chain: p.chain,
+          custom: p.custom, follow: p.follow, weapon: p.weapon,
         });
+        if (p.link) links.push([copy, p.link]);
       } else if (p.kind === 'equip') {
         // A unique plate the destination already carries is dropped rather
         // than quietly becoming a second one.
         copy = this.addEquip(destParent, m, p.equipType, {
           size: p.size, bulletColor: p.bulletColor, spin: p.spin,
-          ringRadius: p.ringRadius,
+          ringRadius: p.ringRadius, ringPlane: p.ringPlane,
         });
       } else {
         copy = this.addBlock(destParent, m, 0, {
@@ -1091,9 +1196,15 @@ export class Assembly {
         copy.vox.remapColors(remap);
       }
       if (!copy) return;
+      copy.label = givenName(p) ?? copy.label;
       idMap.set(p.id, copy.id);
       if (isRoot) rootCopy = copy;
     });
+    // A linkage goes to the copy's own joint. One that leads out of what was
+    // copied is dropped: the id means something else over here, or nothing.
+    for (const [copy, link] of links) {
+      if (idMap.has(link.to)) copy.link = { to: idMap.get(link.to), ratio: link.ratio ?? 1 };
+    }
 
     return rootCopy;
   }
@@ -1146,6 +1257,10 @@ export class Assembly {
     const parts = [];
     this.walk((p) => {
       const o = { id: p.id, kind: p.kind, parent: p.parent, mount: p.mount };
+      // Names were never written. Undo is a save and a load, so every name on
+      // the machine went with the first Ctrl+Z, and again at every launch.
+      const called = givenName(p);
+      if (called) o.label = called;
       if (p.kind === 'bone') {
         Object.assign(o, {
           boneType: p.boneType, radius: p.radius, length: p.length,
@@ -1179,8 +1294,24 @@ export class Assembly {
       root: this.rootId,
       voxRes: this.voxRes,
       palette: this.palette.toJSON(),
+      // Only where it says something, so that every other document is byte
+      // for byte what it was, and no longer to put in a QR code.
+      ...(this.evened && this.turned ? { evened: true } : null),
       parts,
     };
+  }
+
+  /**
+   * A machine out of somebody's own drawer: what is over the limits is left
+   * off, and counted, where `fromJSON` refuses the lot. A code from someone
+   * else, a match and a recording still go in by `fromJSON`: those have to be
+   * exactly what they were, or nothing.
+   */
+  static openOwn(data) {
+    const { data: fits, left } = withinBudget(data);
+    const a = Assembly.fromJSON(fits);
+    a.trimmed = left;
+    return a;
   }
 
   /**
@@ -1204,6 +1335,8 @@ export class Assembly {
 
     for (const o of data.parts) {
       const part = { ...o, children: [] };
+      part.label = (typeof o.label === 'string' && o.label.slice(0, LABEL_MAX))
+        || PLAIN_LABEL[o.kind] || PLAIN_LABEL.block;
       if (o.kind === 'bone') {
         delete part.vox;
         // v1 builds carried a named gauge instead of a free radius
@@ -1259,6 +1392,7 @@ export class Assembly {
     for (const p of a.parts.values()) {
       if (p.parent && a.parts.has(p.parent)) a.parts.get(p.parent).children.push(p.id);
     }
+    a.evened = data.evened === true || !a.turned;
     return a;
   }
 

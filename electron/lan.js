@@ -138,13 +138,22 @@ export class Lan {
     });
   }
 
-  /** Join somebody else's. Resolves once they have told us who we are. */
-  join(host, port = PORT) {
+  /**
+   * Join somebody else's. Resolves once they have told us who we are.
+   *
+   * Or, for somebody who is not a room, once they have picked up. The
+   * matchmaker speaks when it is spoken to and has no name to give anybody,
+   * so waiting to be greeted by it was waiting for ever: the game never got
+   * as far as asking for a match.
+   */
+  join(host, port = PORT, { room = true } = {}) {
     this.leave();
     return new Promise((resolve, reject) => {
-      const sock = net.createConnection({ host, port }, () => {});
-      sock.setNoDelay(true);
       let settled = false;
+      const sock = net.createConnection({ host, port }, () => {
+        if (!room && !settled) { settled = true; resolve({ id: null, host, port }); }
+      });
+      sock.setNoDelay(true);
       sock.on('data', reader((msg) => {
         if (msg.__id) {
           this.id = msg.__id;
@@ -168,6 +177,12 @@ export class Lan {
     } else if (this.socket) {
       this.socket.write(line);
     }
+    return this;
+  }
+
+  /** One guest, who has stopped answering. The rest hear that they left. */
+  drop(id) {
+    this.clients.get(id)?.destroy();
     return this;
   }
 

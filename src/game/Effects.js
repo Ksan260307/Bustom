@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { fxSprite, fxMask } from './Kit.js';
 import { clamp01 } from '../zmf/math.js';
 import { ringGeometry, ringTexture } from './Glow.js';
+import { SIGN, Signs, Strokes } from './Light.js';
 
 // ============================================================
 //  Effects : the small, constant feedback a fight is made of.
@@ -20,16 +21,50 @@ import { ringGeometry, ringTexture } from './Glow.js';
 //
 //  Everything is pooled and built once. A muzzle flash that allocates is a
 //  muzzle flash that stutters the first time each weapon is fired.
+//
+//  What burns is drawn by Light.js and made of two things: a POP, which is a
+//  mark that opens and goes out where it was put, and a SPARK, which is a
+//  line that flies. A hit, a shot, a cut and a blast are different handfuls
+//  of the two. What does not burn — dust, smoke, soot — is still cards.
 // ============================================================
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _dir = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Dust is lit by the arena, not glowing: a cool grey reads as kicked-up floor. */
 const DUST_COLOR = 0x9fb0c4;
+
+/**
+ * What each weapon looks like leaving the barrel.
+ *
+ * They all left it the same way: a small cone and a ball, in the colour of
+ * the round. From in front of it, which is where it matters, a rifle that
+ * takes a third of you and a gatling round that takes a hundredth were the
+ * same event. `star` is the flare, in metres; `spikes` lines go forward
+ * inside `open` of straight; and `rings` is what the heavy ones push ahead
+ * of them: [which sign, how far down the barrel, how wide].
+ */
+const MUZZLE_LOOK = {
+  beam: { star: 1.3, spikes: 3, open: 0.2, reach: 2.0, life: 0.15, rings: [[SIGN.RING, 0.7, 1.1]] },
+  gatling: { star: 1.7, spikes: 3, open: 0.3, reach: 1.7, life: 0.06 },
+  shot: { star: 1.1, spikes: 5, open: 0.34, reach: 1.4, life: 0.09 },
+  spread: { star: 1.1, spikes: 10, open: 0.6, reach: 1.5, life: 0.11 },
+  magnum: { star: 1.3, spikes: 6, open: 0.4, reach: 1.8, life: 0.18, rings: [[SIGN.HEX, 0.6, 1.0]] },
+  sniper: {
+    star: 1.5, spikes: 2, open: 0.05, reach: 4, life: 0.26,
+    rings: [[SIGN.RING, 0.8, 1.0], [SIGN.RING, 2.2, 0.75], [SIGN.RING, 3.8, 0.5]],
+  },
+  missile: { star: 0.5, spikes: 4, open: 1.1, reach: 0.7, life: 0.1, smoke: 0.5 },
+  grenade: { star: 0.9, spikes: 3, open: 0.4, reach: 1.0, life: 0.12, rings: [[SIGN.RING, 0.4, 0.7]] },
+};
+const PLAIN_MUZZLE = { star: 0.9, spikes: 3, open: 0.3, reach: 1.2, life: 0.075 };
+
+/** Rounds that arrive with enough behind them to throw a ring. */
+const RINGS_ON_HIT = new Set(['beam', 'magnum', 'sniper']);
 
 /**
  * A soft round blot, white in the middle and transparent at the rim.
@@ -59,13 +94,44 @@ function blobTexture(size = 64) {
   return tex;
 }
 
+/**
+ * A card that comes to the floor and does not go into it.
+ *
+ * Every one of these is a flat picture standing up, and most are started at
+ * somebody's feet, so its lower half is under the ground and the ground cuts
+ * it off along a ruler. One is a straight edge; the twenty behind a machine
+ * at a run were a flight of steps. It thins out over the last of the way down
+ * instead, by how high above the floor each bit of it is.
+ */
+function settle(mat) {
+  const sits = { uFloor: { value: -1e5 }, uSoft: { value: 1 } };
+  mat.userData.sits = sits;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sits);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vUp;')
+      .replace('#include <project_vertex>',
+        '#include <project_vertex>\nvUp = (modelMatrix * vec4(transformed, 1.0)).y;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>',
+        '#include <common>\nvarying float vUp;\nuniform float uFloor;\nuniform float uSoft;')
+      .replace('#include <map_fragment>',
+        '#include <map_fragment>\ndiffuseColor.a *= smoothstep(0.0, uSoft, vUp - uFloor);');
+  };
+  mat.customProgramCacheKey = () => 'settled';
+  return mat;
+}
+
+/** How much of a card's own height it takes to go from nothing to all there. */
+const SETTLE = 0.36;
+
 export class Effects {
   /**
    * @param {THREE.Scene} scene
    * @param {import('./World.js').World} world
    */
   constructor(scene, world, {
-    random = null, impacts = 10, muzzles = 10, puffs = 48, rings = 6, shadows = 10,
+    random = null, sparks = 260, pops = 72, puffs = 48, rings = 6, shadows = 10,
     glows = 30, marks = 12,
   } = {}) {
     this.scene = scene;
@@ -79,38 +145,39 @@ export class Effects {
     this._owned = [];
 
     // ---- shared geometry
-    this.flashGeo = new THREE.IcosahedronGeometry(1, 1);
-    /** A streak lying along +Z, so a scale is (thickness, thickness, length). */
-    this.streakGeo = new THREE.BoxGeometry(1, 1, 1);
-    this.coneGeo = new THREE.ConeGeometry(1, 1, 10, 1, true);
-    this.coneGeo.rotateX(-Math.PI / 2);      // opens along +Z
-    this.coneGeo.translate(0, 0, 0.5);
     this.ringGeo = ringGeometry();
     this.ringTex = ringTexture();
     this.quadGeo = new THREE.PlaneGeometry(1, 1);
     /**
      * The drawn blot, kept as the fallback.
      *
-     * Everything below works without a single file: a flash is a ball of
-     * shaded geometry and a puff is a soft circle, exactly as they were.
-     * What the sprites add is the part geometry cannot have — a muzzle
-     * flash with fingers in it, smoke with a shape rather than a radius.
+     * Everything below works without a single file: a puff is a soft circle,
+     * exactly as it was. What the sprites add is the part arithmetic cannot
+     * have — smoke with a shape rather than a radius.
      */
     this.blob = blobTexture();
-    /** Cards, one per burst, that carry a photograph of the effect. */
-    this.cards = [];
 
-    this.impacts = [];
-    for (let i = 0; i < impacts; i++) this.impacts.push(this._makeImpact());
-    this.muzzles = [];
-    for (let i = 0; i < muzzles; i++) this.muzzles.push(this._makeMuzzle());
+    // ---- what burns: one draw for every line, one for every mark
+    this.strokes = new Strokes(sparks);
+    this.signs = new Signs(pops);
+    this.group.add(this.strokes.mesh, this.signs.mesh);
+    this.sparks = Array.from({ length: sparks }, () => ({
+      at: new THREE.Vector3(), vel: new THREE.Vector3(), tint: new THREE.Color(),
+      life: 0, maxLife: 1, wait: 0, width: 0.1, streak: 0.03, drag: 0, fall: 0, hot: 1,
+    }));
+    this.pops = Array.from({ length: pops }, () => ({
+      at: new THREE.Vector3(), facing: new THREE.Vector3(), faces: false, tint: new THREE.Color(),
+      kind: SIGN.GLOW, life: 0, maxLife: 1, wait: 0, from: 1, to: 1, peak: 1,
+      form: 0, formTo: 0, roll: 0,
+    }));
+    /** Which way the last cut went, so that the next one comes back. */
+    this._hand = 1;
+
     this.puffs = [];
     for (let i = 0; i < puffs; i++) this.puffs.push(this._makePuff());
     this.rings = [];
     for (let i = 0; i < rings; i++) this.rings.push(this._makeRing());
-    /** Blade arcs, and the smoke off a machine that is losing. */
-    this.slashes = [];
-    for (let i = 0; i < 6; i++) this.slashes.push(this._makeSlash());
+    /** The smoke off a machine that is losing. */
     this.plumes = [];
     for (let i = 0; i < Math.max(8, puffs >> 1); i++) this.plumes.push(this._makePlume());
 
@@ -135,7 +202,7 @@ export class Effects {
     this.shadows = new Map();
 
     this._cursor = {
-      impact: 0, muzzle: 0, puff: 0, ring: 0, slash: 0, plume: 0, glow: 0, mark: 0,
+      spark: 0, pop: 0, puff: 0, ring: 0, plume: 0, glow: 0, mark: 0,
     };
   }
 
@@ -149,83 +216,6 @@ export class Effects {
   // ---------------------------------------------------------- the pools
 
   /**
-   * One arrival: a flash, and a handful of streaks thrown back out of it.
-   *
-   * Every piece shares ONE material, so the whole burst takes one colour
-   * and one fade. That is what lets a hit be tinted by the round that made
-   * it without paying for a material per spark.
-   */
-  _makeImpact() {
-    const mat = this._own(new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    const group = new THREE.Group();
-    group.visible = false;
-    const flash = new THREE.Mesh(this.flashGeo, mat);
-    flash.frustumCulled = false;
-    group.add(flash);
-    const streaks = [];
-    for (let i = 0; i < 7; i++) {
-      const mesh = new THREE.Mesh(this.streakGeo, mat);
-      mesh.frustumCulled = false;
-      group.add(mesh);
-      streaks.push({ mesh, dir: new THREE.Vector3(0, 1, 0), speed: 1, len: 1 });
-    }
-    const card = this._makeCard('spark', mat);
-    group.add(card);
-    this.group.add(group);
-    return { group, mat, flash, streaks, card, life: 0, maxLife: 1, scale: 1 };
-  }
-
-  /**
-   * One departure: a stubby cone down the barrel, and a bright core at the
-   * mouth of it.
-   *
-   * Two shapes rather than one, because a muzzle flash has to read from
-   * behind the gun (where the player is) AND from the side (where everyone
-   * else is). A cone alone all but vanishes when you are looking down it,
-   * which is exactly the angle the player has.
-   */
-  _makeMuzzle() {
-    const mat = this._own(new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }));
-    const group = new THREE.Group();
-    group.visible = false;
-    const cone = new THREE.Mesh(this.coneGeo, mat);
-    const core = new THREE.Mesh(this.flashGeo, mat);
-    cone.frustumCulled = false;
-    core.frustumCulled = false;
-    group.add(cone, core);
-    const card = this._makeCard('muzzle', mat);
-    group.add(card);
-    this.group.add(group);
-    return { group, mat, cone, core, card, life: 0, maxLife: 1, scale: 1 };
-  }
-
-  /**
-   * A flat card carrying one of the shipped sprites.
-   *
-   * Shares the burst's material for colour and fade, and carries its own for
-   * the map — one material per burst was the point of the pooling, and a
-   * card that faded on its own schedule would come apart from the flash it
-   * belongs to. Hidden outright when there is no sprite to put on it.
-   */
-  _makeCard(sprite, source) {
-    const mat = this._own(new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    const mesh = new THREE.Mesh(this.quadGeo, mat);
-    mesh.frustumCulled = false;
-    mesh.visible = false;
-    this.cards.push({ mesh, mat, source, sprite });
-    return mesh;
-  }
-
-  /**
    * Take the shipped sprites, now that they have arrived.
    *
    * They land after the boot, and the pools are built at the boot. Rather
@@ -233,23 +223,11 @@ export class Effects {
    * the materials are simply told about them when they turn up.
    */
   useKit() {
-    for (const card of this.cards) {
-      const tex = fxSprite(card.sprite);
-      if (!tex) continue;
-      card.mat.map = tex;
-      card.mat.needsUpdate = true;
-      card.mesh.visible = true;
-      card.ready = true;
-    }
     // The three painted OVER the frame rather than added to it take the
     // cut-out version: on black, each of these was a dark square.
     const smoke = fxMask('smoke');
     const blot = fxMask('blob');
     if (smoke) for (const p of this.puffs) { p.mat.map = smoke; p.mat.needsUpdate = true; }
-    // Pooled sprites, not cards riding a hidden group: they are handed
-    // their map the way the puffs are, and stay switched off until fired.
-    const arc = fxSprite('slash');
-    if (arc) for (const e of this.slashes) { e.mat.map = arc; e.mat.needsUpdate = true; }
     const trail = fxMask('plume');
     if (trail) for (const p of this.plumes) { p.mat.map = trail; p.mat.needsUpdate = true; }
     this.maps.fire = fxSprite('scorch') ?? this.maps.fire;
@@ -274,6 +252,7 @@ export class Effects {
       color: DUST_COLOR, map: this.blob, transparent: true, opacity: 0,
       depthWrite: false,
     }));
+    settle(mat);
     const mesh = new THREE.Mesh(this.quadGeo, mat);
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -284,19 +263,6 @@ export class Effects {
     };
   }
 
-  /** One blade arc: a card, turned across the swing. */
-  _makeSlash() {
-    const mat = this._own(new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }));
-    const mesh = new THREE.Mesh(this.quadGeo, mat);
-    mesh.visible = false;
-    mesh.frustumCulled = false;
-    this.group.add(mesh);
-    return { mesh, mat, life: 0, maxLife: 1, scale: 1, roll: 0 };
-  }
-
   /** One puff of the smoke a damaged machine trails. */
   _makePlume() {
     const mat = this._own(new THREE.MeshBasicMaterial({
@@ -305,6 +271,7 @@ export class Effects {
       color: 0x2b3038, map: this.blob, transparent: true, opacity: 0,
       depthWrite: false,
     }));
+    settle(mat);
     const mesh = new THREE.Mesh(this.quadGeo, mat);
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -321,6 +288,7 @@ export class Effects {
       color: 0xffffff, map: this.blob, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
+    settle(mat);
     const mesh = new THREE.Mesh(this.quadGeo, mat);
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -387,63 +355,135 @@ export class Effects {
 
   // ---------------------------------------------------------- what to show
 
+  /** Open one mark where it is put, and let it go out. */
+  _pop(kind, at, {
+    from, to, life, tint, peak = 1, form = 0, formTo = form, roll = 0, facing = null, wait = 0,
+  }) {
+    const e = this._next('pop', this.pops);
+    e.kind = kind;
+    e.at.copy(at);
+    e.faces = !!facing;
+    if (facing) e.facing.copy(facing);
+    e.tint.setHex(tint);
+    e.life = life;
+    e.maxLife = life;
+    e.wait = wait;
+    e.from = from;
+    e.to = to;
+    e.peak = peak;
+    e.form = form;
+    e.formTo = formTo;
+    e.roll = roll;
+    return e;
+  }
+
+  /**
+   * Throw one line of light. It is as long as it is fast, so it is longest
+   * as it leaves and has shrunk to a dot by the time it stops.
+   */
+  _spark(at, vel, {
+    life, tint, width = 0.09, streak = 0.035, drag = 4, fall = 0, hot = 1, wait = 0,
+  }) {
+    const e = this._next('spark', this.sparks);
+    e.at.copy(at);
+    e.vel.copy(vel);
+    e.tint.setHex(tint);
+    e.life = life;
+    e.maxLife = life;
+    e.wait = wait;
+    e.width = width;
+    e.streak = streak;
+    e.drag = drag;
+    e.fall = fall;
+    e.hot = hot;
+    return e;
+  }
+
+  /** Somewhere within `open` of straight ahead, `out` and `ahead` both units. */
+  _scatter(out, ahead, open) {
+    out.set(this._rand(-1, 1), this._rand(-1, 1), this._rand(-1, 1));
+    if (out.lengthSq() < 1e-8) out.copy(UP);
+    return out.normalize().multiplyScalar(open).add(ahead).normalize();
+  }
+
   /**
    * A round arrived here.
    *
    * `dir` is the way it was travelling, so the sparks come back OUT of the
    * surface rather than continuing through it — which is the whole
    * difference between a hit and a pass-through.
+   *
+   * @param {string|null} type     what fired it: the heavy ones throw a ring
+   * @param {number|null} barrier  the colour of the barrier that stopped it, if
+   *   one did. A shot into a barrier and a shot into armour looked the same,
+   *   and only one of the two is worth going on with.
+   * @param {number|null} armour   the colour of the machine it went into. Bits
+   *   of it come off, and a white core says this one was not the floor.
    */
-  impact(at, dir = null, { scale = 1, color = 0xffffff, life = 0.24 } = {}) {
-    const e = this._next('impact', this.impacts);
-    e.life = life;
-    e.maxLife = life;
-    e.scale = scale;
-    e.mat.color.setHex(color);
-    e.group.position.copy(at);
-    e.group.visible = true;
-    e.flash.visible = true;
-
+  impact(at, dir = null, {
+    scale = 1, color = 0xffffff, life = 0.24, type = null, barrier = null, armour = null,
+  } = {}) {
     // The spray is centred on the way back out, opened into a wide cone.
-    _v.copy(dir ?? UP);
-    if (_v.lengthSq() < 1e-8) _v.copy(UP); else _v.normalize().negate();
-    for (const s of e.streaks) {
-      _v2.set(this._rand(-1, 1), this._rand(-1, 1), this._rand(-1, 1));
-      if (_v2.lengthSq() < 1e-8) _v2.copy(UP);
-      s.dir.copy(_v).addScaledVector(_v2.normalize(), 0.85).normalize();
-      s.speed = this._rand(5, 13) * scale;
-      s.len = this._rand(0.22, 0.6) * scale;
-      s.mesh.position.set(0, 0, 0);
-      s.mesh.quaternion.setFromUnitVectors(FORWARD, s.dir);
+    _dir.copy(dir ?? UP);
+    if (_dir.lengthSq() < 1e-8) _dir.copy(UP); else _dir.normalize().negate();
+    const roll = this._rand(-0.5, 0.5);
+    this._pop(SIGN.FLARE, at, {
+      from: scale * 0.9, to: scale * 1.9, life: life * 0.7, tint: color, form: 0.6, roll,
+    });
+    if (barrier !== null) {
+      this._pop(SIGN.HEX, at, {
+        from: scale * 0.5, to: scale * 2.1, life: life * 1.5, tint: barrier,
+        form: 0.2, formTo: 0.05, facing: _dir, roll,
+      });
+    } else if (RINGS_ON_HIT.has(type)) {
+      this._pop(SIGN.RING, at, {
+        from: scale * 0.3, to: scale * 2.2, life: life * 1.3, tint: color,
+        form: 0.22, formTo: 0.05, facing: _dir,
+      });
     }
-    return e;
+    if (armour !== null && barrier === null) {
+      this._pop(SIGN.FLARE, at, {
+        from: scale * 1.7, to: scale * 0.7, life: 0.07, tint: 0xffffff, form: 0.85, roll: roll + 0.78,
+      });
+      // Short, wide and slow to stop: lumps, where the sparks are lines.
+      for (let i = 0, n = Math.min(9, Math.round(1 + scale * 4)); i < n; i++) {
+        this._scatter(_v2, _dir, 1.1);
+        _v2.y += 0.35;
+        this._spark(at, _v2.multiplyScalar(this._rand(6, 13) * (0.6 + scale * 0.4)), {
+          life: this._rand(0.35, 0.7), tint: armour, width: 0.1 + 0.07 * scale,
+          streak: 0.014, drag: 1.1, fall: 24, hot: 0.12,
+        });
+      }
+    }
+    const n = Math.min(14, Math.round(4 + scale * 5));
+    for (let i = 0; i < n; i++) {
+      this._scatter(_v2, _dir, 0.85);
+      this._spark(at, _v2.multiplyScalar(this._rand(9, 24) * (0.5 + scale * 0.5)), {
+        life: life * this._rand(0.7, 1.5), tint: color, width: 0.05 + 0.045 * scale, fall: 9, hot: 0.85,
+      });
+    }
+    return this;
   }
 
   /**
    * A blade went through here.
    *
-   * The blade had no visual of its own: swinging it drew the same spray a
-   * bullet landing draws, so the one weapon you have to be in reach to use
-   * looked exactly like the ones you do not. This is an arc, turned to lie
-   * across the swing, and it is the only sprite in the pack that is more
-   * than twice as long as it is wide.
+   * The one weapon you have to be in reach to use, so it gets the one shape
+   * nothing else has: a crescent, thrown right across whatever it went
+   * through, drawn from one end to the other the way it was swung. The next
+   * comes back the other way, because the arm does.
    */
-  slash(at, dir = null, { scale = 1, color = 0xffffff, life = 0.16 } = {}) {
-    const e = this._next('slash', this.slashes);
-    e.life = life;
-    e.maxLife = life;
-    e.scale = scale;
-    e.mat.color.setHex(color);
-    e.mesh.position.copy(at);
-    // Which way the blade went, as a roll on a card that faces the camera.
-    // Turning the card to face along the cut would hide it edge-on from
-    // exactly the angle the player usually has.
+  slash(at, dir = null, { scale = 1, color = 0xffffff, life = 0.2 } = {}) {
     _v.copy(dir ?? UP);
-    e.roll = _v.lengthSq() > 1e-8
-      ? Math.atan2(_v.y, Math.hypot(_v.x, _v.z)) + this._rand(-0.3, 0.3)
-      : this._rand(0, Math.PI * 2);
-    e.mesh.visible = true;
-    return e;
+    const pitch = _v.lengthSq() > 1e-8 ? Math.atan2(_v.y, Math.hypot(_v.x, _v.z)) : 0;
+    this._hand = -this._hand;
+    // Facing the camera, with the way the blade went as a roll. Turned to
+    // lie along the cut it would be edge-on from exactly the angle the
+    // player usually has.
+    const roll = (this._hand > 0 ? 0 : Math.PI) + pitch + this._rand(0.25, 0.8) * this._hand;
+    return this._pop(SIGN.CUT, at, {
+      from: scale * 1.25, to: scale * 1.5, life, tint: color, form: 0, formTo: 1, roll,
+    });
   }
 
   /**
@@ -462,6 +502,7 @@ export class Effects {
     e.spin = this._rand(-1.2, 1.2);
     e.roll = this._rand(0, Math.PI * 2);
     e.mesh.position.copy(at);
+    this._sit(e, at);
     e.vel.set(this._rand(-0.4, 0.4), this._rand(1.1, 2.2), this._rand(-0.4, 0.4));
     if (drift) e.vel.addScaledVector(drift, 0.25);
     e.mesh.visible = true;
@@ -486,6 +527,7 @@ export class Effects {
     e.mat.map = map;
     e.mat.opacity = 0;
     e.mesh.position.copy(at);
+    this._sit(e, at);
     if (vel) e.vel.copy(vel); else e.vel.set(0, 0, 0);
     e.mesh.visible = false;                  // lit by the next step, not by this one
     return e;
@@ -507,6 +549,32 @@ export class Effects {
    */
   fireball(at, { scale = 2, cook = 0, color = 0xff7a26 } = {}) {
     const rush = 0.9 + 0.25 * Math.min(2, scale / 3);     // big ones are slower
+    // The edge of it first: a flare you cannot look at, a ring outrunning the
+    // fire, another along the floor, and splinters of it going everywhere.
+    this._pop(SIGN.FLARE, at, {
+      from: scale * 2.2, to: scale * 4.4, life: 0.2 * rush, tint: color, form: 0.7, roll: this._rand(-0.3, 0.3),
+    });
+    this._pop(SIGN.RING, at, {
+      from: scale * 0.5, to: scale * 2.7, life: 0.34 * rush, tint: color, form: 0.06, formTo: 0.014,
+    });
+    // The one on the floor opens in step with it. A sphere of pressure meets
+    // a floor in a circle as wide as itself, and the two of them drawn
+    // together are a dome standing on the ground rather than a hoop cut off.
+    const floor = this._floorAt(at) + 0.08;
+    if (at.y - floor < scale * 1.2) {
+      _v2.set(at.x, floor, at.z);
+      this._pop(SIGN.RING, _v2, {
+        from: scale * 0.5, to: scale * 2.65, life: 0.34 * rush, tint: color, form: 0.06, formTo: 0.014,
+        facing: UP, peak: 0.8,
+      });
+    }
+    for (let i = 0, n = Math.min(22, Math.round(10 + scale * 3)); i < n; i++) {
+      this._scatter(_v2, UP, 2.4);
+      this._spark(at, _v2.multiplyScalar(scale * this._rand(7, 19)), {
+        life: this._rand(0.3, 0.75) * rush, tint: i % 3 ? color : 0xffe2a8,
+        width: 0.05 + scale * 0.03, streak: 0.05, drag: 3.2, fall: 16, hot: 0.9,
+      });
+    }
     this._glow(at, this.maps.flare, {
       from: scale * 3.2, to: scale * 5, life: 0.16 * rush, peak: 1, hot: 0xfff4dd, cold: 0xffb060,
     });
@@ -589,6 +657,9 @@ export class Effects {
     return this;
   }
 
+  /** Tell a card what it is standing on. See `settle`. */
+  _sit(e, at) { e.mat.userData.sits.uFloor.value = this._floorAt(at); }
+
   /** The top of whatever is under this point. */
   _floorAt(p) {
     // A little above it, so standing exactly ON a roof counts as over it.
@@ -596,19 +667,41 @@ export class Effects {
       ?? this.world?.groundHeight?.(p.x, p.z) ?? 0;
   }
 
-  /** Something left the barrel here, pointing that way. */
-  muzzle(at, dir, { scale = 1, color = 0xffffff, life = 0.075 } = {}) {
-    const e = this._next('muzzle', this.muzzles);
-    e.life = life;
-    e.maxLife = life;
-    e.scale = scale;
-    e.mat.color.setHex(color);
-    e.group.position.copy(at);
-    _v.copy(dir ?? FORWARD);
-    if (_v.lengthSq() < 1e-8) _v.copy(FORWARD);
-    e.group.quaternion.setFromUnitVectors(FORWARD, _v.normalize());
-    e.group.visible = true;
-    return e;
+  /**
+   * Something left the barrel here, pointing that way.
+   *
+   * Two kinds of thing rather than one, because a muzzle flash has to read
+   * from behind the gun, where the player is, AND from the side, where
+   * everyone else is: the flare faces whoever is looking, and the lines and
+   * the rings know which way the barrel went.
+   */
+  muzzle(at, dir, { scale = 1, color = 0xffffff, type = null } = {}) {
+    const look = MUZZLE_LOOK[type] ?? PLAIN_MUZZLE;
+    _dir.copy(dir ?? FORWARD);
+    if (_dir.lengthSq() < 1e-8) _dir.copy(FORWARD);
+    _dir.normalize();
+    this._pop(SIGN.FLARE, at, {
+      from: scale * look.star, to: scale * look.star * 0.55, life: look.life, tint: color,
+      form: 0.45, roll: this._rand(-0.4, 0.4),
+    });
+    for (const [kind, ahead, wide] of look.rings ?? []) {
+      _v2.copy(at).addScaledVector(_dir, ahead * scale);
+      this._pop(kind, _v2, {
+        from: wide * scale * 0.35, to: wide * scale, life: look.life * 1.25, wait: ahead * 0.008,
+        tint: color, form: 0.24, formTo: 0.05, facing: _dir,
+      });
+    }
+    // Thrown forward and stopped almost at once: they are the shape of the
+    // flash, not something that goes anywhere.
+    const speed = (look.reach * scale) / 0.04;
+    for (let i = 0; i < look.spikes; i++) {
+      this._scatter(_v2, _dir, look.open);
+      this._spark(at, _v2.multiplyScalar(speed * this._rand(0.6, 1)), {
+        life: look.life, tint: color, width: 0.1 * scale, streak: 0.04, drag: 14, hot: 1,
+      });
+    }
+    if (look.smoke) this.dust(at, null, { scale: look.smoke * scale, life: 0.45 });
+    return this;
   }
 
   /**
@@ -627,6 +720,7 @@ export class Effects {
     e.spin = this._rand(-2.4, 2.4);
     e.roll = this._rand(0, Math.PI * 2);
     e.mesh.position.copy(at);
+    this._sit(e, at);
     e.mesh.position.y += 0.04;
     e.vel.set(this._rand(-0.6, 0.6), this._rand(0.5, 1.6), this._rand(-0.6, 0.6));
     if (drift) e.vel.addScaledVector(drift, 0.35);
@@ -709,59 +803,17 @@ export class Effects {
   update(dt) {
     const g = (this.world?.gravity ?? 22) * 0.12;   // dust barely notices gravity
 
-    for (const e of this.impacts) {
+    for (const e of this.sparks) {
       if (e.life <= 0) continue;
+      if (e.wait > 0) { e.wait -= dt; continue; }
       e.life -= dt;
-      if (e.life <= 0) { e.group.visible = false; continue; }
-      const t = 1 - clamp01(e.life / e.maxLife);
-      // The flash is gone in the first third; the streaks carry the rest.
-      const flash = clamp01(t / 0.34);
-      e.flash.scale.setScalar(e.scale * (0.11 + flash * 0.3));
-      e.flash.visible = flash < 1;
-      for (const s of e.streaks) {
-        s.mesh.position.copy(s.dir).multiplyScalar(s.speed * t * e.maxLife);
-        const len = s.len * (1 - t * 0.55);
-        s.mesh.scale.set(0.035 * e.scale, 0.035 * e.scale, len);
-      }
-      e.mat.opacity = (1 - t) ** 1.5;
-      // The card carries the fade of the burst it belongs to, and grows
-      // faster than the flash: a photograph of sparks is already spread out,
-      // so it wants to arrive open rather than open up.
-      // Held well under the geometry it sits on. A photograph of a burst
-      // is already a whole burst; at full strength it swallows the flash
-      // and the streaks and the hit becomes a white disc.
-      e.card.material.opacity = e.mat.opacity * 0.5;
-      e.card.material.color.copy(e.mat.color);
-      e.card.scale.setScalar(e.scale * (0.35 + t * 0.85));
+      e.vel.multiplyScalar(Math.max(0, 1 - e.drag * dt));
+      e.vel.y -= e.fall * dt;
+      e.at.addScaledVector(e.vel, dt);
     }
-
-    for (const e of this.muzzles) {
+    for (const e of this.pops) {
       if (e.life <= 0) continue;
-      e.life -= dt;
-      if (e.life <= 0) { e.group.visible = false; continue; }
-      const t = 1 - clamp01(e.life / e.maxLife);
-      const k = e.scale * (0.75 + t * 0.7);
-      e.cone.scale.set(k * 0.17, k * 0.17, k * 0.6);
-      e.core.scale.setScalar(k * 0.13);
-      e.mat.opacity = (1 - t) ** 1.4;
-      e.card.material.opacity = e.mat.opacity * 0.75;
-      e.card.material.color.copy(e.mat.color);
-      // Square on to the barrel rather than to the camera. A muzzle flash
-      // has a direction — it is the one effect in the game that should NOT
-      // look the same from every angle.
-      e.card.scale.setScalar(k * 0.34);
-      e.card.position.set(0, 0, k * 0.2);
-    }
-
-    for (const e of this.slashes) {
-      if (e.life <= 0) continue;
-      e.life -= dt;
-      if (e.life <= 0) { e.mesh.visible = false; e.mat.opacity = 0; continue; }
-      const t = 1 - clamp01(e.life / e.maxLife);
-      // Opens along the cut as it goes, which is the shape of a swing
-      // rather than of a stamp.
-      e.mesh.scale.set(e.scale * (0.7 + t * 1.5), e.scale * (1.1 - t * 0.5), 1);
-      e.mat.opacity = clamp01(t / 0.12) * (1 - t) ** 1.4;
+      if (e.wait > 0) e.wait -= dt; else e.life -= dt;
     }
 
     for (const p of this.plumes) {
@@ -775,6 +827,7 @@ export class Effects {
       p.roll += p.spin * dt;
       const k = p.from + (p.to - p.from) * t;
       p.mesh.scale.set(k, k, 1);
+      p.mat.userData.sits.uSoft.value = k * SETTLE;
       p.mat.opacity = clamp01(t / 0.2) * (1 - t) ** 1.5 * 0.55;
     }
 
@@ -790,6 +843,11 @@ export class Effects {
       p.roll += p.spin * dt;
       const k = p.from + (p.to - p.from) * t;
       p.mesh.scale.set(k, k, 1);
+      p.mat.userData.sits.uSoft.value = k * SETTLE;
+      // It spreads up and out, not down: left where it started, a puff three
+      // times the size it was had grown mostly into the ground.
+      const { uFloor } = p.mat.userData.sits;
+      p.mesh.position.y = Math.max(p.mesh.position.y, uFloor.value + k * 0.3);
       // Up quickly, out slowly: a puff that fades IN reads as a puff rather
       // than as a sprite being switched on.
       p.mat.opacity = clamp01(t / 0.15) * (1 - t) ** 1.6 * 0.5;
@@ -809,6 +867,7 @@ export class Effects {
       // steady rate is a balloon.
       const k = e.from + (e.to - e.from) * (1 - (1 - t) ** 3);
       e.mesh.scale.set(k, k, 1);
+      e.mat.userData.sits.uSoft.value = k * SETTLE;
       e.mat.color.copy(e.hot).lerp(e.cold, clamp01(t * 1.7));
       e.mat.opacity = e.peak * (1 - t) ** 1.7;
     }
@@ -831,6 +890,34 @@ export class Effects {
     return this;
   }
 
+  /** Write out everything that burns. Once per displayed frame. */
+  draw() {
+    const { strokes, signs } = this;
+    strokes.begin();
+    for (const e of this.sparks) {
+      if (e.life <= 0 || e.wait > 0) continue;
+      const left = e.life / e.maxLife;
+      _v.copy(e.at).addScaledVector(e.vel, -e.streak);
+      strokes.add(_v, e.at, e.tint, e.width * (0.5 + 0.5 * left), Math.min(1, left * 2), e.hot);
+    }
+    strokes.end();
+    signs.begin();
+    for (const e of this.pops) {
+      if (e.life <= 0 || e.wait > 0) continue;
+      const t = 1 - e.life / e.maxLife;
+      // Most of the way open almost at once, like everything else that goes
+      // off, and then only getting fainter.
+      const open = 1 - (1 - t) ** 3;
+      signs.add(
+        e.kind, e.at, e.tint, e.from + (e.to - e.from) * open,
+        e.peak * (e.kind === SIGN.CUT ? Math.min(1, (1 - t) * 2.5) : (1 - t) ** 1.5),
+        e.form + (e.formTo - e.form) * open, e.roll, e.faces ? e.facing : null,
+      );
+    }
+    signs.end();
+    return this;
+  }
+
   /**
    * Turn the dust to face the camera. Output only, and the reason the
    * puffs are quads at all: a flat sprite seen edge-on is not there.
@@ -842,9 +929,7 @@ export class Effects {
       p.mesh.quaternion.copy(_q);
       p.mesh.rotateZ(p.roll);
     }
-    // Smoke, the same. An arc too: a flat card turned across a swing is a
-    // line the moment you are standing in the wrong place, and the roll is
-    // what carries which way the blade went.
+    // Smoke, the same.
     for (const p of this.plumes) {
       if (p.life <= 0) continue;
       p.mesh.quaternion.copy(_q);
@@ -855,30 +940,15 @@ export class Effects {
       e.mesh.quaternion.copy(_q);
       e.mesh.rotateZ(e.roll);
     }
-    for (const e of this.slashes) {
-      if (e.life <= 0) continue;
-      e.mesh.quaternion.copy(_q);
-      e.mesh.rotateZ(e.roll);
-    }
-    // Impact cards too. A hit is a thing that happened at a point and has
-    // no direction of its own, so it should read the same wherever you are
-    // standing — the opposite of the muzzle card, which keeps the barrel's.
-    // The impact group is only ever moved, never turned, so the camera's
-    // own orientation is already the right local one.
-    for (const e of this.impacts) {
-      if (e.life <= 0 || !e.card.visible) continue;
-      e.card.quaternion.copy(_q);
-    }
     return this;
   }
 
   get liveCount() {
     let n = 0;
-    for (const e of this.impacts) if (e.life > 0) n++;
-    for (const e of this.muzzles) if (e.life > 0) n++;
+    for (const e of this.sparks) if (e.life > 0) n++;
+    for (const e of this.pops) if (e.life > 0) n++;
     for (const p of this.puffs) if (p.life > 0) n++;
     for (const r of this.rings) if (r.life > 0) n++;
-    for (const e of this.slashes) if (e.life > 0) n++;
     for (const p of this.plumes) if (p.life > 0) n++;
     for (const e of this.glows) if (e.life > 0) n++;
     for (const m of this.marks) if (m.life > 0) n++;
@@ -886,11 +956,10 @@ export class Effects {
   }
 
   clear() {
-    for (const e of this.impacts) { e.life = 0; e.group.visible = false; }
-    for (const e of this.muzzles) { e.life = 0; e.group.visible = false; }
+    for (const e of [...this.sparks, ...this.pops]) e.life = 0;
+    this.draw();
     for (const p of this.puffs) { p.life = 0; p.mesh.visible = false; p.mat.opacity = 0; }
     for (const r of this.rings) { r.life = 0; r.mesh.visible = false; }
-    for (const e of this.slashes) { e.life = 0; e.mesh.visible = false; e.mat.opacity = 0; }
     for (const p of this.plumes) { p.life = 0; p.mesh.visible = false; p.mat.opacity = 0; }
     for (const e of [...this.glows, ...this.marks]) {
       e.life = 0; e.mesh.visible = false; e.mat.opacity = 0;
@@ -907,9 +976,8 @@ export class Effects {
   dispose() {
     this.clear();
     for (const m of this._owned) m.dispose();
-    this.flashGeo.dispose();
-    this.streakGeo.dispose();
-    this.coneGeo.dispose();
+    this.strokes.dispose();
+    this.signs.dispose();
     this.ringGeo.dispose();
     this.quadGeo.dispose();
     this.blob.dispose();

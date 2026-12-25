@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ACTION_BITS, LOOK_SCALE } from '../core/constants.js';
+import { ACTION_BITS, LOOK_SCALE, PUSH_SCALE, STEP } from '../core/constants.js';
 
 /**
  * One player's intent for one step of the simulation, as something that can
@@ -20,10 +20,15 @@ import { ACTION_BITS, LOOK_SCALE } from '../core/constants.js';
  * amount of correct networking underneath will put it back together.
  */
 export class InputFrame {
-  constructor(buttons = 0, yaw = 0, pitch = 0, zoom = 0, dash = 0) {
+  constructor(
+    buttons = 0, yaw = 0, pitch = 0, zoom = 0, dash = 0, pick = 0, aim = 0, sx = 0, sz = 0,
+  ) {
     /** One bit per action, in ACTION_BITS order. */
     this.buttons = buttons | 0;
-    /** Look, in grid units. Signed 16-bit, so it survives any transport. */
+    /**
+     * Look, in grid units: how far round this STEP, not how fast. Signed
+     * 16-bit, so it survives any transport.
+     */
     this.yaw = yaw | 0;
     this.pitch = pitch | 0;
     this.zoom = zoom | 0;
@@ -33,6 +38,25 @@ export class InputFrame {
      * costs three bits rather than a vector.
      */
     this.dash = dash | 0;
+    /**
+     * Who to lock on to: their seat plus one, `LET_GO`, or 0 for no change.
+     *
+     * WHO, and not the key that asked. Which machine the key means is worked
+     * out from what is on the screen, and there are four screens, drawn at
+     * four rates by four cameras. So the computer whose screen it is works
+     * it out, and everybody is told the answer.
+     */
+    this.pick = pick | 0;
+    /**
+     * How hard the aim is being pushed, which is what lets a lock be looked
+     * away from. Not to be had from `yaw`: that has been through a deadzone,
+     * a curve and the weight of the machine by now, and at a third of full
+     * tilt it reads as half of what the hand is doing.
+     */
+    this.aim = aim | 0;
+    /** The left stick, which a key cannot say: a key is all the way or not. */
+    this.sx = sx | 0;
+    this.sz = sz | 0;
   }
 
   /** Nothing pressed, nothing moved. What a dropped frame is filled with. */
@@ -46,10 +70,17 @@ export class InputFrame {
    */
   static capture(input) {
     let buttons = 0;
+    // Which way round somebody steers is their own setting, so it is settled
+    // here, on the way out. It was applied on the way back in, by whoever was
+    // playing the frame: the same press went left on one computer and right
+    // on another.
+    const turned = input.profile?.invertStrafe ? { left: 'right', right: 'left' } : null;
     for (let i = 0; i < ACTION_BITS.length; i++) {
-      if (input.isDown(ACTION_BITS[i])) buttons |= 1 << i;
+      const action = ACTION_BITS[i];
+      if (input.isDown(turned?.[action] ?? action)) buttons |= 1 << i;
     }
     const q = (v) => Math.max(-32768, Math.min(32767, Math.round(v * LOOK_SCALE)));
+    const push = (v) => Math.round((v ?? 0) * PUSH_SCALE);
     let dash = 0;
     if (input.dash?.dir) {
       const d = input.dash.dir;
@@ -62,28 +93,51 @@ export class InputFrame {
       else if (ay >= az) dash = d.y >= 0 ? 3 : 4;
       else dash = d.z >= 0 ? 5 : 6;
     }
+    // The look that turns the machine. What went out was `cameraLook`, which
+    // is the boom being swung with the camera key held and is nought the rest
+    // of the time: in a match the mouse turned nothing, and looking round
+    // yourself turned you.
     return new InputFrame(
       buttons,
-      q(input.cameraLook?.yaw ?? 0),
-      q(input.cameraLook?.pitch ?? 0),
+      q((input.look?.yaw ?? 0) * STEP),
+      q((input.look?.pitch ?? 0) * STEP),
       q(input.zoomDelta ?? 0),
       dash,
+      0,
+      push(input.lookMagnitude),
+      push(input.pad?.move.x),
+      push(input.pad?.move.z),
     );
   }
 
-  /** As a plain array, which is the smallest thing JSON will carry. */
-  toArray() { return [this.buttons, this.yaw, this.pitch, this.zoom, this.dash]; }
+  /**
+   * As a plain array, which is the smallest thing JSON will carry, and with
+   * the noughts left off the end of it. Most of a frame is nought most of the
+   * time, and there are sixty a second from everybody, all of them kept.
+   */
+  toArray() {
+    const a = [
+      this.buttons, this.yaw, this.pitch, this.zoom, this.dash, this.pick,
+      this.aim, this.sx, this.sz,
+    ];
+    while (a.length > 1 && !a[a.length - 1]) a.pop();
+    return a;
+  }
 
   static fromArray(a) {
     if (!a) return InputFrame.idle();
-    return new InputFrame(a[0], a[1], a[2], a[3], a[4]);
+    return new InputFrame(...a.slice(0, 9));
   }
 
   equals(o) {
     return !!o && this.buttons === o.buttons && this.yaw === o.yaw
-      && this.pitch === o.pitch && this.zoom === o.zoom && this.dash === o.dash;
+      && this.pitch === o.pitch && this.zoom === o.zoom && this.dash === o.dash
+      && this.pick === o.pick && this.aim === o.aim && this.sx === o.sx && this.sz === o.sz;
   }
 }
+
+/** What `pick` says when it is nobody. */
+export const LET_GO = -1;
 
 const DASH_DIRS = [
   null,
@@ -102,12 +156,12 @@ const DASH_DIRS = [
  * the reason in the note above.
  */
 export class FrameInput {
-  constructor(profile = {}) {
-    this.profile = { invertY: false, invertStrafe: false, ...profile };
+  constructor() {
     this.move = new THREE.Vector3();
     this.moveRaw = new THREE.Vector3();
     this.intensity = 0;
     this.look = { yaw: 0, pitch: 0 };
+    /** Always nought. Whose camera is where is nobody's business but theirs. */
     this.cameraLook = { yaw: 0, pitch: 0 };
     this.lookMagnitude = 0;
     this.zoomDelta = 0;
@@ -129,10 +183,14 @@ export class FrameInput {
     this._bits = f.buttons | 0;
     this._spent.clear();
 
-    const strafe = this.profile.invertStrafe ? -1 : 1;
-    const ax = ((this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0)) * strafe;
+    // Whichever of the key and the stick is pushed further, exactly as the live
+    // manager does it.
+    const further = (key, stick) => (Math.abs(stick) > Math.abs(key) ? stick : key);
+    const ax = further((this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0),
+      f.sx / PUSH_SCALE);
     const ay = (this.isDown('up') ? 1 : 0) - (this.isDown('down') ? 1 : 0);
-    const az = (this.isDown('forward') ? 1 : 0) - (this.isDown('back') ? 1 : 0);
+    const az = further((this.isDown('forward') ? 1 : 0) - (this.isDown('back') ? 1 : 0),
+      f.sz / PUSH_SCALE);
     this.moveRaw.set(ax, ay, az);
     // Horizontal only, exactly as the live manager does it: diagonal is not
     // a way to move faster, but vertical thrust is its own channel.
@@ -141,11 +199,9 @@ export class FrameInput {
     else this.move.set(ax, ay, az);
     this.intensity = Math.min(1, Math.hypot(this.move.x, this.move.y, this.move.z));
 
-    this.cameraLook.yaw = f.yaw / LOOK_SCALE;
-    this.cameraLook.pitch = f.pitch / LOOK_SCALE;
-    this.look.yaw = this.cameraLook.yaw;
-    this.look.pitch = this.cameraLook.pitch;
-    this.lookMagnitude = Math.min(1, Math.hypot(this.cameraLook.yaw, this.cameraLook.pitch) * 6);
+    this.look.yaw = f.yaw / LOOK_SCALE / STEP;
+    this.look.pitch = f.pitch / LOOK_SCALE / STEP;
+    this.lookMagnitude = Math.min(1, f.aim / PUSH_SCALE);
     this.zoomDelta = f.zoom / LOOK_SCALE;
 
     const dir = DASH_DIRS[f.dash];
@@ -188,8 +244,8 @@ export class FrameInput {
     this.move.set(0, 0, 0);
     this.moveRaw.set(0, 0, 0);
     this.intensity = 0;
-    this.cameraLook.yaw = this.cameraLook.pitch = 0;
     this.look.yaw = this.look.pitch = 0;
+    this.lookMagnitude = 0;
     this.zoomDelta = 0;
     this.dash = null;
     return this;

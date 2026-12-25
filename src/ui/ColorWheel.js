@@ -19,7 +19,7 @@ export class ColorWheel {
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.canvas.height = SIZE;
     this.canvas.className = 'wheel';
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
 
     this.valueInput = document.createElement('input');
     this.valueInput.type = 'range';

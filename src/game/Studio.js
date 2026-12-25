@@ -50,9 +50,15 @@ export class Studio {
     this.waiting = [];
   }
 
-  /** Put this machine's portrait on this canvas, now or in its turn. */
-  request(json, canvas) {
-    const key = JSON.stringify(json);
+  /**
+   * Put this machine's portrait on this canvas, now or in its turn.
+   *
+   * @param {object|(() => object|Promise<object>)} json the machine or its
+   *   document, or how to get either: a list of twenty-four does not have to
+   *   build twenty-four first
+   * @param {string} [key] what to remember it as; needed if it is not here yet
+   */
+  request(json, canvas, key = JSON.stringify(json)) {
     const have = this.kept.get(key);
     if (have) { Studio.hang(have, canvas); return this; }
     this.waiting.push({ key, json, canvas });
@@ -67,13 +73,26 @@ export class Studio {
       if (have) { Studio.hang(have, job.canvas); continue; }
       // The list was redrawn while this stood in the queue.
       if (job.canvas.isConnected === false) continue;
-      const shot = this.shoot(job.json);
-      if (this.kept.size > 80) this.kept.delete(this.kept.keys().next().value);
-      this.kept.set(job.key, shot);
-      Studio.hang(shot, job.canvas);
+      let json = job.json;
+      try { json = typeof json === 'function' ? json() : json; } catch { continue; }
+      if (typeof json?.then === 'function') {
+        // Being unpacked. It is next when it is here, and one that cannot be
+        // read is a card without a picture.
+        json.then((doc) => { this.waiting.unshift({ ...job, json: doc }); }, () => {});
+        continue;
+      }
+      try {
+        this._keep(job.key, this.shoot(json));
+        Studio.hang(this.kept.get(job.key), job.canvas);
+      } catch (e) { console.warn('no picture of that one', e); }
       return this;
     }
     return this;
+  }
+
+  _keep(key, shot) {
+    if (this.kept.size > 80) this.kept.delete(this.kept.keys().next().value);
+    this.kept.set(key, shot);
   }
 
   static hang(shot, canvas) {
@@ -104,11 +123,14 @@ export class Studio {
     });
   }
 
-  /** @returns {ImageData} */
+  /**
+   * @param {object|Assembly} json
+   * @returns {ImageData}
+   */
   shoot(json) {
     this._set();
     const { renderer, scene, camera, key } = this;
-    const rig = new Rig(Assembly.fromJSON(json));
+    const rig = new Rig(json instanceof Assembly ? json : Assembly.fromJSON(json));
     rig.bake();
     scene.environment = this.environment();
     scene.add(rig.root);

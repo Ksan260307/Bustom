@@ -512,6 +512,9 @@ export class KineticFeedback {
     });
     // Being hit gets a body to it, so it is never mistaken for landing one.
     if (!mine) this._thump({ gain: 0.12 + w * 0.16, from: 220, to: 60, life: 0.16 });
+    // A heavy one that WE landed has one too, shorter and lower: it is the
+    // round arriving in something, not somebody being hit.
+    else if (w > 0.4) this._thump({ gain: 0.1 + w * 0.2, from: 150, to: 42, life: 0.09 + w * 0.07 });
     // Which end of it you are on is the thing worth hearing, so the two are
     // different recordings rather than the same one at two volumes.
     this._sample(
@@ -519,6 +522,16 @@ export class KineticFeedback {
       (mine ? 0.38 : 0.5) * (0.5 + w * 0.6),
       1.15 - w * 0.35,
     );
+  }
+
+  /** A blade on its way round, and the one that ends it lower and longer. */
+  swing(k = 0) {
+    if (!this.audible) return;
+    const last = k === 3;
+    this._burst({
+      gain: last ? 0.2 : 0.13, from: last ? 1500 : 2600 + k * 300, to: last ? 380 : 900,
+      life: last ? 0.22 : 0.13, q: 2.4,
+    });
   }
 
   /** A machine came apart. */

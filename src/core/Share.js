@@ -79,7 +79,7 @@ const metre = (n) => Math.round(n * 1e3) / 1e3;
  * it, are the whole document to the last digit: two computers have to agree
  * about those.
  */
-function lean(doc) {
+function lean(doc, { names = true } = {}) {
   return {
     ...doc,
     parts: doc.parts.map((p) => {
@@ -87,6 +87,7 @@ function lean(doc) {
       for (const [k, v] of Object.entries(p)) {
         if (p.kind === 'bone' && k in BONE_DEFAULTS && same(v, BONE_DEFAULTS[k])) continue;
         if (p.kind === 'equip' && v === null) continue;
+        if (k === 'label' && !names) continue;
         o[k] = typeof v === 'number' ? turn(v) : v;
       }
       if (p.mount?.pos) {
@@ -121,10 +122,16 @@ export function isShareCode(text) {
  * @returns {Promise<string>}
  */
 export async function encodeShare(assembly) {
-  const json = JSON.stringify(lean(assembly.toJSON()));
-  const bytes = new TextEncoder().encode(json);
-  if (!hasCompression()) return SHARE_PREFIX_RAW + toBase64Url(bytes);
-  return SHARE_PREFIX + toBase64Url(await deflate(bytes));
+  const doc = assembly.toJSON();
+  const pack = async (names) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(lean(doc, { names })));
+    if (!hasCompression()) return SHARE_PREFIX_RAW + toBase64Url(bytes);
+    return SHARE_PREFIX + toBase64Url(await deflate(bytes));
+  };
+  // With the names people gave its parts, if a picture still holds it. A
+  // machine that can be sent without them beats one that cannot be sent.
+  const named = await pack(true);
+  return named.length <= QR_BYTE_LIMIT ? named : pack(false);
 }
 
 /**

@@ -1,0 +1,294 @@
+import * as THREE from 'three';
+import { MELEE, STAGGER } from '../core/constants.js';
+import { CUTS, cutAt } from '../anim/Poses.js';
+import { lerp } from '../zmf/math.js';
+
+// ============================================================
+//  Melee : getting there, and the blow.
+//
+//  A press is a whole cut whether or not the key is still down at the end of
+//  it, and it has three parts. It draws back, and stays drawn back while the
+//  machine goes in; it lands, once, on everything the edge goes through; and
+//  it holds on to whoever it is cutting so that the next one lands as well.
+//
+//  Design notes:
+//
+//  - THE CLOCK IS HERE. The animator used to keep one of its own and the
+//    damage was dealt without looking at it, so nothing that was hurt was
+//    ever hurt by a swing. Now it is told how far round the blade is.
+//  - WHERE A POSED ARM HAS GOT TO DECIDES NOTHING. Reach is measured once,
+//    off the machine as it was built: a cut that lands or misses by which
+//    frame an elbow was on is one nobody can learn.
+//  - IT CAN BE REFUSED. Cover stops it, a dash the other way breaks off,
+//    being rocked drops it, and whoever it is meant for can dash out of it.
+// ============================================================
+
+const _dir = new THREE.Vector3();
+const _want = new THREE.Vector3();
+const _hit = new THREE.Vector3();
+const _ray = new THREE.Ray();
+const _still = new THREE.Vector3();
+
+/** One time through all four, in seconds. */
+const WHOLE = CUTS.reduce((n, c) => n + c.seconds, 0);
+
+/** When, out of one, the edge is on whatever it is going through. */
+export const landsAt = (cut) => lerp(cut.wind, cut.hit, 0.35);
+
+/** What cut number `k` takes off, for a blade worth `dps` a second. */
+export const cutDamage = (dps, k) => dps * WHOLE * MELEE.share[k % CUTS.length];
+
+/** How much of a machine there is above the middle of it. */
+const halfHigh = (t) => (t.hitHalfHeight ?? 0) + (t.hitRadius ?? t.radius);
+
+export class Swing {
+  /** @param {import('./Robot.js').Robot} robot */
+  constructor(robot) {
+    this.robot = robot;
+    this.face = new THREE.Vector3();
+    /**
+     * Cuts that landed since anybody last looked, for whoever draws them.
+     * Capped, because in a fight nobody is drawing nobody drains it.
+     */
+    this.landed = [];
+    this.reset();
+  }
+
+  reset() {
+    /** Cuts so far, and how far through this one. What the animator plays. */
+    this.t = 0;
+    this.on = false;
+    this.target = null;
+    /** How long it has been drawn back on the way in. */
+    this.waited = 0;
+    /** How far up it was looking when this one started. */
+    this.tilt = 0;
+    /** How long since the last one finished: soon enough and it carries on. */
+    this.idle = 0;
+    /** Not steering, for this much longer. */
+    this.free = 0;
+    /** True on the step a cut starts, for whoever makes the noise. */
+    this.began = false;
+    this.landed.length = 0;
+    return this;
+  }
+
+  /** Put away, whatever it was in the middle of. */
+  drop() {
+    this.on = false;
+    this.began = false;
+    this.target = null;
+    this.t = 0;
+    return false;
+  }
+
+  /** A step without it. A press soon after is the next cut, not the first. */
+  rest(dt) {
+    this.on = false;
+    this.began = false;
+    this.free = Math.max(0, this.free - dt);
+    this.idle += dt;
+    if (this.idle > 0.3) this.t = 0;
+  }
+
+  /**
+   * One step of it.
+   *
+   * @param {object} slot   the plate in play
+   * @param {object} ctx
+   * @param {boolean} ctx.firing
+   * @param {object|null} [ctx.prefer]  who to go for, if anybody was picked
+   * @param {number} [ctx.keen]  how much of its range and speed it has, 0..1
+   * @param {Array} foes    everything there is to cut
+   * @param {number} dt
+   * @returns {boolean} whether the blade is out
+   */
+  update(slot, { firing, prefer = null, keen = 1 }, foes, dt) {
+    const { body } = this.robot;
+    this.began = false;
+    this.free = Math.max(0, this.free - dt);
+    if (body.stagger > STAGGER.fireBlock || body.downed > 0.2) return this.drop();
+    if (!this.on) {
+      if (!firing) return false;
+      this._begin();
+    }
+
+    const cut = cutAt(this.t);
+    const u = this.t % 1;
+    const lands = landsAt(cut);
+    if (u < lands && !this._holds(slot, this.target, keen)) {
+      this.target = this._pick(slot, foes, prefer, keen);
+    }
+    if (this.target?.alive && this.free <= 0) this._goIn(slot, this.target, keen, dt);
+
+    // Drawn back until it is there, or until that has taken long enough.
+    if (u <= cut.wind && this.target && this.free <= 0 && this.waited < MELEE.reach
+      && u + dt / cut.seconds > cut.wind
+      && this.gap(slot, this.target) > -slot.span * MELEE.stand * MELEE.arrive) {
+      this.waited += dt;
+      this.t = Math.floor(this.t) + cut.wind;
+      return true;
+    }
+
+    const next = u + dt / cut.seconds;
+    if (u < lands && next >= lands) this._land(slot, Math.floor(this.t) % CUTS.length, foes);
+    if (next < 1) {
+      this.t += dt / cut.seconds;
+      return true;
+    }
+    this.t = Math.floor(this.t) + 1;
+    this.idle = 0;
+    this.on = false;
+    if (firing) this._begin();
+    return true;
+  }
+
+  _begin() {
+    this.on = true;
+    this.began = true;
+    this.waited = 0;
+    this.tilt = this.robot.body.angular.freeForward.y;
+  }
+
+  /**
+   * How far the edge is from the skin of something, with the blade out.
+   *
+   * Two machines standing on one floor are level however tall either of them
+   * is, so up and down only counts past where they overlap.
+   */
+  gap(slot, t) {
+    const at = this.robot.position;
+    const flat = Math.hypot(t.position.x - at.x, t.position.z - at.z);
+    return Math.hypot(flat, this._over(t)) - (t.hitRadius ?? t.radius) - slot.span;
+  }
+
+  /** How far above it something is, past where the two of them overlap. */
+  _over(t) {
+    const up = t.position.y - this.robot.position.y;
+    const slack = (halfHigh(this.robot) + halfHigh(t)) * 0.6;
+    return Math.sign(up) * Math.max(0, Math.abs(up) - slack);
+  }
+
+  /** Still the one, once it has been picked: it has to get well away. */
+  _holds(slot, t, keen) {
+    return !!t?.alive && this.gap(slot, t) < MELEE.seek * keen * 1.2;
+  }
+
+  /** Whoever was locked, if they are in reach; else whoever is most in front. */
+  _pick(slot, foes, prefer, keen) {
+    if (prefer?.alive && this.gap(slot, prefer) < MELEE.seek * keen && this._clear(prefer)) {
+      return prefer;
+    }
+    const { forward } = this.robot.body;
+    const flat = Math.hypot(forward.x, forward.z) || 1;
+    let best = null;
+    let least = Infinity;
+    for (const t of foes) {
+      const gap = this.gap(slot, t);
+      if (gap > MELEE.blindSeek * keen) continue;
+      const x = t.position.x - this.robot.position.x;
+      const z = t.position.z - this.robot.position.z;
+      const off = Math.hypot(x, z);
+      const ahead = off > 1e-3 ? (x * forward.x + z * forward.z) / (off * flat) : 1;
+      if (ahead < MELEE.blindCone) continue;
+      const cost = Math.max(0, gap) + (1 - ahead) * 14;
+      if (cost < least && this._clear(t)) { least = cost; best = t; }
+    }
+    return best;
+  }
+
+  /** Whether there is nothing solid on the way. */
+  _clear(t) {
+    const boxes = this.robot.body.world?.colliders;
+    if (!boxes?.length) return true;
+    _ray.origin.copy(this.robot.position);
+    _ray.direction.copy(t.position).sub(_ray.origin);
+    const range = _ray.direction.length();
+    if (range < 1e-3) return true;
+    _ray.direction.divideScalar(range);
+    for (const box of boxes) {
+      if (_ray.intersectBox(box, _hit) && _hit.distanceTo(_ray.origin) < range) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Go to it, and then go wherever it goes.
+   *
+   * A velocity and not a position: walls, the floor and the edge of the
+   * arena still have the last word.
+   */
+  _goIn(slot, t, keen, dt) {
+    const { body } = this.robot;
+    const v = body.inertia.velocity;
+    const over = this._over(t);
+    _dir.set(t.position.x - body.position.x, 0, t.position.z - body.position.z);
+    const flat = _dir.length();
+    if (flat > 1e-3) _dir.divideScalar(flat); else _dir.copy(body.forward).setY(0).normalize();
+    // Dashed the other way: that is somebody leaving.
+    if (body.dashFlash > 0.9 && v.x * _dir.x + v.z * _dir.z < v.length() * 0.2) {
+      this.free = 0.4;
+      return;
+    }
+    // And dashed out from under it: whoever sees it coming can still not be
+    // there. It lands or it does not from wherever that leaves the two of them.
+    if ((t.body?.dashFlash ?? 0) > 0.9) {
+      this.free = MELEE.slip;
+      return;
+    }
+    // Round to it, and not up at it. How far apart in height the two of them
+    // are is closed by going there; a nose tipped at somebody nine metres up
+    // stayed tipped when the cut was over, since off the floor nothing levels
+    // it, and the forward key alone then took a LANCE to thirty-two metres.
+    // So it is held where it was when the cut began. A long way off, because
+    // it is looked at from wherever the next step starts: a metre away, going
+    // up at thirty a second was half a metre of looking down.
+    body.facing = this.face.copy(_dir).multiplyScalar(Math.sqrt(1 - this.tilt * this.tilt));
+    this.face.setY(this.tilt).multiplyScalar(1000).add(body.position);
+
+    const top = Math.max(MELEE.least, body.dashSpeed * MELEE.speed) * (0.6 + 0.4 * keen);
+    const stand = (t.hitRadius ?? t.radius) + slot.span * (1 - MELEE.stand);
+    const going = t.velocity ?? _still;
+    _want.set(0, over, 0).addScaledVector(_dir, flat - stand).divideScalar(0.07);
+    // Too close is only eased out of: it is a cut, not a bounce.
+    if (flat < stand) _want.multiplyScalar(0.25);
+    _want.add(going).clampLength(0, top);
+    const k = 1 - 0.5 ** (dt / MELEE.bite);
+    v.x = lerp(v.x, _want.x, k);
+    v.z = lerp(v.z, _want.z, k);
+    // On the floor, gravity keeps it there. A machine too heavy to fly is
+    // not pulled into the air by its own arm.
+    const climbs = over > 0 && !body.noFly;
+    if (climbs || over < 0 || body.env.grounded < 0.5) v.y = lerp(v.y, climbs || over < 0 ? _want.y : going.y, k);
+  }
+
+  /** The edge is through: everything it went through has been cut. */
+  _land(slot, k, foes) {
+    const { robot } = this;
+    const { forward } = robot.body;
+    const cut = CUTS[k];
+    for (const t of foes) {
+      if (this.gap(slot, t) > 0) continue;
+      _dir.copy(t.position).sub(robot.position);
+      const flat = Math.hypot(_dir.x, _dir.z);
+      const ahead = flat > 1e-3
+        ? (_dir.x * forward.x + _dir.z * forward.z) / (flat * (Math.hypot(forward.x, forward.z) || 1)) : 1;
+      // The one that takes it all the way round catches whoever is behind it.
+      if (!cut.turn && t !== this.target && ahead < MELEE.arc) continue;
+      if (_dir.lengthSq() < 1e-6) _dir.copy(forward);
+      _dir.normalize();
+      const skin = new THREE.Vector3().copy(t.position)
+        .addScaledVector(_dir, -Math.min(flat * 0.8, (t.hitRadius ?? t.radius) * 1.1));
+      const damage = cutDamage(slot.meta.dps, k) * (robot.damageScale ?? 1);
+      t.damage(damage, skin, { type: slot.type, range: flat, dir: _dir, heft: MELEE.heft[k] });
+      if (this.landed.length < 8) {
+        this.landed.push({
+          position: skin, robot: t, damage, dir: _dir.clone(), cut: k, last: k === CUTS.length - 1,
+          color: slot.part.bulletColor ?? slot.meta.bullet, size: slot.part.size / 0.7,
+        });
+      }
+    }
+    // Thrown, and let go of: following it through the air is not an ending.
+    if (k === CUTS.length - 1) this.free = 0.3;
+  }
+}

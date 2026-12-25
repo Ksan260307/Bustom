@@ -182,6 +182,189 @@ describe('a room fills up before anybody fights', () => {
     expect(host.full).toBe(true);
   });
 
+  /** Somebody at the door, with whatever build they have. */
+  const comes = (hub, id, version) => {
+    const s = new Session({ transport: hub.connect(id), name: id.toUpperCase(), version });
+    s.told = [];
+    s.onRefused = (why) => s.told.push(why);
+    return s;
+  };
+
+  it('turns away a different version of the game, and says so at both ends', () => {
+    // Two builds that shove a machine by different amounts are two fights. It
+    // used to let them in and stop a second into the first round.
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true, name: 'HOST' });
+    const same = comes(hub, 'same');
+    const other = comes(hub, 'other', '00000000');
+    other.setReady(true);
+    hub.pump(5);
+
+    expect(other.told).toHaveLength(1);
+    expect(other.told[0]).toContain('バージョン');
+    expect(other.phase).toBe(PHASE.OVER);
+    expect(host.notice).toContain('OTHER');
+    expect(host.notice).toContain('バージョン');
+    for (const s of [host, same]) expect(s.roster.map((p) => p.id).sort()).toEqual(['h', 'same']);
+
+    // And everybody who is left plays, whatever the other one does next.
+    expect(same.told).toEqual([]);
+    host.setReady(true);
+    same.setReady(true);
+    hub.pump(5);
+    expect(host.phase).toBe(PHASE.FIGHT);
+    expect(same.order).toEqual(['h', 'same']);
+  });
+
+  it('and one from before versions were asked about, whichever end it is', () => {
+    // What such a build sends: a hello and a roster with nothing about it.
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true });
+    const old = hub.connect('old');
+    old.send({ t: 'hello', name: 'OLD', machine: null });
+    old.send({ t: 'ready', ready: true });
+    hub.pump(3);
+    host.setReady(true);
+    expect(host.roster).toHaveLength(1);
+    expect(host.phase).toBe(PHASE.LOBBY);
+    expect(host.notice).toContain('OLD');
+
+    const there = new LoopbackHub();
+    const oldHost = there.connect('h');
+    const guest = comes(there, 'g');
+    const said = [];
+    oldHost.onMessage((from, msg) => said.push(msg.t));
+    there.pump(2);
+    oldHost.send({ t: 'roster', roster: [{ id: 'h', name: 'OLD' }, { id: 'g', name: 'G' }] });
+    there.pump(3);
+    expect(guest.told).toHaveLength(1);
+    expect(guest.phase).toBe(PHASE.OVER);
+    expect(said, 'the old one was not told we had gone').toContain('bye');
+  });
+
+  it('and does not count somebody it turned away as somebody leaving', () => {
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true });
+    const a = comes(hub, 'a');
+    const old = hub.connect('old');
+    old.send({ t: 'hello', name: 'OLD' });
+    hub.pump(3);
+    const before = host.notice;
+    old.send({ t: 'bye' });
+    hub.pump(3);
+    expect(host.notice).toBe(before);
+
+    host.setReady(true);
+    a.setReady(true);
+    hub.pump(3);
+    old.send({ t: 'bye' });
+    hub.pump(3);
+    expect(host.notice).not.toContain('CPU');
+    expect(host.net.status().dropped).toEqual([]);
+  });
+
+  /** A host and whoever else, all in the room. */
+  const room = (...ids) => {
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true, name: 'HOST' });
+    const guests = ids.map((id) => comes(hub, id));
+    hub.pump(3);
+    return { hub, host, guests };
+  };
+  const names = (s) => s.roster.map((p) => p.id);
+
+  it('and somebody walking out of it does not hold up whoever stayed', () => {
+    // They stayed on the list as somebody who had not said they were ready,
+    // so nobody else could ever start, whoever came in after them.
+    const { hub, host, guests: [a, b] } = room('a', 'b');
+    a.close();
+    hub.pump(3);
+    expect(names(host)).toEqual(['h', 'b']);
+    expect(names(b).sort()).toEqual(['b', 'h']);
+    expect(host.notice).toContain('A');
+    expect(b.told, 'it was not the host who left').toEqual([]);
+
+    const c = comes(hub, 'c');
+    hub.pump(3);
+    for (const s of [host, b, c]) s.setReady(true);
+    hub.pump(3);
+    expect(host.phase).toBe(PHASE.FIGHT);
+    for (const s of [host, b, c]) expect(s.order).toEqual(['h', 'b', 'c']);
+  });
+
+  it('and starts there and then, if it was only them everybody was waiting for', () => {
+    const { hub, host, guests: [a, b] } = room('a', 'b');
+    host.setReady(true);
+    b.setReady(true);
+    hub.pump(3);
+    expect(host.phase).toBe(PHASE.LOBBY);
+    a.close();
+    hub.pump(3);
+    expect([host.phase, b.phase]).toEqual([PHASE.FIGHT, PHASE.FIGHT]);
+    expect(b.order).toEqual(['h', 'b']);
+  });
+
+  it('never with a seat for somebody who said they were ready and went', () => {
+    const { hub, host, guests: [a] } = room('a');
+    a.setReady(true);
+    hub.pump(3);
+    a.close();
+    hub.pump(3);
+    host.setReady(true);
+    expect(host.phase, 'started against nobody').toBe(PHASE.LOBBY);
+  });
+
+  it('and lets them back in, or somebody else into their place', () => {
+    // Steam knows a person by the same number every time they come.
+    const { hub, host, guests: [a, , c] } = room('a', 'b', 'c');
+    expect(host.full).toBe(true);
+    a.close();
+    hub.pump(3);
+    comes(hub, 'a');
+    hub.pump(3);
+    expect(names(host).sort()).toEqual(['a', 'b', 'c', 'h']);
+    expect(host.roster.every((p) => p.here)).toBe(true);
+    c.close();
+    hub.pump(3);
+    comes(hub, 'd');
+    hub.pump(3);
+    expect(names(host).sort()).toEqual(['a', 'b', 'd', 'h']);
+  });
+
+  it('and if they go just as it starts, it goes on without them on every screen', () => {
+    // The host hears that they are ready, then that they have gone. Whoever
+    // else is there hears that they have gone, and THEN that it has started.
+    const { hub, host, guests: [a, b] } = room('a', 'b');
+    host.setReady(true);
+    b.setReady(true);
+    hub.pump(3);
+    a.setReady(true);
+    a.close();
+    hub.pump(3);
+    expect([host.phase, b.phase]).toEqual([PHASE.FIGHT, PHASE.FIGHT]);
+    expect(b.order).toEqual(host.order);
+    let steps = [0, 0];
+    for (let i = 0; i < 120; i++) {
+      steps = [host, b].map((x, k) => steps[k] + x.pump(InputFrame.idle(), () => {}));
+      hub.pump(1);
+    }
+    expect(Math.min(...steps), 'it stopped').toBeGreaterThan(100);
+    // From the same step, or the fight has forked.
+    expect(host.net.dropAt.get('a')).toBeGreaterThanOrEqual(0);
+    expect(b.net.dropAt.get('a')).toBe(host.net.dropAt.get('a'));
+  });
+
+  it('but is over when it is the host who goes, there being nobody to start it', () => {
+    const { hub, host, guests } = room('a', 'b');
+    host.close();
+    hub.pump(3);
+    for (const s of guests) {
+      expect(s.phase).toBe(PHASE.OVER);
+      expect(s.told).toHaveLength(1);
+      expect(s.told[0]).toContain('部屋');
+    }
+  });
+
   it('starts only when everybody has said they are', () => {
     const hub = new LoopbackHub();
     const host = new Session({ transport: hub.connect('h'), isHost: true });
@@ -323,6 +506,85 @@ describe('a fight that has gone wrong stops', () => {
 });
 
 // ============================================================
+//  Somebody stops answering, and has not said they were going.
+// ============================================================
+
+describe('somebody who is not answering any more', () => {
+  /** Everybody but these, for so many sixtieths of a second. */
+  const goOn = (hub, sessions, steps) => {
+    for (let i = 0; i < steps; i++) {
+      for (const s of sessions) s.pump(InputFrame.idle(), () => {});
+      hub.pump(1);
+    }
+  };
+
+  it('is waited for, and said to be, and is still in it if they come back', () => {
+    const { sessions, hub } = playMatch(3, { latency: 2, steps: 60 });
+    const said = [];
+    sessions[0].onNotice = (text) => said.push(text);
+    goOn(hub, sessions.slice(0, 2), 8 * 60);
+    const stood = sessions[0].net.tick;
+    expect(said.at(-1), 'not a word about why it stopped').toContain('P3');
+    // Counting down, so it can be told from a game that has hung.
+    expect(new Set(said).size).toBeGreaterThan(3);
+    goOn(hub, sessions, 60);
+    expect(sessions[0].net.tick).toBeGreaterThan(stood + 40);
+    // And from the beginning again the next time, not from where it left off.
+    goOn(hub, sessions.slice(0, 2), 8 * 60);
+    goOn(hub, sessions, 60);
+    for (const s of sessions) expect(s.net.dropped.size).toBe(0);
+  });
+
+  it('but not for ever', () => {
+    const { sessions, hub } = playMatch(3, { latency: 2, steps: 60 });
+    const left = sessions.slice(0, 2);
+    goOn(hub, left, 12 * 60);
+    const stood = left[0].net.tick;
+    goOn(hub, left, 60);
+    expect(left[0].net.tick, 'still waiting').toBeGreaterThan(stood + 40);
+    for (const s of left) expect([...s.net.dropped]).toEqual(['p2']);
+    expect(left[1].net.dropAt.get('p2')).toBe(left[0].net.dropAt.get('p2'));
+  });
+
+  it('and then has no say in a fight they are not in', () => {
+    // Everything they were going to say, all at once, when the line is back:
+    // fingerprints of a fight of their own, and that the others are all gone.
+    const { sessions, hub } = playMatch(3, { latency: 2, steps: 60 });
+    const left = sessions.slice(0, 2);
+    goOn(hub, left, 12 * 60);
+    const late = hub.connect('p2');
+    late.send({ t: 'h', k: left[0].net.tick - (left[0].net.tick % 30), v: 12345 });
+    late.send({ t: 'h', k: 90, v: 12345 });
+    late.send({ t: 'gone', who: 'p1', k: left[0].net.tick });
+    left.forEach((s) => s.reportHash(90, 1));
+    goOn(hub, left, 60);
+    for (const s of left) {
+      expect(s.phase).toBe(PHASE.FIGHT);
+      expect([...s.net.dropped]).toEqual(['p2']);
+    }
+  });
+
+  it('gets longer to turn up in the first place', () => {
+    // Building four machines and an arena takes a slow computer a while, and
+    // it says nothing until it has.
+    const { sessions, hub } = playMatch(2, { latency: 2, steps: 0 });
+    goOn(hub, sessions.slice(0, 1), 25 * 60);
+    expect(sessions[0].net.dropped.size).toBe(0);
+    goOn(hub, sessions, 60);
+    expect(sessions[0].net.tick).toBeGreaterThan(40);
+    expect(sessions[1].net.dropped.size).toBe(0);
+  });
+
+  it('and nobody at all answering is us who have been cut off', () => {
+    const { sessions, hub } = playMatch(3, { latency: 2, steps: 60 });
+    goOn(hub, sessions.slice(0, 1), 12 * 60);
+    expect(sessions[0].net.dropped.size).toBe(2);
+    expect(sessions[0].transport.closed, 'and stays that way').toBe(true);
+    expect(sessions[0].notice).toContain('通信が切れた');
+  });
+});
+
+// ============================================================
 //  Somebody leaves, and the computer picks up their machine.
 // ============================================================
 
@@ -344,6 +606,19 @@ describe('a machine whose player has gone is taken over', () => {
     const ats = sessions.slice(0, 2).map((s) => s.net.dropAt.get(who));
     expect(ats[0], 'both were told a step').toBeGreaterThan(0);
     expect(ats[1], `${ats[0]} against ${ats[1]}`).toBe(ats[0]);
+  });
+
+  it('and only that one, when the rest never needed them to hear each other', () => {
+    // The host, but over Steam, where everybody has a line to everybody. It
+    // is only where the host was passing it all on that they are cut off.
+    const { sessions } = playMatch(3, { latency: 3, steps: 120 });
+    const [host, ...left] = sessions;
+    host.close();
+    host._hub.pump(20);
+    for (const s of left) {
+      expect([...s.net.dropped]).toEqual([host.id]);
+      expect(s.roster.filter((p) => p.here)).toHaveLength(2);
+    }
   });
 
   it('and only one of the survivors gets to say which step', () => {

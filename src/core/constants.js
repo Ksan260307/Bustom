@@ -120,7 +120,7 @@ export const CUSTOM_WAVES = {
   sine: { label: '波（なめらか）' },
   tri: { label: '往復（一定速）' },
   square: { label: 'パタパタ' },
-  pulse: { label: '打つ（鋭く出て、ゆるく戻る）' },
+  pulse: { label: '打つ（鋭く出る）' },
   noise: { label: 'ゆらぎ（不規則）' },
   saw: { label: '回転（ぐるぐる）', spins: true },
 };
@@ -445,7 +445,7 @@ export const EQUIP_META = {
      * to force.
      */
     drain: 0.34,
-    blurb: '押している間ブロックが光り、触れた敵にダメージ。ENを消費する',
+    blurb: '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。ENを消費する',
   },
   [EQUIP.MISSILE]: {
     label: 'ミサイル', en: 'MISSILE', category: 'weapon', plate: 0x2b3a49, accent: 0xb98cff,
@@ -801,6 +801,79 @@ export const STAGGER = {
   launchLift: 8.5,
   /** How fast a downed machine gets its feet back, once it has landed. */
   riseSeconds: 0.55,
+};
+
+/**
+ * What every round does to what it lands on, however light it is.
+ *
+ * A stagger is for the blow that matters, and it was the only thing that
+ * moved a machine at all. Measured, one trigger pull at eighteen metres: a
+ * magnum moved a four-tonne drone two and a half metres and a siege frame
+ * nothing, and a gatling, a shotgun and a laser moved nobody anywhere. Six
+ * of the ten weapons landed on something that did not know it had been hit.
+ *
+ * So a round carries its target with it a little, along the way the round
+ * was going, by how heavy the ROUND is. It costs the machine none of its
+ * thrust: that is still what a stagger is for.
+ */
+export const SHOVE = {
+  /** The most one round can add to the lightest machine, in m/s. */
+  full: 11,
+  /** The damage at which it has added about two thirds of that. */
+  soft: 30,
+  /**
+   * How much of it can be outstanding before more adds nothing, in m/s.
+   *
+   * Held fire pushes and does not pin: a machine under a gatling is walked
+   * backward and can still walk, dodge and shoot.
+   */
+  most: 12,
+  /** And how fast that is forgotten, in seconds. */
+  fade: 0.24,
+};
+
+/**
+ * Cutting.
+ *
+ * A blade did its damage by being near something, a little of it sixty times
+ * a second, for as long as the trigger was down: no swing ever landed, it
+ * only overlapped. And it reached a metre and a third past the plate, on
+ * machines that cross eight metres in the time it takes to press a button,
+ * so holding it was mostly a way of standing next to where somebody had been.
+ *
+ * Now a press is a cut. It goes to the machine it is meant for, it lands once
+ * at the moment the edge gets there, and it lands all of what the old one
+ * would have done in the time the cut takes.
+ */
+export const MELEE = {
+  /** How far off a machine can be, edge to skin, and still be gone in for. */
+  seek: 17,
+  /** Without a lock: how far, and how far off the nose, as a cosine. */
+  blindSeek: 13,
+  blindCone: 0.42,
+  /** How fast it goes in, as a share of the machine's own dash, and at least. */
+  speed: 1.35,
+  least: 34,
+  /** Half-life of getting up to that, in seconds. */
+  bite: 0.028,
+  /** The longest it stays drawn back on the way in, in seconds. */
+  reach: 0.55,
+  /** Closer than this share of its reach it has arrived. */
+  arrive: 0.55,
+  /** How far off the line to the target the edge still catches it, as a cosine. */
+  arc: 0.1,
+  /** How much of the reach is kept open once it is there. */
+  stand: 0.4,
+  /**
+   * What each of the four is worth of what the four are worth together, and
+   * how hard it knocks. The last one ends it.
+   */
+  share: [0.2, 0.2, 0.26, 0.34],
+  heft: [0.35, 0.35, 0.5, 2.4],
+  /** How long it loses somebody for who dashes out from under it, in seconds. */
+  slip: 0.24,
+  /** What a machine that is not a player's has of `seek`. */
+  other: 0.45,
 };
 
 /**
@@ -1256,15 +1329,22 @@ export const ACTION_BITS = [
 ];
 
 /**
- * How finely a look is measured before it is sent, in units per radian.
+ * How finely a look is measured before it is sent, in units per radian turned
+ * through in one step.
  *
  * A mouse produces a double, and a double does not survive a round trip
  * through a wire unchanged. So it is rounded to a grid FIRST, and everybody
  * — the player who moved the mouse included — turns by the rounded amount.
- * At this scale one unit is about a thousandth of a degree, which nobody
+ * At this scale one unit is under a hundredth of a degree, which nobody
  * can feel and every machine agrees on.
  */
 export const LOOK_SCALE = 16384;
+
+/**
+ * And how finely a push is, from nothing to all the way: a stick, and how
+ * hard somebody is looking away from what they have locked. Two per cent.
+ */
+export const PUSH_SCALE = 50;
 
 /**
  * Which recording each weapon speaks with.
@@ -1545,14 +1625,27 @@ function numbersIn(value, out) {
  *      wherever the arm holding it has got to
  *   4  joints have weight and carry past, only the hand holding the live
  *      weapon aims it, and all twenty-four machines are built differently
+ *   5  every round shoves what it lands on, along the way it was going; a
+ *      blade goes in, and lands once a cut; elbows only bend as elbows, and
+ *      a hand goes forward with the other side's foot
+ *   6  in a match a lock is everybody's: it is sent, it steers and aims the
+ *      machine on every screen, and a blade goes for it; whoever is shot
+ *      down stays down until the next round
+ *   7  in a match the mouse and the sticks steer the machine; it was turned
+ *      by nothing but a lock, and by the key that swings the camera
+ *   8  an opponent on the Moon comes down from one hop before it makes the
+ *      next
+ *   9  an opponent levels its nose after a cut, wherever it is
+ *  10  a cut turns a machine round to what it is cutting and not up at it, so
+ *      there is no nose to level afterwards on anybody's
  */
-const RULES = 4;
+const RULES = 10;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
   const nums = [];
   for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
-  numbersIn([BUDGET, STAGGER, LANDING, DRIFT, FALL, AIR, HOVER, RUN], nums);
+  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, DRIFT, FALL, AIR, HOVER, RUN], nums);
   nums.push(RULES);
   let h = 0x811c9dc5;
   for (const n of nums) {

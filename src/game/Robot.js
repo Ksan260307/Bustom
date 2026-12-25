@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { Rig } from '../core/Rig.js';
 import { ENERGY } from '../core/Livery.js';
+import { burning } from './Glow.js';
 import { computeStats } from '../core/Assembly.js';
 import { ZMFBody } from '../zmf/ZMFBody.js';
 import { Animator } from '../anim/Animator.js';
 import { clamp01, damp, lerp as lerpN } from '../zmf/math.js';
-import { STAGGER } from '../core/constants.js';
+import { MELEE, SHOVE, STAGGER } from '../core/constants.js';
 import { WeaponSystem, sameSide } from './Weapons.js';
 import { NO_PERKS } from './Upgrades.js';
 
@@ -92,6 +93,32 @@ const AI = {
    */
   aceBurst: 1.6,
   aceClose: 0.72,
+
+  /**
+   * Below this much gravity, in m/s², what goes up has to be brought down.
+   *
+   * Between the Moon's 1.62 and the 15 of the lightest place with an
+   * ordinary floor. Weightless is not on this scale at all: there is no down
+   * to come back to there, and nothing that goes up is on its way anywhere.
+   */
+  floaty: 8,
+  /**
+   * The highest it lets itself get over what it is fighting, as a share of
+   * the distance it wants, and never less than `roofLeast` metres.
+   *
+   * Seven tenths is forty-five degrees at the range it stands at: above
+   * that, height is most of the distance, and a machine cannot be near and
+   * high at once. The least is a whole hop on the Moon, so a machine that
+   * fights up close still gets to make one.
+   */
+  roof: 0.7,
+  roofLeast: 24,
+  /** A flyer stops climbing here, as a share of the roof, and coasts the rest. */
+  roofEase: 0.75,
+  /** Further over you than this, in metres, and a hopper comes down first. */
+  level: 8,
+  /** How long a climb carries on once the thrust is off it, in seconds. */
+  coast: 0.45,
 };
 
 /**
@@ -198,6 +225,10 @@ export class Robot {
     this.perks = NO_PERKS;
     /** How much it was hurt this frame, 0..1 of its own hull. For the bones. */
     this.hurtThisFrame = 0;
+    /** Which way it was hit since it was last posed, as long as that was hard. */
+    this.jolt = new THREE.Vector3();
+    /** And how far round that turned it, by which side of it was hit. */
+    this.joltTurn = 0;
     /**
      * Damage this machine has taken in the last moment, kept just long
      * enough for a volley to land as one blow. See `_takeShock`.
@@ -263,11 +294,14 @@ export class Robot {
     this.fxScale = k;
 
     const geo = new THREE.ConeGeometry(0.22 * k, 1.5 * k, 10, 1, true);
-    geo.translate(0, -0.75 * k, 0);
-    geo.rotateX(Math.PI / 2);   // plume points along -Z
-    const mat = new THREE.MeshBasicMaterial({
+    // Wide at the machine and coming to a point behind it, along -Z. It was
+    // on backwards: every machine in the game that was moving had a pale
+    // megaphone sticking out of its back, open end last.
+    geo.translate(0, 0.75 * k, 0);
+    geo.rotateX(-Math.PI / 2);
+    const mat = burning(new THREE.MeshBasicMaterial({
       color: 0x8fdcff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
-    });
+    }));
     const plume = new THREE.Mesh(geo, mat);
     plume.position.set(0, 0, -0.55 * k);
     plume.frustumCulled = false;
@@ -386,12 +420,17 @@ export class Robot {
       activeWeapon: this.weapons.active?.type ?? null,
       fired: this.weapons.firedThisFrame,
       cut: this.weapons.bladeGlow,
+      cutT: this.weapons.swing.t,
       hurt: this.hurtThisFrame,
+      jolt: this.jolt,
+      joltTurn: this.joltTurn,
     });
     // Read once and cleared: these are instants, and an instant that stays
     // true for two frames is a bone that fires twice for one event.
     this.weapons.firedThisFrame = false;
     this.hurtThisFrame = 0;
+    this.jolt.set(0, 0, 0);
+    this.joltTurn = 0;
 
     this.rig.updateRollers(dt);
 
@@ -541,9 +580,18 @@ export class Robot {
     // it — and one frame is the whole of it.
     this.rig.setHitFlash(this.hitFlash, this.isPlayer ? HIT_FLASH.mine : HIT_FLASH.theirs);
     if (this.blows.length < 8) {
-      this.blows.push({ damage: n, from: from ? from.clone() : null, fatal: this.hp <= 0 });
+      this.blows.push({
+        damage: n,
+        from: from ? from.clone() : null,
+        // Which way it was going, for the ones that know.
+        along: by?.dir ? by.dir.clone().normalize() : null,
+        fatal: this.hp <= 0,
+      });
     }
-    if (this.hp > 0) this._takeShock(n, from);
+    if (this.hp > 0) {
+      this._takeShove(n * (by?.heft ?? 1), from, by?.dir ?? null);
+      this._takeShock(n * (by?.heft ?? 1), from, by?.dir ?? null);
+    }
     this._wearJoint(n, from);
     if (this.hp <= 0) {
       this.alive = false;
@@ -633,7 +681,7 @@ export class Robot {
       .sort((a, b) => b.damage - a.damage);
   }
 
-  _takeShock(n, from = null) {
+  _takeShock(n, from = null, along = null) {
     if (!(n > 0)) return 0;
     this.shock += n;
     const gate = this.maxHp * STAGGER.threshold;
@@ -643,21 +691,46 @@ export class Robot {
     // here made a magnum and a sniper round through the chest feel the same.
     const power = (this.shock - gate) / (this.maxHp * STAGGER.span);
     this.shock = 0;                       // spent on this one
-    this.stagger(power, from);
+    this.stagger(power, from, along);
     return power;
+  }
+
+  /**
+   * Carried along by a round, and bent back by it.
+   *
+   * Along the way the ROUND was going when it is known. What is known of
+   * where it landed is the point on its line nearest the middle of the
+   * machine, and "away from that" is as much as thirty degrees off to one
+   * side of a shot that went straight in.
+   */
+  _takeShove(n, from, along = null) {
+    if (along) _knock.copy(along);
+    else if (from) _knock.copy(this.position).sub(from);
+    else return 0;
+    const dv = this.body.applyShove(n, _knock);
+    if (!(dv > 0)) return 0;
+    const hard = Math.min(1, (dv / SHOVE.full) * 1.5);
+    _knock.y *= 0.5;
+    if (_knock.lengthSq() > 1e-8) this.jolt.addScaledVector(_knock.normalize(), hard).clampLength(0, 1);
+    if (from) {
+      const side = ((from.z - this.position.z) * _knock.x - (from.x - this.position.x) * _knock.z)
+        / Math.max(0.5, this.hitRadius ?? this.radius);
+      this.joltTurn = Math.max(-1, Math.min(1, this.joltTurn + side * hard));
+    }
+    return dv;
   }
 
   /**
    * Rock the machine away from `from` — the point the blow came from, if
    * anything knows it.
    *
-   * Away from, not along the round's own line: what the player has to read
-   * off the screen is which side they were hit from, and the shove that
-   * says so is the one pointing out of the impact.
+   * Along the way the blow was going, if anything knows that either. See
+   * `_takeShove`.
    */
-  stagger(power, from = null) {
+  stagger(power, from = null, along = null) {
     if (!this.alive || !(power > 0)) return this;
-    if (from) _knock.copy(this.position).sub(from);
+    if (along) _knock.copy(along);
+    else if (from) _knock.copy(this.position).sub(from);
     else _knock.copy(this.body.forward).negate();
     if (_knock.lengthSq() < 1e-8) _knock.copy(this.body.forward).negate();
     this.body.applyStagger(power, _knock);
@@ -854,6 +927,8 @@ export class SimpleAI {
     this.burstTimer = 0;
     this.firing = false;
     this.aiming = false;
+    /** Which way this beat of the hop goes: up, down, or 0 between beats. */
+    this.beat = 0;
     this.input.move.set(0, 0, 0);
     this.input.intensity = 0;
     return this;
@@ -883,7 +958,14 @@ export class SimpleAI {
     const fwd = r.body.forward;
     const cross = fwd.x * flat.z - fwd.z * flat.x;
     inp.look.yaw = THREE.MathUtils.clamp(-cross * 2.4, -1, 1) * 2.6;   // rad/s
-    inp.look.pitch = 0;
+    // And hold the nose level. A cut turns the whole machine to what it is
+    // cutting, up or down as well as round, and once it is off the floor
+    // nothing turns it back. Left there, TICK lit its boost with the nose
+    // thirty-four degrees up and rode it to the ceiling, where it spent four
+    // fifths of a fight. Read off the aim, which keeps the tilt while the feet
+    // are down and the chassis is held flat; it is exactly nought on a machine
+    // that has never cut anything.
+    inp.look.pitch = THREE.MathUtils.clamp(-r.body.aimForward.y * 2.4, -1, 1) * 2.6;
 
     // approach / retreat along the range error, strafe for the rest
     this.jinkTimer -= dt;
@@ -932,10 +1014,60 @@ export class SimpleAI {
     } else if (Math.sin(this.t * 0.9 + this.phase) > 0.93) {
       inp.press('up');
     }
+    const g = r.body.world.gravity;
+    if (g > 0 && g < AI.floaty) this._comeDown(playerPos);
 
     r.update(inp, dt);
     this._shoot(ctx, range, flat, dt);
     inp.endFrame();
+  }
+
+  /**
+   * Take the hop it was about to make, or come down from the last one.
+   *
+   * The rhythms in `update` are written for a place where letting go of the
+   * thrust is the same as coming down: up for a moment, and the floor is
+   * there again two seconds later. On the Moon the drag settles a fall at a
+   * metre a second, so a hop of twenty-two metres takes twenty seconds to
+   * come back from and the next one starts seven seconds in. Each was stacked
+   * on the one before. Alone, for ninety seconds, against somebody on the
+   * ground: MITE wants to be at 26 m and was at 80, POGO wants 46 and was at
+   * 105, and PIP got to 202 m up.
+   *
+   * Skipping the hop is not enough. A machine leaning into a strafe gets a
+   * little lift out of its own thrust, and against this gravity a little is
+   * all of it: at ninety metres it hung there with nobody asking it to climb.
+   * So it pushes DOWN, on the beat it would have hopped on. The hop itself is
+   * left whole, and so is the long float at the top of it, because that is
+   * what the place is for.
+   *
+   * @param {THREE.Vector3} target
+   */
+  _comeDown(target) {
+    const r = this.robot;
+    const inp = this.input;
+    // Where it is about to top out, over what it is fighting.
+    const over = r.position.y + r.body.velocity.y * AI.coast - target.y;
+    const roof = Math.max(AI.roofLeast, this.preferredRange * AI.roof);
+    const tooHigh = over > roof;
+    let up = inp.isDown('up');
+    let down = tooHigh;
+    if (this.style === 'flyer') {
+      up = up && over < roof * AI.roofEase;
+    } else {
+      // Settled once a beat and kept for all of it. Asked every step, a hop
+      // was over `level` four steps after it left the floor and spent the rest
+      // of its own beat being pushed back down: eight metres, not twenty-two.
+      if (!up) this.beat = 0;
+      else if (!this.beat) this.beat = over > AI.level && !(r.body.grounded > 0.5) ? -1 : 1;
+      up = this.beat > 0 && !tooHigh;
+      down ||= this.beat < 0 && over > 0;
+    }
+    if (!up) {
+      inp.hold('up', false);
+      inp.justPressed.delete('up');
+    }
+    inp.hold('down', down);
   }
 
   /**
@@ -1000,6 +1132,8 @@ export class SimpleAI {
       firing,
       aimPoint: target.position,
       lockTarget: target,
+      // Goes in, but not from across the room. See MELEE.
+      keen: MELEE.other,
       projectiles: ctx.projectiles,
       targets: ctx.targets ?? [target],
       effects: ctx.effects ?? null,

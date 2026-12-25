@@ -2,7 +2,7 @@ import {
   describe, it, expect, beforeEach,
 } from 'vitest';
 import {
-  Recorder, Replay, REPLAY_FORMAT, REPLAY_KEEP,
+  Recorder, Replay, REPLAY_FORMAT, REPLAY_KEEP, REPLAY_ROOM,
   listReplays, saveReplay, loadReplayBody, deleteReplay, undeleteReplay, canUndelete,
   _forgetDeleted,
 } from '../src/game/Replay.js';
@@ -46,7 +46,7 @@ describe('writing a fight down', () => {
     rec.push([new InputFrame(0, 0, 0), new InputFrame(4, 5, 5)]);
     expect(rec.length).toBe(2);
     expect(rec.ticks[0]).toHaveLength(2);
-    expect(rec.ticks[0][0]).toEqual([1, 10, -10, 0, 0]);
+    expect(rec.ticks[0][0]).toEqual([1, 10, -10]);
   });
 
   it('records a missing frame as missing rather than as nothing', () => {
@@ -98,6 +98,16 @@ describe('reading one back', () => {
     const seen = [];
     while (!r.done) r.pump((frames, tick) => seen.push([tick, frames[0].buttons]));
     expect(seen).toEqual([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4]]);
+  });
+
+  it('and says which seats had nobody at them any more', () => {
+    const rec = new Recorder(head());
+    rec.push([InputFrame.idle(), InputFrame.idle()]);
+    rec.push([InputFrame.idle(), null]);
+    const r = new Replay(JSON.parse(JSON.stringify(rec.toJSON())));
+    // Pressing nothing is not the same as having gone: the computer plays the
+    // second one, from the step it went.
+    expect([0, 1, 2].map((t) => r.goneAt(t))).toEqual([[], [1], []]);
   });
 
   it('runs several steps when it is being fast-forwarded', () => {
@@ -178,6 +188,15 @@ describe('keeping them', () => {
     expect(list).toHaveLength(REPLAY_KEEP);
     expect(list[0].id).toBe(`r${REPLAY_KEEP + 2}`);
     expect(loadReplayBody('r0'), 'the body went with it').toBe(null);
+  });
+
+  it('and sooner when they are big ones, but never the one just made', () => {
+    const third = 'x'.repeat(Math.ceil(REPLAY_ROOM / 3) + 1);
+    for (const id of ['r0', 'r1', 'r2', 'r3']) saveReplay(entry(id), third);
+    expect(listReplays().map((r) => r.id)).toEqual(['r3', 'r2']);
+    expect(loadReplayBody('r1'), 'the body went with it').toBe(null);
+    saveReplay(entry('whole'), 'x'.repeat(REPLAY_ROOM + 1));
+    expect(listReplays().map((r) => r.id)).toEqual(['whole']);
   });
 
   it('forgets one when asked', () => {

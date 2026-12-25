@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE, PROJECTILE_POOL,
 } from '../core/constants.js';
 import { clamp01 } from '../zmf/math.js';
-import { Ribbon, softEdges } from './Glow.js';
+import { Ribbon } from './Glow.js';
+import { Strokes } from './Light.js';
+import { Swing } from './Melee.js';
 
 // ============================================================
 //  Weapons : what the equipment plates actually do in the field.
@@ -48,6 +51,11 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _zero = new THREE.Vector3();
 /** +Z, the axis every bolt and beam is modelled along. */
 const _FORWARD = new THREE.Vector3(0, 0, 1);
+const _back = new THREE.Vector3();
+const _front = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+const _put = new THREE.Matrix4();
+const _big = new THREE.Vector3();
 
 /**
  * Closest approach of the segment a→b to a sphere. Writes the contact point
@@ -110,97 +118,98 @@ export function segmentHitsCapsule(a, b, centre, halfHeight, radius, out) {
   return out.distanceTo(_near2) <= radius ? out : null;
 }
 
+/**
+ * Where a shot that passed through `at` went into a machine.
+ *
+ * What a hit is worked out from is the point on the shot nearest the MIDDLE
+ * of what it hit, and that is where its sparks were drawn: two thirds of the
+ * way in to the centre of the machine, behind its own armour.
+ */
+export function onSkin(at, dir, t, out) {
+  const flat = Math.max(0.3, Math.hypot(dir.x, dir.z));
+  const x = at.x - t.position.x;
+  const z = at.z - t.position.z;
+  const along = (x * dir.x + z * dir.z) / flat;
+  const wide = (t.hitRadius ?? t.radius) * 1.12;
+  const chord = wide * wide - (x * x + z * z - along * along);
+  const back = chord > 0 ? along + Math.sqrt(chord) : 0;
+  return out.copy(at).addScaledVector(dir, -Math.max(0, back) / flat);
+}
+
 // ---------------------------------------------------------- how a round looks
 //
-// Rounds are drawn additively in the player's chosen colour, so their
-// texture is a GREYSCALE mask: it multiplies that colour rather than
-// replacing it, and a blue beam and an orange one get the same shape from
-// the same map. Baked as pixels rather than drawn into a canvas, so the
-// module still works with no DOM — the tests build these too.
-
-/** A triangular bump of half-width `w` centred on `c`. */
-const bump = (v, c, w) => Math.max(0, 1 - Math.abs(v - c) / w);
-
-/** Wrap a greyscale ramp into a DataTexture. `at(u, v)` returns 0..1. */
-function maskTexture(w, h, at) {
-  const data = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const k = Math.max(0, Math.min(1, at((x + 0.5) / w, (y + 0.5) / h)));
-      const i = (y * w + x) * 4;
-      const v = Math.round(k * 255);
-      data[i] = data[i + 1] = data[i + 2] = v;
-      data[i + 3] = 255;
-    }
-  }
-  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
-  tex.needsUpdate = true;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
+// Most of them are light and nothing else, drawn as strokes: see Light.js.
+// Two are THINGS, with a motor or a fuse in them, and those have a body.
 
 /**
- * A bolt: white-hot at the nose, falling away down the tail, with two tight
- * bands across it.
+ * What each weapon's round is drawn as.
  *
- * The cylinder is modelled along +Z with v = 1 at the nose, so the ramp runs
- * straight down v. The bands are what stop a fast round reading as a smear —
- * they give the eye something fixed to track it by.
- */
-function boltTexture() {
-  return maskTexture(4, 64, (u, v) => {
-    let a = 0.14 + (v ** 2.2) * 0.86;
-    a *= 1 - 0.5 * bump(v, 0.62, 0.035) - 0.5 * bump(v, 0.46, 0.035);
-    return a;
-  });
-}
-
-/**
- * A missile: a dark body with the motor burning at the tail and a bright
- * warhead at the tip.
+ * `wide` is in radii of the round, light and all; `long` multiplies how far
+ * it reaches back along its own path. `trace` leaves the whole line it flew
+ * hanging in the air for that many seconds.
  *
- * The opposite shape to a bolt on purpose. A missile is a THING with an
- * engine, and the one part of it that should be brightest is the end you
- * are not being hit by.
+ * Kept here and not in EQUIP_META on purpose. Every number in that table is
+ * a rule, and `balanceStamp` reads all of them: a glow made a hand wider in
+ * there would have turned away every recording ever made.
  */
-function missileTexture() {
-  return maskTexture(4, 64, (u, v) => {
-    let a = 0.22;
-    a += 0.95 * bump(v, 0.0, 0.16);        // exhaust
-    a += 0.55 * (v ** 6);                  // the tip catches the light
-    a -= 0.14 * bump(v, 0.34, 0.06);       // a seam, so the body has scale
-    return a;
-  });
+export const ROUND_LOOK = {
+  beam: { wide: 3.4, long: 1.35, hot: 1 },
+  gatling: { wide: 2.0, long: 1.15, hot: 0.75 },
+  shot: { wide: 2.1, long: 1.7, hot: 0.7 },
+  spread: { wide: 1.7, long: 2.4, hot: 0.85 },
+  magnum: { wide: 2.6, long: 3.0, hot: 1 },
+  sniper: { wide: 4.4, long: 1.6, hot: 1, trace: 0.55 },
+};
+const PLAIN_LOOK = { wide: 2.2, long: 1, hot: 0.8 };
+
+/** Paint a whole geometry one colour, so several can share a material. */
+function painted(geo, hex) {
+  const c = new THREE.Color(hex);
+  const n = geo.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.deleteAttribute('uv');
+  return geo.index ? geo.toNonIndexed() : geo;
 }
 
 /**
- * A grenade: a mottled shell, so a lobbed round tumbling through the air
- * reads as tumbling rather than as a smooth dot sliding sideways.
+ * A missile, nose along +Z, about seven radii long: a dart with four fins
+ * swept off the back of it.
+ *
+ * It was a cone drawn as light, which next to its own trail is a brighter
+ * piece of the trail. What makes it a missile is that the front of it is
+ * dark and the back of it is burning.
  */
-function grenadeTexture() {
-  return maskTexture(32, 32, (u, v) => {
-    const bands = Math.sin(u * Math.PI * 6) * Math.sin(v * Math.PI * 5);
-    return 0.55 + bands * 0.35;
-  });
-}
-
-/** Unit bolt: a cylinder lying along +Z, so a scale is (radius, radius, length). */
-function boltGeometry() {
-  const g = new THREE.CylinderGeometry(1, 1, 1, 7, 1, true);
-  g.rotateX(Math.PI / 2);
-  return g;
-}
-
 function missileGeometry() {
-  const g = new THREE.ConeGeometry(1, 3, 8);
-  g.rotateX(Math.PI / 2);
-  return g;
+  const parts = [
+    painted(new THREE.CylinderGeometry(0.62, 0.46, 3.6, 6).rotateX(Math.PI / 2), 0x4a5262),
+    painted(new THREE.ConeGeometry(0.62, 2.3, 6).rotateX(Math.PI / 2).translate(0, 0, 2.95), 0xd6dce6),
+  ];
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.BufferGeometry();
+    // A triangle, and the same one from behind.
+    const v = [0, 0.4, 0.3, 0, 1.75, -2.4, 0, 0.4, -1.8];
+    fin.setAttribute('position', new THREE.Float32BufferAttribute(
+      [...v, v[0], v[1], v[2], v[6], v[7], v[8], v[3], v[4], v[5]], 3,
+    ));
+    fin.computeVertexNormals();
+    parts.push(painted(fin.rotateZ((i + 0.5) * Math.PI / 2), 0x8d97a8));
+  }
+  const geo = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  return geo;
 }
 
+/** A grenade: a faceted shell with a band round it that says it is live. */
 function grenadeGeometry() {
-  return new THREE.IcosahedronGeometry(1, 0);
+  const parts = [
+    painted(new THREE.IcosahedronGeometry(1, 0), 0x3a4250),
+    painted(new THREE.CylinderGeometry(1.02, 1.02, 0.24, 8), 0xe6ecf4),
+  ];
+  const geo = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  return geo;
 }
 
 /**
@@ -261,26 +270,30 @@ export class Projectiles {
     this.group.name = 'projectiles';
     scene.add(this.group);
 
-    this.boltGeo = boltGeometry();
-    this.missileGeo = missileGeometry();
-    this.grenadeGeo = grenadeGeometry();
-    /** Rounder than a bolt: the glow is worked out from the way it curves. */
-    this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).rotateX(Math.PI / 2);
+    /** Every round, beam and trace there is, in one draw. */
+    this.strokes = new Strokes(max * 2 + 128);
+    this.group.add(this.strokes.mesh);
 
-    // One map per shape, made once and shared by every slot. Swapping which
-    // texture a material points at is free; adding or removing one is not,
-    // so every slot always has one.
-    this.boltTex = boltTexture();
-    this.missileTex = missileTexture();
-    this.grenadeTex = grenadeTexture();
+    // The two that have a body, each of them one draw however many there are.
+    this.bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.missiles = this._makeBodies(missileGeometry(), Math.min(max, 160));
+    this.grenades = this._makeBodies(grenadeGeometry(), Math.min(max, 48));
 
     /**
      * Beams are not projectiles: a laser exists between two points for as
      * long as the trigger is held. They get their own short-lived pool so
      * the weapon can simply re-issue one every frame.
      */
-    this.beams = [];
-    for (let i = 0; i < 8; i++) this.beams.push(this._makeBeam());
+    this.beams = Array.from({ length: 8 }, () => ({
+      from: new THREE.Vector3(), to: new THREE.Vector3(), tint: new THREE.Color(), width: 0, life: 0,
+    }));
+    /** Lines still hanging in the air after the round that drew them. */
+    this.traces = Array.from({ length: 10 }, () => ({
+      from: new THREE.Vector3(), to: new THREE.Vector3(), tint: new THREE.Color(),
+      width: 0, life: 0, maxLife: 1,
+    }));
+    /** How long this has been running, for the light that moves along a beam. */
+    this.clock = 0;
 
     /** @type {Array<object>} every slot, live or not */
     this.pool = [];
@@ -303,16 +316,12 @@ export class Projectiles {
   }
 
   _makeSlot() {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, map: this.boltTex, transparent: true, opacity: 0.95,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.boltGeo, mat);
-    mesh.visible = false;
-    mesh.frustumCulled = false;
-    this.group.add(mesh);
-    return {
-      mesh, mat, life: 0, kind: 'bolt', color: 0xffffff,
+    const slot = {
+      // Where it is, and whether it is there. Not in the scene: what is drawn
+      // is a row in `strokes`, and four hundred meshes with a material each
+      // was a call for every round in the air.
+      mesh: new THREE.Object3D(),
+      life: 0, kind: 'bolt', color: 0xffffff, tint: new THREE.Color(), look: PLAIN_LOOK,
       velocity: new THREE.Vector3(),
       damage: 0, radius: 0.2, speed: 0, turn: 0, owner: null, target: null,
       /**
@@ -328,33 +337,23 @@ export class Projectiles {
       type: null,
       /** Homing state: whether it is still steering, and its best approach. */
       homing: false, closest: Infinity,
-      gravity: 0, blast: null, streak: 0, trail: null, trailColor: 0xffffff,
+      gravity: 0, blast: null, streak: 0, trail: null,
     };
+    slot.mesh.visible = false;
+    return slot;
   }
 
-  /**
-   * A white-hot line inside a glow of the weapon's own colour.
-   *
-   * It was one pipe in one flat colour, which is what a length of plastic
-   * tubing looks like. Light that strong is white in the middle whatever
-   * colour it is, and has no edge.
-   */
-  _makeBeam() {
-    const make = (color, power) => softEdges(new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity: 0.75,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    }), power);
-    const mat = make(0xffffff, 2.2);
-    const coreMat = make(0xffffff, 0.8);
-    const mesh = new THREE.Group();
-    const glow = new THREE.Mesh(this.beamGeo, mat);
-    const core = new THREE.Mesh(this.beamGeo, coreMat);
-    glow.scale.set(2.1, 2.1, 1);
-    core.scale.set(0.42, 0.42, 1);
-    for (const m of [glow, core]) { m.frustumCulled = false; mesh.add(m); }
-    mesh.visible = false;
+  /** Room for `max` of one solid thing. */
+  _makeBodies(geo, max) {
+    const mesh = new THREE.InstancedMesh(geo, this.bodyMat, max);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    // Drawn empty once, so that its shader is built before the first of them
+    // is fired rather than by it.
+    mesh.onBeforeRender = () => { mesh.userData.ready = true; };
     this.group.add(mesh);
-    return { mesh, mat, coreMat, life: 0 };
+    return mesh;
   }
 
   /**
@@ -372,11 +371,11 @@ export class Projectiles {
   }
 
   _resetTrail(s, at) {
-    this._ensureTrail(s).start(at, s.trailColor, Math.max(0.12, s.radius * 0.9));
+    this._ensureTrail(s).start(at, s.color, Math.max(0.12, s.radius * 0.9));
   }
 
   _advanceTrail(s) {
-    s.trail?.push(s.mesh.position, s.velocity, s.mat.opacity * 0.9);
+    s.trail?.push(s.mesh.position, s.velocity, 0.35 + 0.6 * clamp01(s.life / Math.max(0.001, s.maxLife)));
   }
 
   /**
@@ -385,17 +384,12 @@ export class Projectiles {
    * turn it off.
    */
   beam({ from, to, width = 0.4, color = 0xffffff }) {
-    let b = this.beams.find((x) => x.life <= 0);
-    if (!b) b = this.beams[0];
+    const b = this.beams.find((x) => x.life <= 0) ?? this.beams[0];
     b.life = 0.05;
-    b.mat.color.setHex(color);
-    b.mat.opacity = 0.8;
-    b.mesh.visible = true;
-    _seg.copy(to).sub(from);
-    const len = Math.max(0.01, _seg.length());
-    b.mesh.position.copy(from).addScaledVector(_seg, 0.5);
-    b.mesh.quaternion.setFromUnitVectors(_FORWARD, _seg.normalize());
-    b.mesh.scale.set(width, width, len);
+    b.width = width;
+    b.tint.setHex(color);
+    b.from.copy(from);
+    b.to.copy(to);
     return b;
   }
 
@@ -435,7 +429,6 @@ export class Projectiles {
     s.gravity = gravity;
     s.blast = blast;
     s.streak = streak;
-    s.trailColor = trail ?? 0xffffff;
     s.life = life;
     s.maxLife = life;
     // Whatever the machine that fired it is worth.
@@ -460,41 +453,104 @@ export class Projectiles {
     s.type = type;
 
     s.velocity.copy(direction).normalize().multiplyScalar(speed);
-    s.mesh.geometry = kind === 'missile' ? this.missileGeo
-      : kind === 'grenade' ? this.grenadeGeo : this.boltGeo;
-    s.mat.map = kind === 'missile' ? this.missileTex
-      : kind === 'grenade' ? this.grenadeTex : this.boltTex;
     s.mesh.position.copy(position);
     s.color = color;
-    s.mat.color.setHex(color);
-    s.mat.opacity = 0.95;
+    s.tint.setHex(color);
+    s.look = ROUND_LOOK[type] ?? PLAIN_LOOK;
     s.mesh.visible = true;
     if (trail) this._resetTrail(s, position);
     else if (s.trail) s.trail.mesh.visible = false;
-    this._orient(s);
     return s;
   }
 
-  _orient(s) {
-    _dir.copy(s.velocity);
-    if (_dir.lengthSq() < 1e-8) return;
-    _dir.normalize();
-    // Allocating a constant here cost one vector per live round per frame.
-    s.mesh.quaternion.setFromUnitVectors(_FORWARD, _dir);
-    if (s.kind === 'missile') {
-      const k = s.radius;
-      s.mesh.scale.set(k * 0.9, k * 0.9, k * 2.6);
-    } else if (s.kind === 'grenade') {
-      s.mesh.scale.setScalar(s.radius);
-    } else if (s.streak > 0) {
-      // A rifle shot is a LINE: thin, and long enough to read as one stroke
-      // rather than a dot crossing the screen.
-      s.mesh.scale.set(s.radius, s.radius, s.streak);
-    } else {
-      // Streak length follows speed, so a gatling round reads as a tracer
-      // and a beam bolt reads as a bolt.
-      s.mesh.scale.set(s.radius, s.radius, Math.max(s.radius * 2, s.speed * 0.035));
+  // ---------------------------------------------------------- on screen
+
+  /**
+   * Write out everything in the air, once per displayed frame.
+   *
+   * Reads the fight and changes nothing in it: a frame that is never drawn
+   * is a frame the fight does not notice.
+   */
+  draw() {
+    this.strokes.begin();
+    this.missiles.count = 0;
+    this.grenades.count = 0;
+    for (const s of this.pool) if (s.life > 0) this._drawRound(s);
+    for (const t of this.traces) if (t.life > 0) this._drawTrace(t);
+    for (const b of this.beams) if (b.life > 0) this._drawBeam(b);
+    this.strokes.end();
+    for (const m of [this.missiles, this.grenades]) {
+      m.visible = m.count > 0 || !m.userData.ready;
+      if (m.count) m.instanceMatrix.needsUpdate = true;
     }
+    return this;
+  }
+
+  _drawRound(s) {
+    const at = s.mesh.position;
+    _front.copy(s.velocity).normalize();
+    if (s.kind === 'missile') {
+      this._body(this.missiles, at, _turn.setFromUnitVectors(_FORWARD, _front), s.radius);
+      // The motor: a short hot flame out of the back of it.
+      _back.copy(at).addScaledVector(_front, -s.radius * 1.9);
+      _front.multiplyScalar(-s.radius * 7.5).add(_back);
+      this.strokes.add(_front, _back, s.tint, s.radius * 2.6, 1, 1);
+      return;
+    }
+    if (s.kind === 'grenade') {
+      // End over end, off the clock it already has.
+      _turn.setFromAxisAngle(_big.set(_front.z, 0.2, -_front.x).normalize(), s.life * 11);
+      this._body(this.grenades, at, _turn, s.radius);
+      _back.copy(at).addScaledVector(s.velocity, -0.085);
+      this.strokes.add(_back, at, s.tint, s.radius * 1.5, 0.7, 0.2);
+      // Blinking, and faster the less it has left.
+      const beat = 0.5 + 0.5 * Math.cos(26 / Math.max(0.12, s.life / s.maxLife));
+      this.strokes.add(at, at, s.tint, s.radius * (2.2 + beat * 1.6), 0.45 + beat * 0.55, 0.9);
+      return;
+    }
+    // Reaching back along the way it came, and never past where it started:
+    // a round twenty metres long stuck ten metres out of the back of its gun.
+    const long = (s.streak > 0 ? s.streak : Math.max(s.radius * 2, s.speed * 0.035)) * s.look.long;
+    _back.copy(at).addScaledVector(_front, -Math.min(long, s.origin.distanceTo(at)));
+    const left = clamp01(s.life / Math.max(0.001, s.maxLife) / 0.35);
+    this.strokes.add(_back, at, s.tint, s.radius * s.look.wide, 0.3 + 0.7 * left, s.look.hot);
+    if (s.look.trace) this.strokes.add(s.origin, at, s.tint, s.radius * 1.3, 0.9, 0.9, 0.5);
+  }
+
+  _body(mesh, at, turn, k) {
+    if (mesh.count >= mesh.instanceMatrix.count) return;
+    mesh.setMatrixAt(mesh.count++, _put.compose(at, turn, _big.setScalar(k)));
+  }
+
+  /** What is left of a line: thinning to a hair while its light spreads. */
+  _drawTrace(t) {
+    const k = t.life / t.maxLife;
+    this.strokes.add(t.from, t.to, t.tint, t.width * (0.35 + 0.65 * k), k * k, 1, 0.8, 1);
+    this.strokes.add(t.from, t.to, t.tint, t.width * (3.2 - 2 * k), 0.3 * k * k, 0, 1, 1);
+  }
+
+  /**
+   * A beam: a white wire, the light round it, and knots of brighter light
+   * going down it, because a line that never changes is a line somebody
+   * drew and one with something moving along it is coming OUT of the gun.
+   */
+  _drawBeam(b) {
+    const { from, to, tint, width } = b;
+    const { strokes, clock } = this;
+    const shake = 1 + 0.12 * Math.sin(clock * 97) + 0.08 * Math.sin(clock * 61);
+    strokes.add(from, to, tint, width * 0.8 * shake, 0.42, 0, 1, 1);
+    strokes.add(from, to, tint, width * 0.3, 1, 1, 1, 1);
+    const len = from.distanceTo(to);
+    _front.copy(to).sub(from).divideScalar(Math.max(1e-3, len));
+    const n = Math.min(14, Math.ceil(len / 6));
+    for (let i = 0; i < n; i++) {
+      const at = ((i + (clock * 11) % 1) / n) * len;
+      _v.copy(from).addScaledVector(_front, at);
+      _back.copy(from).addScaledVector(_front, Math.max(0, at - 2.6));
+      strokes.add(_back, _v, tint, width * 0.72, 0.8, 0.8);
+    }
+    strokes.add(from, from, tint, width * 1.7 * shake, 0.8, 1);
+    strokes.add(to, to, tint, width * 2.0 * shake, 0.8, 1);
   }
 
   /**
@@ -509,13 +565,14 @@ export class Projectiles {
     for (const b of this.beams) {
       if (b.life <= 0) continue;
       b.life -= dt;
-      if (b.life <= 0) b.mesh.visible = false;
     }
+    for (const t of this.traces) t.life = Math.max(0, t.life - dt);
+    this.clock += dt;
 
     for (const s of this.pool) {
       if (s.life <= 0) continue;
       s.life -= dt;
-      if (s.life <= 0) { this._kill(s); continue; }
+      if (s.life <= 0) { this._trace(s, s.mesh.position); this._kill(s); continue; }
 
       // ---- homing: steer, never teleport. A missile you cannot outrun is
       // not a missile, it is a cutscene.
@@ -554,9 +611,7 @@ export class Projectiles {
 
       _prev.copy(s.mesh.position);
       s.mesh.position.addScaledVector(s.velocity, dt);
-      this._orient(s);
       this._advanceTrail(s);
-      s.mat.opacity = 0.35 + clamp01(s.life / Math.max(0.001, s.maxLife)) * 0.6;
 
       // ---- terrain
       const p = s.mesh.position;
@@ -576,6 +631,7 @@ export class Projectiles {
         // drawing.
         if (!s.blast) this.hits.push(this._hitRecord(s, p, null, 0));
         this._detonate(s, p, targets);
+        this._trace(s, p);
         this._kill(s);
         continue;
       }
@@ -591,9 +647,12 @@ export class Projectiles {
         const dealt = Projectiles.damageAt(s, _near);
         // The round knows where it was fired from, which is the only place
         // "how far away were they" exists. See Robot._logHurt.
-        t.damage(dealt, _near, { type: s.type, range: s.origin.distanceTo(_near) });
+        t.damage(dealt, _near, {
+          type: s.type, range: s.origin.distanceTo(_near), dir: s.velocity,
+        });
         this.hits.push(this._hitRecord(s, _near, t, dealt));
         this._detonate(s, _near, targets, t);
+        this._trace(s, _near);
         this._kill(s);
         break;
       }
@@ -640,13 +699,16 @@ export class Projectiles {
    * was travelling and what colour it was.
    */
   _hitRecord(s, at, robot, damage) {
+    const dir = s.velocity.clone().normalize();
     return {
-      position: at.clone(),
+      position: robot ? onSkin(at, dir, robot, new THREE.Vector3()) : at.clone(),
       robot,
       damage,
       color: s.color,
-      dir: s.velocity.clone().normalize(),
+      dir,
       radius: s.radius,
+      type: s.type,
+      by: s.owner,
     };
   }
 
@@ -689,6 +751,19 @@ export class Projectiles {
     this.hits.push({ position: at.clone(), robot: null, damage: 0, blast: radius });
   }
 
+  /** Leave the line it flew hanging in the air, if it is one that does. */
+  _trace(s, end) {
+    if (!s.look.trace) return;
+    const t = this.traces.find((x) => x.life <= 0)
+      ?? this.traces.reduce((a, b) => (b.life < a.life ? b : a));
+    t.from.copy(s.origin);
+    t.to.copy(end);
+    t.tint.copy(s.tint);
+    t.width = s.radius * 1.5;
+    t.life = s.look.trace;
+    t.maxLife = s.look.trace;
+  }
+
   _kill(s) {
     s.life = 0;
     s.target = null;
@@ -709,25 +784,20 @@ export class Projectiles {
    */
   clear() {
     for (const s of this.pool) this._kill(s);
+    for (const x of [...this.beams, ...this.traces]) x.life = 0;
     this.broken.length = 0;
     this._cursor = 0;
-    return this;
+    // And off the screen: nothing is drawn again until the next frame, and
+    // a paused game has no next frame.
+    return this.draw();
   }
 
   dispose() {
     this.clear();
-    for (const s of this.pool) {
-      s.mat.dispose();
-      s.trail?.dispose();
-    }
-    for (const b of this.beams) { b.mat.dispose(); b.coreMat.dispose(); }
-    this.beamGeo.dispose();
-    this.boltTex.dispose();
-    this.missileTex.dispose();
-    this.grenadeTex.dispose();
-    this.boltGeo.dispose();
-    this.missileGeo.dispose();
-    this.grenadeGeo.dispose();
+    for (const s of this.pool) s.trail?.dispose();
+    this.strokes.dispose();
+    for (const m of [this.missiles, this.grenades]) { m.geometry.dispose(); m.dispose(); }
+    this.bodyMat.dispose();
     this.group.removeFromParent();
   }
 }
@@ -789,6 +859,8 @@ export class WeaponSystem {
      * to know, and this is the only place that does.
      */
     this.beaming = false;
+    /** The cut it is in the middle of. */
+    this.swing = new Swing(robot);
     this.build();
   }
 
@@ -819,10 +891,26 @@ export class WeaponSystem {
          * so a long burst is still a choice and still lands, just loosely.
          */
         warmth: 0,
+        span: meta.dps ? this._span(node, meta) : 0,
       });
     }
     this.activeIndex = Math.min(this.activeIndex, Math.max(0, this.slots.length - 1));
     return this;
+  }
+
+  /**
+   * How far from the middle of the machine the edge of a blade gets.
+   *
+   * Taken once, off the machine as it stands on the bench, and not off the
+   * arm: a cut that reaches by where an elbow was that frame is one nobody
+   * can learn the length of.
+   */
+  _span(node, meta) {
+    const { object3D } = this.robot;
+    object3D.updateWorldMatrix(true, false);
+    node.plate.updateWorldMatrix(true, false);
+    const out = object3D.worldToLocal(node.plate.getWorldPosition(_v)).length();
+    return out + meta.reach * (node.part.size / 0.7);
   }
 
   get hasWeapons() { return this.slots.length > 0; }
@@ -851,6 +939,7 @@ export class WeaponSystem {
       s.warmth = 0;
     }
     this.bladeGlow = 0;
+    this.swing.reset();
     for (const s of this.slots) s.heat = 0;
     this.robot.shield = null;
     return this;
@@ -882,7 +971,9 @@ export class WeaponSystem {
    * @param {THREE.Vector3|null} ctx.aimPoint  where the machine is aiming
    * @param {Projectiles} ctx.projectiles
    * @param {Array} ctx.targets         everything shootable
-   * @param {object|null} ctx.lockTarget the locked machine, for homing
+   * @param {object|null} ctx.lockTarget the locked machine, for homing and
+   *   for whoever a blade goes for
+   * @param {number} [ctx.keen]          how hard a blade goes in, 0..1
    */
   update(ctx, dt) {
     let {
@@ -890,7 +981,7 @@ export class WeaponSystem {
     } = ctx;
     const {
       aimPoint = null, projectiles = null, targets = [],
-      lockTarget = null, effects = null, feedback = null,
+      lockTarget = null, effects = null, feedback = null, keen = 1,
     } = ctx;
     let blade = 0;
     let beaming = false;
@@ -945,11 +1036,11 @@ export class WeaponSystem {
       // A plate you are not holding the trigger on is re-armed, so switching
       // to a semi-auto never carries a stale "already fired this press".
       if (!firing || s !== live) s.armed = true;
-      if (s !== live || !firing) continue;
+      if (s !== live || (!firing && !(s.meta.dps && this.swing.on))) continue;
 
       if (s.meta.dps) {
         /**
-         * ---- blade: no ammo, no projectile. Contact damage while held.
+         * ---- blade: no ammo, no projectile. A press is a cut: see Melee.js.
          *
          * Paid for out of the same tank that flies the machine. It used to
          * be free — no magazine, no reload, no heat — so the answer was
@@ -959,7 +1050,7 @@ export class WeaponSystem {
         const body = this.robot.body;
         const drain = s.meta.drain ?? 0;
         if (drain > 0 && body) {
-          if (body.energy <= 0.01) { s.armed = true; continue; }
+          if (body.energy <= 0.01) { s.armed = true; this.swing.drop(); continue; }
           /*
            * Divided by the tank, like every other thing that spends energy.
            *
@@ -975,8 +1066,8 @@ export class WeaponSystem {
            */
           body.energy = Math.max(0, body.energy - (drain / body.energyCapacity) * dt);
         }
-        blade = 1;
-        this._blade(s, targets, dt, effects);
+        const foes = targets.filter((t) => t && t !== this.robot && t.alive && !sameSide(this.robot, t));
+        if (this.swing.update(s, { firing, prefer: lockTarget, keen }, foes, dt)) blade = 1;
         continue;
       }
 
@@ -1003,10 +1094,12 @@ export class WeaponSystem {
       if (s.ammo <= 0) s.reloadT = this.reloadTime(s.meta);
     }
 
+    if (!blade) this.swing.rest(dt);
+
     // Ramp rather than snap: a blade that pops on is a blade that looks like
     // a bug rather than a weapon coming alive.
     this.beaming = beaming;
-    const rate = blade > this.bladeGlow ? 9 : 5;
+    const rate = blade > this.bladeGlow ? 16 : 8;
     this.bladeGlow += (blade - this.bladeGlow) * Math.min(1, rate * dt);
     this.robot.rig.setBladeGlow?.(this.bladeGlow);
     return this;
@@ -1083,7 +1176,7 @@ export class WeaponSystem {
     // nine pellets fires once, and nine flashes stacked on one barrel is a
     // white blob rather than a gun going off.
     const heft = Math.min(1.4, meta.damage * (meta.shots ?? 1) / 40);
-    effects?.muzzle(position, direction, { scale: scale * (0.5 + heft), color });
+    effects?.muzzle(position, direction, { scale: scale * (0.5 + heft), color, type: slot.type });
     // How big it sounds is how hard it hits, not how big the plate is —
     // and WHICH gun it sounds like is what kind of weapon it is.
     feedback?.fire?.(heft / 1.4, this.robot.isPlayer,
@@ -1188,8 +1281,12 @@ export class WeaponSystem {
       const d = position.distanceTo(_near);
       if (d < best) { best = d; hit = t; _burn.copy(_near); }
     }
-    if (hit) hit.damage(bite, position, { type: slot.type, range: best });
-    else if (wall < Infinity) {
+    if (hit) {
+      hit.damage(bite, position, { type: slot.type, range: best, dir: direction });
+      // And drawn as far as the armour, not to the middle of the machine.
+      onSkin(_burn, direction, hit, _burn);
+      best = position.distanceTo(_burn);
+    } else if (wall < Infinity) {
       // A hand's width in, because a pillar is asked whether a point is
       // INSIDE it and the face of a box is not.
       _burn.copy(position).addScaledVector(direction, wall + 0.05);
@@ -1249,34 +1346,6 @@ export class WeaponSystem {
       if (sameSide(this.robot, t)) continue;
       if (this.robot.position.distanceTo(t.position) > this.robot.radius + sh.reach + t.radius) continue;
       t.damage(bite, this.robot.position, { type: 'shield', range: 0 });
-    }
-  }
-
-  _blade(slot, targets, dt, effects = null) {
-    const reach = slot.meta.reach * (slot.part.size / 0.7);
-    slot.node.plate.getWorldPosition(_v);
-    slot.sparkT = (slot.sparkT ?? 0) - dt;
-    for (const t of targets) {
-      if (!t || t === this.robot || !t.alive) continue;
-      if (sameSide(this.robot, t)) continue;
-      const range = _v.distanceTo(t.position);
-      if (range > t.radius + reach) continue;
-      t.damage(slot.meta.dps * dt * (this.robot.damageScale ?? 1), _v, { type: slot.type, range });
-      // Sparks off the blade itself, thinned in time the way the laser's are.
-      if (effects && slot.sparkT <= 0) {
-        slot.sparkT = 0.05;
-        _to.copy(t.position).sub(_v);
-        effects.impact(_v, _to, {
-          color: slot.part.bulletColor ?? slot.meta.bullet, scale: 0.6, life: 0.18,
-        });
-        // And the cut itself. The one weapon you have to be in reach to
-        // use looked exactly like the ones you do not: the same spray a
-        // bullet landing makes, and nothing to say a blade went through.
-        effects.slash?.(_v, _to, {
-          color: slot.part.bulletColor ?? slot.meta.bullet,
-          scale: 1.6 * (slot.part.size ?? 0.7) / 0.7,
-        });
-      }
     }
   }
 }

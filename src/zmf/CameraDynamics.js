@@ -19,6 +19,9 @@ const _line = new THREE.Vector3();
 const _side = new THREE.Vector3();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
+/** How a knock comes back: quickly, once past the middle, and done. */
+const JOLT = { quick: 26, damped: 0.55, far: 26, lens: 150 };
+
 /** Steepest the camera boom may tilt, as a sine of the angle from horizontal. */
 const BOOM_TILT_CAP = 0.35;
 
@@ -41,6 +44,14 @@ export class CameraDynamics {
     this.roll = 0;
     this.shake = new THREE.Vector3();
     this.shakeAmount = 0;
+    /**
+     * Knocked out of place, and on its way back: a blow has a direction, and
+     * a shake has none. `squeeze` is the same thing done to the lens.
+     */
+    this.jolt = new THREE.Vector3();
+    this.joltV = new THREE.Vector3();
+    this.squeeze = 0;
+    this.squeezeV = 0;
     /**
      * How much of the movement to keep, 0..1.
      *
@@ -115,6 +126,25 @@ export class CameraDynamics {
     /** 0..1, how far into the combat framing we are. */
     this.engage = 0;
     this._framed = false;
+  }
+
+  /**
+   * Something hit us: the view goes with it, about half a metre for the
+   * hardest there is, scaled to how far back the boom is.
+   *
+   * @param {THREE.Vector3} dir  the way the blow was going, a unit long
+   * @param {number} hard        0..1
+   */
+  knock(dir, hard) {
+    const reach = Math.min(2.4, this.config.distance / 9);
+    this.joltV.addScaledVector(dir, clamp01(hard) * JOLT.far * reach);
+    return this;
+  }
+
+  /** We hit something: the lens closes on it and opens again. */
+  punch(hard) {
+    this.squeezeV -= clamp01(hard) * JOLT.lens;
+    return this;
   }
 
   /**
@@ -384,6 +414,14 @@ export class CameraDynamics {
       );
     } else this.shake.set(0, 0, 0);
 
+    // ---------------------------------------------------- knocked
+    const pull = JOLT.quick * JOLT.quick * dt;
+    const drag = 1 / (1 + 2 * JOLT.damped * JOLT.quick * dt);
+    this.joltV.addScaledVector(this.jolt, -pull).multiplyScalar(drag);
+    this.jolt.addScaledVector(this.joltV, dt);
+    this.squeezeV = (this.squeezeV - this.squeeze * pull) * drag;
+    this.squeeze += this.squeezeV * dt;
+
     // ---------------------------------------------------- exported VFX
     this.vfx.chroma = damp(this.vfx.chroma,
       clamp01(p.thrust * 0.7 + speedN * 0.5) ** 2 * this.motionScale, 0.12, dt);
@@ -393,11 +431,13 @@ export class CameraDynamics {
 
     // ---------------------------------------------------- commit
     const cam = this.camera;
-    cam.position.copy(this.position).add(this.shake);
+    cam.position.copy(this.position).add(this.shake)
+      .addScaledVector(this.jolt, this.motionScale);
     cam.up.copy(this.up);
     cam.lookAt(this.gaze);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
+    const fov = this.fov + this.squeeze * this.motionScale;
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov;
       cam.updateProjectionMatrix();
     }
     return cam;

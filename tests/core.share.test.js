@@ -107,19 +107,22 @@ describe('share codes', () => {
     expect(code.slice(SHARE_PREFIX.length)).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
-  it('compresses hard enough to fit in a QR', async () => {
-    for (const key of Object.keys(PRESETS)) {
-      const raw = JSON.stringify(PRESETS[key].build().toJSON());
-      const info = await measureShare(PRESETS[key].build());
-      expect(info.bytes, key).toBeLessThan(QR_BYTE_LIMIT);
-      // Only claimed where there is something to squeeze: a bare core is a
-      // few hundred bytes of JSON with no redundancy in it, and base64 adds
-      // a third back on top. Halving that would be a claim about arithmetic,
-      // not about the codec.
-      if (raw.length > 2000) {
-        expect(info.bytes, `${key} is much smaller than the raw JSON`)
-          .toBeLessThan(raw.length / 2);
-      }
+  // One test a machine rather than one for the roster. All of them together
+  // are 3 s of work with nothing else running and went past the 5 s a test is
+  // given with the rest of the suite beside it, which says nothing about
+  // whether they fit.
+  it.each(Object.keys(PRESETS))('compresses %s hard enough to fit in a QR', async (key) => {
+    const machine = PRESETS[key].build();
+    const raw = JSON.stringify(machine.toJSON());
+    const info = await measureShare(machine);
+    expect(info.bytes, key).toBeLessThan(QR_BYTE_LIMIT);
+    // Only claimed where there is something to squeeze: a bare core is a
+    // few hundred bytes of JSON with no redundancy in it, and base64 adds
+    // a third back on top. Halving that would be a claim about arithmetic,
+    // not about the codec.
+    if (raw.length > 2000) {
+      expect(info.bytes, `${key} is much smaller than the raw JSON`)
+        .toBeLessThan(raw.length / 2);
     }
   });
 
@@ -335,11 +338,25 @@ describe('sending a machine and getting it back', () => {
     // To a tenth of a millimetre, a hundredth of a degree. Where its parts
     // are is a separate question: see "puts every part back".
     const settings = (a) => JSON.stringify(
-      a.toJSON().parts.map(({ mount, ...rest }) => ({ ...rest, on: mount ? Object.keys(mount) : null })),
+      a.toJSON().parts.map(({ mount, label, ...rest }) => ({ ...rest, on: mount ? Object.keys(mount) : null })),
       (_, v) => (typeof v === 'number' ? Math.round(v * 1e3) / 1e3 : v),
     );
     expect(settings(back)).toBe(settings(before));
     expect(back.toJSON().palette).toEqual(before.toJSON().palette);
+  });
+
+  it('brings the names too, unless it is the names that would not fit', async () => {
+    const small = PRESETS.mite.build();
+    const last = small.list().at(-1);
+    last.label = 'おきにいり';
+    const back = await decodeShare(await encodeShare(small));
+    expect(back.get(last.id).label).toBe('おきにいり');
+
+    // The one nearest the limit goes without rather than not at all.
+    const big = PRESETS.colossus.build();
+    const code = await encodeShare(big);
+    expect(code.length).toBeLessThanOrEqual(QR_BYTE_LIMIT);
+    expect((await decodeShare(code)).parts.size).toBe(big.parts.size);
   });
 
   it('survives every machine on the roster', async () => {

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
-import { EQUIP, CIRCLE_RADIUS_DEFAULT } from '../src/core/constants.js';
+import { EQUIP, CIRCLE_RADIUS_DEFAULT, EQUIP_META } from '../src/core/constants.js';
 import { Rig, ridesFarHalf, makeBodyMaterial } from '../src/core/Rig.js';
-import { Assembly, PRESETS, alignYToFace, _resetIds } from '../src/core/Assembly.js';
+import { Assembly, PRESETS, alignYToFace, faceAnchor, _resetIds } from '../src/core/Assembly.js';
 import { BONE } from '../src/core/constants.js';
 
 let a;
@@ -332,6 +332,38 @@ describe('Rig refresh', () => {
     expect(rig.refreshBlock(b.id)).toBe(true);
     expect(rig.nodes.get(b.id).mesh.geometry).not.toBe(before);
     expect(rig.refreshBlock('nope')).toBe(false);
+  });
+
+  it('a stroke leaves one drawing behind it, not one a frame', () => {
+    const b = a.addBlockOnFace(a.rootId, 2);
+    const rig = new Rig(a);
+    const made = new Set();
+    let freed = 0;
+    for (let x = 4; x < 12; x++) {
+      b.vox.ball(x, b.vox.n - 1, 8, 2, 0);
+      rig.refreshBlock(b.id);
+      const geo = rig.nodes.get(b.id).mesh.geometry;
+      expect(geo.getAttribute('span'), 'still the plate').toBeTruthy();
+      if (!made.has(geo)) geo.addEventListener('dispose', () => { freed++; });
+      made.add(geo);
+    }
+    expect(made.size).toBe(8);
+    expect(freed).toBe(7);
+    rig.dispose();
+    expect(freed).toBe(8);
+  });
+
+  it('a carved block on a machine put together again is not worked out again', () => {
+    const b = a.addBlockOnFace(a.rootId, 2);
+    b.vox.ball(8, 8, 8, 6, 0);
+    const first = new Rig(a);
+    const again = new Rig(a);
+    const p = (rig) => rig.nodes.get(b.id).mesh.geometry.getAttribute('position').array;
+    expect(p(again)).toBe(p(first));
+    // Each has its own around the same numbers, so either can go first.
+    expect(again.nodes.get(b.id).mesh.geometry).not.toBe(first.nodes.get(b.id).mesh.geometry);
+    first.dispose();
+    again.dispose();
   });
 });
 
@@ -1020,6 +1052,89 @@ describe('the feet a preset stands on', () => {
         foot = Math.min(foot, new THREE.Box3().setFromObject(n.mesh, true).min.y);
       }
       expect(foot - rig.restLowestY, id).toBeLessThan(0.12);
+    }
+  });
+});
+
+describe('something stood on a plate', () => {
+  // A click on a gun with a block in hand. It threw in the middle of being
+  // drawn, in the garage and again at every start after it had been saved.
+  for (const kind of ['block', 'bone', 'equip']) {
+    it(`draws a ${kind} there, on its face, and in a fight too`, () => {
+      const a = new Assembly();
+      a.addCore();
+      const gun = a.addEquip(a.rootId, { pos: [0, 0.5, 0], rot: [0, 0, 0, 1] }, 'beam', { size: 0.5 });
+      const mount = { pos: faceAnchor(gun, 2, kind === 'block' ? [1, 1, 1] : [0, 0, 0]), rot: [0, 0, 0, 1] };
+      const on = kind === 'block' ? a.addBlock(gun.id, mount)
+        : kind === 'bone' ? a.addBone(gun.id, mount, 'arm') : a.addEquip(gun.id, mount, 'boost');
+      const rig = new Rig(a);
+      rig.root.updateMatrixWorld(true);
+      const y = (id) => rig.nodes.get(id).group.matrixWorld.elements[13];
+      // Half the plate, and half of what stands on it. Not half a metre off.
+      expect(y(on.id) - y(gun.id)).toBeCloseTo(0.045 + (kind === 'block' ? 0.5 : 0), 5);
+      expect(() => rig.bake()).not.toThrow();
+      rig.dispose();
+    });
+  }
+});
+
+describe('a circle plate on something other than a block', () => {
+  // Every other plate goes on a bone. This one threw, and what it left behind
+  // could not be drawn again.
+  const turned = (kind, up = 0.5) => {
+    const a = new Assembly();
+    a.addCore();
+    const host = kind === 'bone'
+      ? a.addBone(a.rootId, { pos: [0, 0.5, 0], rot: [0, 0, 0, 1] }, 'custom', { length: 2 })
+      : a.addEquip(a.rootId, { pos: [0, 0.5, 0], rot: [0, 0, 0, 1] }, 'beam', { size: 0.5 });
+    const plate = a.addEquip(host.id, { pos: [0, up, 0], rot: [0, 0, 0, 1] }, 'circle', { size: 0.5, ringRadius: 1.5 });
+    const y = 0.5 + up;
+    const on = a.addBlock(a.rootId, { pos: [1.5, y, 0], rot: [0, 0, 0, 1] }, 0, { size: [0.5, 0.5, 0.5] });
+    const rig = new Rig(a);
+    rig.root.updateMatrixWorld(true);
+    return { a, rig, plate, on };
+  };
+  for (const [kind, up] of [['bone', 0.25], ['bone', 1.75], ['equip', 0.05]]) {
+    it(`turns what is on its line from a ${kind}, ${up} up it`, () => {
+      const { rig, plate, on } = turned(kind, up);
+      const [ring] = rig.rings;
+      const at = (o) => o.matrixWorld.elements.slice(12, 15).map((v) => +v.toFixed(4));
+      expect(at(ring.base), 'the line is round the plate').toEqual(at(rig.nodes.get(plate.id).group));
+      expect(ring.members).toEqual([on.id]);
+      expect(at(rig.nodes.get(on.id).group), 'and moved nothing by picking it up')
+        .toEqual([1.5, +(0.5 + up).toFixed(4), 0]);
+      rig.syncRings();
+      rig.root.updateMatrixWorld(true);
+      expect(at(ring.base)).toEqual(at(rig.nodes.get(plate.id).group));
+      expect(rig.fitRingRadius(plate.id)).toBeCloseTo(1.5, 5);
+      expect(() => rig.bake()).not.toThrow();
+      rig.dispose();
+    });
+  }
+});
+
+describe('a plate made into another kind', () => {
+  it('has what that kind has, and nothing of what it was', () => {
+    const kinds = Object.keys(EQUIP_META);
+    const has = (rig, id) => {
+      const n = rig.nodes.get(id);
+      return [!!n.bladeGlow, !!n.boostFlare, !!n.roller, !!n.ring, rig.rings.length, rig.rollers.length];
+    };
+    for (const from of kinds) {
+      for (const to of kinds) {
+        const a = new Assembly();
+        a.addCore();
+        const plate = a.addEquip(a.rootId, { pos: [0, 0.5, 0], rot: [0, 0, 0, 1] }, from, { size: 0.5 });
+        let rig = new Rig(a);
+        expect(a.setEquipType(plate.id, to), `${from} to ${to}`).toBe(true);
+        if (!rig.refreshEquip(plate.id)) rig = new Rig(a);
+        const fresh = new Assembly();
+        fresh.addCore();
+        const same = fresh.addEquip(fresh.rootId, { pos: [0, 0.5, 0], rot: [0, 0, 0, 1] }, to, { size: 0.5 });
+        expect(has(rig, plate.id), `${from} to ${to}`).toEqual(has(new Rig(fresh), same.id));
+        expect(plate.ringPlane, `${from} to ${to}`).toBe(same.ringPlane);
+        expect(() => rig.updateRollers(0.1), `${from} to ${to}`).not.toThrow();
+      }
     }
   });
 });
