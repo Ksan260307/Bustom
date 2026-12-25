@@ -356,7 +356,7 @@ export class Help {
       const m = EQUIP_META[kind];
       const bits = [];
       if (m.ammo) bits.push(t('装弾{0} / リロード{1}秒', [m.ammo, m.reload]));
-      if (m.dps) bits.push(t('接触{0}/秒', [m.dps]));
+      if (m.combo) bits.push(t('4連撃の合計{0}', [m.combo]));
       // Some blurbs already say it; saying it twice reads like a stutter.
       if (m.unique && !t(m.blurb).includes(t('1枚'))) bits.push(t('1枚のみ'));
       return [
@@ -383,7 +383,7 @@ export class Help {
         [t('ブースト'), t('炎はプレートから出ます。後ろに貼れば前へ、下に貼れば上へ')],
         [t('ローリング'), t('貼った面の向きが回転軸。ブロックごと、載っているものも回ります')],
         [t('サークル'), t('貼った場所を中心に円線が出ます。下に詳しく')],
-        [t('ブレード'), t('貼ったブロックが刃になり、近くの相手へ踏み込んで斬ります。押し続けると4連撃。出している間はENを消費')],
+        [t('ブレード'), t('貼ったブロックが刃になり、近くの相手へ踏み込んで斬ります。1太刀で1発使い、4連撃で空に。使い切ると5秒で全部、途中でやめると5秒に1発ずつ戻ります')],
       ]),
       para(t('グラビティとフロートは正反対なので、同時には付けられません。')),
 

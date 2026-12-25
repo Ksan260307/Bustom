@@ -432,20 +432,32 @@ export const EQUIP_META = {
      * lit edge is the whole of what says a blade is out. Refusing to let
      * that be chosen was the wrong two to pick.
      */
-    ammo: 0, reload: 0, interval: 0, auto: true,
-    dps: 42, reach: 1.35, mass: 0.42,
-    /**
-     * What holding it lit costs, as a fraction of the tank per second.
+    /*
+     * Four cuts, and five seconds.
      *
-     * It had no magazine, no reload and no heat, so it was the one weapon
-     * with no price at all: hold it down for the whole fight and never
-     * think about it. Energy is the price a blade should pay — the same
-     * tank that flies the machine — so keeping it lit is a decision against
-     * staying in the air, which is exactly the trade a melee weapon ought
-     * to force.
+     * Its only price was the tank, below, and a tank fills itself: the way to
+     * use a blade was to hold it down for the whole fight, and that was dull.
+     * A cut is a round now. Used until it is empty, all four are back in
+     * `reload` seconds; put away with something left, one of them is, and
+     * another after the same again. See WeaponSystem.
+     *
+     * `combo` is what the four of them take off together, and what the wait
+     * is paid for with: held down it was 41 a second on somebody dodging
+     * about, where a gatling is 30 and a beam 35, and it is 24 now with
+     * nothing else fired while it comes back. Under 175, which is what the
+     * machine most people start in is worth, so that standing still for all
+     * four of one is not the end of it.
+     */
+    ammo: 4, reload: 5, interval: 0, auto: true,
+    combo: 160, reach: 1.35, mass: 0.42,
+    /**
+     * What having it out costs, as a fraction of the tank per second.
+     *
+     * The same tank that flies the machine, so going in with it is also a
+     * decision against staying in the air.
      */
     drain: 0.34,
-    blurb: '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。ENを消費する',
+    blurb: '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。使い切ると5秒で戻る。ENも消費する',
   },
   [EQUIP.MISSILE]: {
     label: 'ミサイル', en: 'MISSILE', category: 'weapon', plate: 0x2b3a49, accent: 0xb98cff,
@@ -615,10 +627,10 @@ export const EQUIP_META = {
      * the barrier is a property of the machine, which is exactly what FLOAT
      * and GRAVITY are already saying with this flag.
      *
-     * The BLADE is deliberately not unique. Three of those really is three
-     * times the damage — `_blade` runs per plate — for three times the
-     * drain, which is a plan somebody can commit to, and is the sort of
-     * thing WEAPON_SAME_MAX was written to leave room for.
+     * The BLADE is deliberately not unique. Each has four cuts of its own,
+     * so a second is somewhere to go while the first comes back, which is a
+     * plan somebody can commit to, and is the sort of thing WEAPON_SAME_MAX
+     * was written to leave room for.
      */
     unique: true,
     ammo: 2, reload: 3.4, interval: 1.2, auto: false,
@@ -866,10 +878,12 @@ export const MELEE = {
   stand: 0.4,
   /**
    * What each of the four is worth of what the four are worth together, and
-   * how hard it knocks. The last one ends it.
+   * how hard it knocks for what it does. The last one ends it. The others are
+   * worth a good deal and push very little: knocked away by the first, whoever
+   * it was is not there for the second.
    */
   share: [0.2, 0.2, 0.26, 0.34],
-  heft: [0.35, 0.35, 0.5, 2.4],
+  heft: [0.16, 0.16, 0.23, 1.1],
   /** How long it loses somebody for who dashes out from under it, in seconds. */
   slip: 0.24,
   /** What a machine that is not a player's has of `seek`. */
@@ -1638,8 +1652,10 @@ function numbersIn(value, out) {
  *   9  an opponent levels its nose after a cut, wherever it is
  *  10  a cut turns a machine round to what it is cutting and not up at it, so
  *      there is no nose to level afterwards on anybody's
+ *  11  a blade has four cuts in it and not any number, and they come back all
+ *      at once or one at a time by whether it was emptied
  */
-const RULES = 10;
+const RULES = 11;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

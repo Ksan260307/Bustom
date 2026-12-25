@@ -982,7 +982,7 @@ export class SimpleAI {
     //
     //   reloading  -> back off while it is defenceless
     //   hurt       -> back off, and mean it
-    const reloading = r.weapons.active?.reloadT > 0 || this.firing === false;
+    const reloading = r.weapons.dry || this.firing === false;
     const hurt = r.hp < r.maxHp * AI.hurtAt;
     // The ace closes on its reload instead of backing off it. Every other
     // machine hands you a window there; this one turns the window into the
@@ -1175,7 +1175,7 @@ export class SimpleAI {
     const meta = this.robot.weapons.active?.meta;
     if (!meta) return 0;
     if (meta.beam) return meta.beam.range;
-    if (meta.dps) return (meta.reach ?? 1.4) + this.robot.radius + 2;
+    if (meta.combo) return (meta.reach ?? 1.4) + this.robot.radius + 2;
     if (!meta.speed) return AI.contactReach;
     return meta.speed * (meta.life ?? 1);
   }

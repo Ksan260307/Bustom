@@ -21,6 +21,9 @@ import { lerp } from '../zmf/math.js';
 //    frame an elbow was on is one nobody can learn.
 //  - IT CAN BE REFUSED. Cover stops it, a dash the other way breaks off,
 //    being rocked drops it, and whoever it is meant for can dash out of it.
+//  - A CUT IS A ROUND. Four to a blade, and one is spent as the edge goes
+//    through, on something or on nothing. Broken off before that it costs
+//    nothing, because nothing happened. How they come back: WeaponSystem.
 // ============================================================
 
 const _dir = new THREE.Vector3();
@@ -29,14 +32,11 @@ const _hit = new THREE.Vector3();
 const _ray = new THREE.Ray();
 const _still = new THREE.Vector3();
 
-/** One time through all four, in seconds. */
-const WHOLE = CUTS.reduce((n, c) => n + c.seconds, 0);
-
 /** When, out of one, the edge is on whatever it is going through. */
 export const landsAt = (cut) => lerp(cut.wind, cut.hit, 0.35);
 
-/** What cut number `k` takes off, for a blade worth `dps` a second. */
-export const cutDamage = (dps, k) => dps * WHOLE * MELEE.share[k % CUTS.length];
+/** What cut number `k` takes off, for a blade worth `combo` all told. */
+export const cutDamage = (combo, k) => combo * MELEE.share[k % CUTS.length];
 
 /** How much of a machine there is above the middle of it. */
 const halfHigh = (t) => (t.hitHalfHeight ?? 0) + (t.hitRadius ?? t.radius);
@@ -58,6 +58,8 @@ export class Swing {
     /** Cuts so far, and how far through this one. What the animator plays. */
     this.t = 0;
     this.on = false;
+    /** Which plate it is being done with. */
+    this.slot = null;
     this.target = null;
     /** How long it has been drawn back on the way in. */
     this.waited = 0;
@@ -72,6 +74,9 @@ export class Swing {
     this.landed.length = 0;
     return this;
   }
+
+  /** Which of the four this is, from nought. The last one ends it. */
+  get step() { return Math.floor(this.t) % CUTS.length; }
 
   /** Put away, whatever it was in the middle of. */
   drop() {
@@ -108,9 +113,12 @@ export class Swing {
     this.began = false;
     this.free = Math.max(0, this.free - dt);
     if (body.stagger > STAGGER.fireBlock || body.downed > 0.2) return this.drop();
+    // Changed for another blade half way: that one starts its own, or it would
+    // land a cut nobody had paid for.
+    if (this.on && this.slot !== slot) this.drop();
     if (!this.on) {
-      if (!firing) return false;
-      this._begin();
+      if (!firing || slot.ammo <= 0) return false;
+      this._begin(slot);
     }
 
     const cut = cutAt(this.t);
@@ -131,7 +139,10 @@ export class Swing {
     }
 
     const next = u + dt / cut.seconds;
-    if (u < lands && next >= lands) this._land(slot, Math.floor(this.t) % CUTS.length, foes);
+    if (u < lands && next >= lands) {
+      this._land(slot, this.step, foes);
+      this.robot.weapons.spend(slot);
+    }
     if (next < 1) {
       this.t += dt / cut.seconds;
       return true;
@@ -139,12 +150,13 @@ export class Swing {
     this.t = Math.floor(this.t) + 1;
     this.idle = 0;
     this.on = false;
-    if (firing) this._begin();
+    if (firing && slot.ammo > 0) this._begin(slot);
     return true;
   }
 
-  _begin() {
+  _begin(slot) {
     this.on = true;
+    this.slot = slot;
     this.began = true;
     this.waited = 0;
     this.tilt = this.robot.body.angular.freeForward.y;
@@ -279,7 +291,7 @@ export class Swing {
       _dir.normalize();
       const skin = new THREE.Vector3().copy(t.position)
         .addScaledVector(_dir, -Math.min(flat * 0.8, (t.hitRadius ?? t.radius) * 1.1));
-      const damage = cutDamage(slot.meta.dps, k) * (robot.damageScale ?? 1);
+      const damage = cutDamage(slot.meta.combo, k) * (robot.damageScale ?? 1);
       t.damage(damage, skin, { type: slot.type, range: flat, dir: _dir, heft: MELEE.heft[k] });
       if (this.landed.length < 8) {
         this.landed.push({

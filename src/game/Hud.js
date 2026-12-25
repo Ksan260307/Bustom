@@ -123,6 +123,31 @@ function gauge(ctx, x, y, w, h, frac, color, alpha = 1) {
   ctx.restore();
 }
 
+/**
+ * The same bar in as many pieces as there are cuts in a blade.
+ *
+ * Bright is one that can be used. Dim is one on its way: the next along if it
+ * was put away with something left, and all of them together if it was not,
+ * which is the whole of how a blade comes back without a word of it.
+ */
+function notches(ctx, x, y, w, h, { left, max, frac }, color, alpha = 1) {
+  const each = w / Math.max(1, max);
+  const wide = each - Math.min(3, each * 0.3);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.transform(1, 0, -0.8, 1, 0, 0);
+  for (let i = 0; i < max; i++) {
+    ctx.globalAlpha = 0.18 * alpha;
+    ctx.fillStyle = INK;
+    ctx.fillRect(i * each, 0, wide, h);
+    const coming = left > 0 ? Number(i === left) * frac : clamp01(frac * max - i);
+    ctx.globalAlpha = (i < left ? 0.95 : 0.45) * alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(i * each, 0, wide * (i < left ? 1 : coming), h);
+  }
+  ctx.restore();
+}
+
 /** A hairline that starts somewhere and fades out on its way. */
 function fadeLine(ctx, x0, y0, x1, y1, color, alpha) {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
@@ -1039,8 +1064,9 @@ export class Hud {
       ctx.fillText(t(w.label), x + 18, y);
 
       if (w.melee) {
-        ctx.globalAlpha = 0.45 * fade;
-        ctx.fillText('MELEE', x + 100, y);
+        notches(ctx, x + 100, y - 6.5, 62, 4, {
+          left: w.ammo, max: w.max, frac: w.reloading ? w.reloadFrac : 0,
+        }, hex, fade);
       } else if (w.gauge !== null && w.gauge !== undefined) {
         /*
          * A weapon with no magazine, showing what it does have.
