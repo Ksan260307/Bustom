@@ -42,6 +42,9 @@ const keyOf = (want) => [
   Number(want?.players) || 2,
   Number(want?.rules?.roundSeconds) || 300,
   Number(want?.rules?.wins) || 3,
+  // Which version of the fight they compute. Different ones cannot play each
+  // other, and a build too old to say is a version of its own.
+  String(want?.v ?? '').slice(0, 16),
 ].join('/');
 
 function send(ws, msg) {
@@ -137,10 +140,12 @@ const server = net.createServer((ws) => {
     dequeue(client);
     const room = rooms.get(client.match);
     if (!room) return;
-    for (const other of room.members) {
-      if (other !== client) send(other.ws, { t: 'peerGone', seat: client.seat });
-    }
-    rooms.delete(client.match);
+    // The rest of them are still being introduced. Whoever connects first
+    // hangs up first, and that used to be the end of the room for everybody.
+    room.members = room.members.filter((c) => c !== client);
+    for (const other of room.members) send(other.ws, { t: 'peerGone', seat: client.seat });
+    if (room.members.length < 2) rooms.delete(client.match);
+    client.match = null;
   };
   ws.on('close', bye);
   ws.on('error', bye);

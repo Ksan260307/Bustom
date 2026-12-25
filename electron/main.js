@@ -175,6 +175,7 @@ function wireBridge(steam) {
   });
 
   ipcMain.on('net:send', (event, msg) => { lan?.send(msg); });
+  ipcMain.on('net:drop', (event, id) => { lan?.drop(String(id ?? '')); });
   ipcMain.on('net:leave', () => { lan?.leave(); lan = null; });
 
   /*
@@ -192,7 +193,7 @@ function wireBridge(steam) {
     mm = new Lan((from, msg) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('net:mm-message', msg);
     });
-    return mm.join(String(host ?? '').slice(0, 128), Number(port) || 45080);
+    return mm.join(String(host ?? '').slice(0, 128), Number(port) || 45080, { room: false });
   });
   ipcMain.on('net:mm-send', (event, msg) => { mm?.send(msg); });
   ipcMain.on('net:mm-close', () => { mm?.leave(); mm = null; });

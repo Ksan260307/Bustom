@@ -5,9 +5,9 @@ import { Projectiles } from '../src/game/Weapons.js';
 
 import { PRESETS } from '../src/core/Assembly.js';
 import { Random } from '../src/core/Random.js';
-import { EQUIP, ACTION_BITS, LOOK_SCALE } from '../src/core/constants.js';
+import { EQUIP, ACTION_BITS, LOOK_SCALE, STEP } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
-import { InputFrame, FrameInput } from '../src/net/InputFrame.js';
+import { InputFrame, FrameInput, LET_GO } from '../src/net/InputFrame.js';
 import { Lockstep } from '../src/net/Lockstep.js';
 import { Hasher, hashFight, hashRobot, hex } from '../src/net/StateHash.js';
 
@@ -113,9 +113,22 @@ describe('the same seed and the same presses make the same fight', () => {
 
 describe('an input frame survives the trip', () => {
   it('comes back the same through an array and JSON', () => {
-    const f = new InputFrame(bit('fire') | bit('forward'), -1234, 567, 8, 5);
-    expect(InputFrame.fromArray(f.toArray()).equals(f)).toBe(true);
-    expect(InputFrame.fromArray(JSON.parse(JSON.stringify(f.toArray()))).equals(f)).toBe(true);
+    for (const pick of [0, 3, LET_GO]) {
+      const f = new InputFrame(bit('fire') | bit('forward'), -1234, 567, 8, 5, pick, 20, -25, 50);
+      expect(InputFrame.fromArray(f.toArray()).equals(f)).toBe(true);
+      expect(InputFrame.fromArray(JSON.parse(JSON.stringify(f.toArray()))).equals(f)).toBe(true);
+    }
+    expect(new InputFrame(0, 0, 0, 0, 0, 1).equals(InputFrame.idle())).toBe(false);
+  });
+
+  it('and somebody who steers the other way round is turned round before it goes', () => {
+    const live = {
+      isDown: (a) => a === 'left',
+      cameraLook: { yaw: 0, pitch: 0 }, zoomDelta: 0, dash: null,
+    };
+    const x = (profile) => new FrameInput().apply(InputFrame.capture({ ...live, profile })).move.x;
+    expect(x({ invertStrafe: false })).toBe(-1);
+    expect(x({ invertStrafe: true })).toBe(1);
   });
 
   it('rounds the look BEFORE anybody acts on it', () => {
@@ -125,7 +138,9 @@ describe('an input frame survives the trip', () => {
     // irrelevant.
     const live = {
       isDown: () => false,
-      cameraLook: { yaw: 0.123456789012345, pitch: -0.98765432109 },
+      look: { yaw: 1.123456789012345, pitch: -0.98765432109 },
+      cameraLook: { yaw: 0.5, pitch: 0.5 },
+      lookMagnitude: 0.4,
       zoomDelta: 0,
       dash: null,
     };
@@ -133,10 +148,14 @@ describe('an input frame survives the trip', () => {
     expect(Number.isInteger(f.yaw)).toBe(true);
     const here = new FrameInput().apply(f);
     const there = new FrameInput().apply(InputFrame.fromArray(JSON.parse(JSON.stringify(f.toArray()))));
-    expect(there.cameraLook.yaw).toBe(here.cameraLook.yaw);
-    expect(here.cameraLook.yaw).not.toBe(live.cameraLook.yaw);
+    expect(there.look.yaw).toBe(here.look.yaw);
+    expect(here.look.yaw).not.toBe(live.look.yaw);
     // And close enough that nobody can feel the rounding.
-    expect(Math.abs(here.cameraLook.yaw - live.cameraLook.yaw)).toBeLessThan(1 / LOOK_SCALE);
+    expect(Math.abs(here.look.yaw - live.look.yaw) * STEP).toBeLessThan(1 / LOOK_SCALE);
+    expect(Math.abs(here.look.pitch - live.look.pitch) * STEP).toBeLessThan(1 / LOOK_SCALE);
+    expect(here.lookMagnitude).toBeCloseTo(live.lookMagnitude, 6);
+    // Swinging the camera is not steering.
+    expect(here.cameraLook).toEqual({ yaw: 0, pitch: 0 });
   });
 
   it('moves a machine the way a keyboard does', () => {

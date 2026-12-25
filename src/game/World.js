@@ -5,7 +5,9 @@ import { getArena, DEFAULT_ARENA } from './Arenas.js';
 import { makeTexture, roughnessFrom } from './Textures.js';
 import { surfaceMaps, DETAIL_MEAN } from './Kit.js';
 import { buildProp, variantAt } from './Props.js';
+import { pad, fitSurface } from './Shapes.js';
 import { Furniture } from './PropBake.js';
+import { floorPlan, layFloor } from './FloorPlan.js';
 
 // ============================================================
 //  The arena, built from a description.
@@ -34,7 +36,7 @@ const FEEL = {
   deckplate: { metalness: 0.55, roughness: 0.48 },
   saltpan: { metalness: 0.02, roughness: 0.88 },
   regolith: { metalness: 0.00, roughness: 0.99 },
-  panels: { metalness: 0.45, roughness: 0.55 },
+  panels: { metalness: 0.40, roughness: 0.60 },
   windows: { metalness: 0.30, roughness: 0.60 },
   strata: { metalness: 0.00, roughness: 0.96 },
   rust: { metalness: 0.22, roughness: 0.86 },
@@ -85,59 +87,19 @@ function surfaceOf(kind, colour, accent, opts) {
   };
 }
 
-/** Whether a floor is something somebody laid, or something that was there. */
-const NATURAL = new Set(['stone', 'saltpan', 'regolith']);
-
 /**
- * Draw survey lines into a floor's own surface.
- *
- * Laid over the finished light, the way a line drawn on top would be: they
- * are paint that glows a little, not a groove that catches the sun. Each
- * line is a pixel and a bit wide at any distance, and fades out where they
- * would come closer together than that.
- *
- * @param {THREE.MeshStandardMaterial} material
- * @param {{step: number, reach: number, color: number, axis: number, opacity: number}[]} rules
+ * How much of a surface one copy of its picture covers, in metres across and
+ * up; and, for the one with windows in it, where to find a bit of plain wall
+ * for the roof.
  */
-function ruleFloor(material, rules) {
-  const f = (n) => {
-    const s = String(+n.toFixed(5));
-    return s.includes('.') ? s : `${s}.0`;
-  };
-  const rgb = (hex) => {
-    const c = new THREE.Color(hex);
-    return `vec3(${f(c.r)}, ${f(c.g)}, ${f(c.b)})`;
-  };
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFloor;')
-      .replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nvFloor = (modelMatrix * vec4(position, 1.0)).xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec2 vFloor;
-        vec4 ruled(vec2 at, float cell, float reach, vec3 ink, vec3 axis, float opacity) {
-          vec2 p = at / cell;
-          vec2 w = max(fwidth(p), 1e-5);
-          vec2 d = abs(fract(p - 0.5) - 0.5) / w;
-          vec2 on = (1.0 - min(d / 1.2, 1.0)) * (1.0 - smoothstep(0.12, 0.45, w));
-          vec2 mid = 1.0 - min(abs(p) / w / 1.2, 1.0);
-          float a = max(on.x, on.y) * step(max(abs(at.x), abs(at.y)), reach);
-          return vec4(mix(ink, axis, max(mid.x, mid.y)), a * opacity);
-        }`)
-      .replace('#include <opaque_fragment>', `{
-        vec4 line;
-        ${rules.map((r) => `line = ruled(vFloor, ${f(r.step)}, ${f(r.reach)}, ${rgb(r.color)}, ${rgb(r.axis)}, ${f(r.opacity)});
-        outgoingLight = mix(outgoingLight, line.rgb, line.a);`).join('\n        ')}
-        }
-        #include <opaque_fragment>`);
-  };
-  // The numbers are written into the source, so the source has to be told
-  // apart by them.
-  const key = `ruled|${JSON.stringify(rules)}`;
-  material.customProgramCacheKey = () => key;
-  return material;
-}
+const TILE = {
+  windows: { tile: [26, 104], flat: [0.002, 0.001] },
+  panels: { tile: [12, 12] },
+  rust: { tile: [7, 7] },
+  strata: { tile: [18, 18] },
+  stone: { tile: [12, 12] },
+  regolith: { tile: [14, 14] },
+};
 
 export class World {
   constructor(scene, renderer = null, arenaId = DEFAULT_ARENA) {
@@ -277,6 +239,8 @@ export class World {
         for (const m of [o.material].flat()) m.dispose();
       }
     });
+    // Not thrown away: FloorPlan keeps the last few and drops them itself.
+    this.floorPlan = null;
     this.sky?.dispose();
     this.sky = null;
     this.dome = null;
@@ -343,7 +307,7 @@ export class World {
       // the first step and wrong on any step that got skipped.
       m.vel.copy(m.axis).multiplyScalar(m.travel * w * Math.cos(t));
       for (const mesh of m.mesh) {
-        mesh.position.set(_at.x, _at.y + (mesh.userData.offY ?? 0), _at.z);
+        mesh.position.copy(_at);
       }
       m.box.min.set(_at.x - m.half, _at.y - 0.6, _at.z - m.half);
       m.box.max.set(_at.x + m.half, _at.y + 0.6, _at.z + m.half);
@@ -606,31 +570,15 @@ export class World {
     ground.renderOrder = 1;
     this.group.add(ground);
 
-    // Faint, now that the floor has a surface of its own: at the old
-    // strength the grid WAS the floor, and every arena had the same one.
-    // Nowhere natural gets one. A survey grid across a canyon floor or a
-    // crater field is a diagram drawn over a place, and it was the single
-    // strongest thing in frame in both.
-    const laid = !NATURAL.has(arena.floor);
-    //
-    // Ruled INTO the floor rather than laid on it. As two helpers it was
-    // 354 lines a hair above the ground, blended over the dearest surface
-    // in the frame: 2.1 ms, and a shimmer in the distance where forty of
-    // them shared a pixel.
-    if (laid) {
-      ruleFloor(ground.material, [
-        // One rule across the whole place, and a finer one near the middle
-        // so slow precision work is readable.
-        {
-          step: (this.arenaRadius * 2) / 96, reach: this.arenaRadius,
-          color: 0x1e2a38, axis: arena.grid, opacity: floor.map ? 0.16 : 0.55,
-        },
-        {
-          step: 0.5, reach: 20,
-          color: 0x223142, axis: arena.grid, opacity: floor.map ? 0.12 : 0.35,
-        },
-      ]);
-    }
+    // What is drawn on it: streets, rails, craters. See FloorPlan.
+    this.floorPlan = floorPlan(arena.plan, this.arenaRadius);
+    layFloor(ground.material, this.floorPlan, {
+      radius: this.arenaRadius,
+      light: arena.planLight ?? arena.accent,
+      bright: arena.planBright ?? 1,
+      paint: arena.planPaint,
+      shine: 0.22 * (1 - floorFeel.metalness),
+    });
 
     // A lit ring at the arena edge: it tells you where the floor ends from
     // any distance, and it is the one line the bloom really wants.
@@ -720,20 +668,36 @@ export class World {
    * places were told apart only by how many there were.
    */
   _buildProps(arena) {
-    const skin = surfaceOf(arena.skin, arena.skinColor ?? 0x2b3646, arena.accent, {
-      size: 512, repeat: 1, seed: 0x5c1f,
-    });
-    const skinFeel = feelOf(arena.skin);
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: skin.color,
-      map: skin.map,
-      roughnessMap: skin.roughnessMap,
-      normalMap: skin.normalMap,
-      ...(skin.normalScale ? { normalScale: skin.normalScale } : {}),
-      roughness: skinFeel.roughness,
-      metalness: skinFeel.metalness,
-      envMapIntensity: 0.9,
-    });
+    /** What something here is made of, at the size it is made. */
+    const made = (kind, colour) => {
+      const skin = surfaceOf(kind, colour, arena.accent, {
+        size: 512, repeat: 1, seed: 0x5c1f,
+      });
+      const feel = feelOf(kind);
+      const mat = new THREE.MeshStandardMaterial({
+        color: skin.color,
+        map: skin.map,
+        roughnessMap: skin.roughnessMap,
+        normalMap: skin.normalMap,
+        ...(skin.normalScale ? { normalScale: skin.normalScale } : {}),
+        roughness: feel.roughness,
+        metalness: feel.metalness,
+        envMapIntensity: 0.9,
+      });
+      mat.userData = TILE[kind] ?? { tile: [8, 8] };
+      // Where there is no air the sun is hard enough that one flat deck
+      // turned the right way was a white square with a halo round it, and
+      // nothing on it could be made out. It may shine; it may not go off.
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
+          '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.55));');
+      };
+      mat.customProgramCacheKey = () => 'cover';
+      return mat;
+    };
+    const pillarMat = made(arena.skin, arena.skinColor ?? 0x2b3646);
+    // The boulders between the buildings, where a place has both.
+    const stoneMat = arena.stone ? made(arena.stone, arena.stoneColor) : pillarMat;
     // Pushed past 1 on purpose: this is what the bright pass picks up, and
     // a strip lamp that does not spill light is not a lamp.
     //
@@ -770,7 +734,8 @@ export class World {
       // size, which reads as a repeating pattern rather than as a place —
       // and leaves nowhere you can name to somebody else.
       const parts = buildProp(
-        arena.prop, variantAt(x, z + y, arena.propSalt ?? 0), r, h, pillarMat, accentMat,
+        arena.prop, variantAt(x, z + y, arena.propSalt ?? 0), r, h,
+        pillarMat, accentMat, stoneMat,
       );
       for (const m of parts) {
         m.position.x += x;
@@ -795,7 +760,8 @@ export class World {
     // Weightless arenas lean on these: with nothing pulling you down, the
     // floor stops being where the fight is.
     for (const [x, y, z, s] of arena.platforms) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(s * 2, 1.2, s * 2), pillarMat);
+      const { deck, light } = pad(s);
+      const m = new THREE.Mesh(deck, pillarMat);
       m.position.set(x, y, z);
       m.castShadow = true;
       m.receiveShadow = true;
@@ -807,26 +773,28 @@ export class World {
       // metre lamp pointed at the camera. Dropped just under the lip it
       // shows as a band around the edge, which is what says "the platform
       // ends here" and is the only thing it was ever meant to say.
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(s * 2.12, 0.22, s * 2.12), accentMat);
-      edge.position.set(x, y + 0.34, z);
+      const edge = new THREE.Mesh(light, accentMat);
+      edge.position.set(x, y, z);
       fixed.push(edge);
       this.colliders.push(new THREE.Box3().setFromObject(m));
     }
 
+    const surfaced = (m) => {
+      const { tile, flat } = m.material.userData;
+      return tile ? fitSurface(m, tile, flat) : m;
+    };
+    fixed.forEach(surfaced);
     this.furniture = new Furniture(fixed);
     for (const m of this.furniture.meshes) this.group.add(m);
 
     // ---- and the ones that do not stay put
     for (const spec of arena.movers ?? []) {
       const half = spec.half;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 1.2, half * 2), pillarMat);
+      const shape = pad(half);
+      const deck = surfaced(new THREE.Mesh(shape.deck, pillarMat));
       deck.castShadow = true;
       deck.receiveShadow = true;
-      deck.userData.offY = 0;
-      const edge = new THREE.Mesh(
-        new THREE.BoxGeometry(half * 2.12, 0.22, half * 2.12), accentMat,
-      );
-      edge.userData.offY = 0.34;
+      const edge = new THREE.Mesh(shape.light, accentMat);
       this.group.add(deck);
       this.group.add(edge);
       const box = new THREE.Box3();

@@ -103,7 +103,7 @@ export function hashRobot(r, into = new Hasher()) {
 export function hashProjectiles(pool, into = new Hasher()) {
   for (const s of pool?.pool ?? []) {
     if (!(s.life > 0)) { into.u32(0); continue; }
-    into.num(s.life).vec3(s.mesh?.position).vec3(s.vel);
+    into.num(s.life).vec3(s.mesh?.position).vec3(s.velocity);
   }
   return into;
 }

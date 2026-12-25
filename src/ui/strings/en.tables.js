@@ -46,7 +46,7 @@ export const TABLES = {
   '波（なめらか）': 'Wave (smooth)',
   '往復（一定速）': 'Sweep (steady)',
   'パタパタ': 'Flap',
-  '打つ（鋭く出て、ゆるく戻る）': 'Strike (out sharp, back slow)',
+  '打つ（鋭く出る）': 'Strike (sharp)',
   'ゆらぎ（不規則）': 'Drift (irregular)',
   '回転（ぐるぐる）': 'Spin (continuous)',
 
@@ -80,8 +80,8 @@ export const TABLES = {
   'ショット': 'Burst',
   '3発をまとめて撃つ。中距離向き。遠いと威力が落ちる':
     'Three slugs at once. Middle distance — it thins out further off',
-  '押している間ブロックが光り、触れた敵にダメージ。ENを消費する':
-    'The block lights while held and cuts whatever it touches. Drains energy',
+  '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。ENを消費する':
+    'Goes in and cuts. Hold for four in a row; the last one throws. Drains energy',
   'ミサイル': 'Missile',
   '小型ミサイルを5発ばらまく。白い航跡を引いて追尾する':
     'Five small missiles, spread wide. They trail white and follow',

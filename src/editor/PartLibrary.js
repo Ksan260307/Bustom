@@ -1,6 +1,8 @@
 import { Assembly } from '../core/Assembly.js';
 
 import { KEYS } from '../core/Store.js';
+import { t } from '../ui/i18n.js';
+import { evenLegs } from './Mirror.js';
 // ============================================================
 //  A shelf of saved parts.
 //
@@ -21,6 +23,12 @@ const KEY_WAS = 'brostom.parts.v1';
 
 let _seq = 0;
 const nextId = () => `pl${Date.now().toString(36)}${(_seq++).toString(36)}`;
+
+/**
+ * What to call a part on screen. The starters are named once, in whatever
+ * language the game was first opened in, and were called that ever after.
+ */
+export const shownAs = ({ name, builtin }) => (builtin ? t(name) : name);
 
 export class PartLibrary {
   /** @param {Storage|null} storage injectable so tests do not touch the real one */
@@ -68,7 +76,7 @@ export class PartLibrary {
 
   list() {
     return this.items.map(({ id, name, updatedAt, builtin, json }) => ({
-      id, name, updatedAt, builtin: !!builtin, json,
+      id, name: shownAs({ name, builtin }), updatedAt, builtin: !!builtin, json,
     }));
   }
 
@@ -100,10 +108,19 @@ export class PartLibrary {
   get(id) { return this.items.find((i) => i.id === id) ?? null; }
   find(name) { return this.items.find((i) => i.name === name) ?? null; }
 
+  /** A name nothing on the shelf has: this one, or this one with a number. */
+  free(name) {
+    const base = String(name || '').trim() || 'PART';
+    let called = base;
+    for (let n = 2; this.find(called); n++) called = `${base} ${n}`;
+    return called;
+  }
+
   /**
    * Store a part document. Saving under an existing name overwrites it,
    * which is what "save" means once you have named something.
-   * @returns {{id:string, name:string}} the stored entry
+   * @returns {{id:string, name:string, stored:boolean}} the entry, and
+   *   whether it is on the disk
    */
   put(name, assembly) {
     const clean = String(name || '').trim() || 'PART';
@@ -114,8 +131,9 @@ export class PartLibrary {
     if (existing) {
       existing.json = json;
       existing.updatedAt = Date.now();
-      this.save();
-      return existing;
+      // Whoever wrote over it made it theirs.
+      delete existing.builtin;
+      return { ...existing, stored: this.save() };
     }
 
     const entry = { id: nextId(), name: clean, json, updatedAt: Date.now() };
@@ -128,15 +146,16 @@ export class PartLibrary {
      * the parts shelf" whatever happened. Telling somebody their work is
      * safe when it is not is worse than saying nothing at all.
      */
-    entry.stored = this.save();
-    return entry;
+    return { ...entry, stored: this.save() };
   }
 
   /** @returns {Assembly|null} a fresh document, safe to edit */
   open(id) {
     const entry = this.get(id);
     if (!entry) return null;
-    return Assembly.fromJSON(JSON.parse(JSON.stringify(entry.json)));
+    const part = Assembly.openOwn(JSON.parse(JSON.stringify(entry.json)));
+    evenLegs(part);
+    return part;
   }
 
   rename(id, name) {

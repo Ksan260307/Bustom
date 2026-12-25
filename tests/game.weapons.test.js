@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
-import { Projectiles } from '../src/game/Weapons.js';
+import { Projectiles, ROUND_LOOK } from '../src/game/Weapons.js';
+import { Effects } from '../src/game/Effects.js';
 import { Robot, SyntheticInput } from '../src/game/Robot.js';
 import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
 import {
@@ -240,58 +241,97 @@ describe('rounds are drawn, not just coloured', () => {
   let p;
   beforeEach(() => { p = pool(); });
 
-  it('every round carries a map, and the right one for its shape', () => {
-    const bolt = p.spawn({ position: V(0, 5, 0), direction: V(0, 0, 1), speed: 90, life: 1 });
-    expect(bolt.mat.map, 'a bolt').toBe(p.boltTex);
-    const missile = p.spawn({
-      position: V(0, 5, 0), direction: V(0, 0, 1), speed: 30, life: 1, kind: 'missile',
-    });
-    expect(missile.mat.map, 'a missile').toBe(p.missileTex);
-    const nade = p.spawn({
-      position: V(0, 5, 0), direction: V(0, 0, 1), speed: 40, life: 1, kind: 'grenade',
-    });
-    expect(nade.mat.map, 'a grenade').toBe(p.grenadeTex);
+  /** Where row `i` of the strokes runs from and to. */
+  const row = (i) => {
+    const d = p.strokes.data;
+    const o = i * 14;
+    return { from: V(d[o], d[o + 1], d[o + 2]), to: V(d[o + 4], d[o + 5], d[o + 6]), wide: d[o + 3] };
+  };
+  const fire = (opts) => p.spawn({
+    position: V(0, 5, 0), direction: V(0, 0, 1), speed: 90, life: 1, ...opts,
   });
 
-  it('a slot reused for another shape takes that shape\u2019s map', () => {
+  it('every round in the air is one draw between them', () => {
+    // Each was a mesh and a material, and four machines holding their
+    // triggers down can put three hundred of them up.
+    const had = p.group.children.length;
+    for (let i = 0; i < 10; i++) fire();
+    p.draw();
+    expect(p.group.children.length).toBe(had);
+    expect(p.strokes.count).toBe(10);
+  });
+
+  it('reaches back along the way it came, and never past the muzzle', () => {
+    // It used to be a stick with the round in the middle of it, so a sniper
+    // shot stuck ten metres out of the back of the gun that fired it.
+    fire({ type: 'beam', streak: 6, speed: 60 });
+    p.update(1 / 60);
+    p.draw();
+    expect(row(0).to.z, 'the front is where the round is').toBeCloseTo(1, 3);
+    expect(row(0).from.z, 'and the back is the barrel').toBeCloseTo(0, 3);
+    for (let i = 0; i < 20; i++) p.update(1 / 60);
+    p.draw();
+    expect(row(0).to.z - row(0).from.z, 'full length once it is clear').toBeGreaterThan(6);
+  });
+
+  it('a missile and a grenade have a body, and a bolt does not', () => {
+    fire();
+    p.draw();
+    expect([p.missiles.count, p.grenades.count]).toEqual([0, 0]);
+    fire({ kind: 'missile', speed: 30 });
+    fire({ kind: 'grenade', speed: 40 });
+    p.draw();
+    expect([p.missiles.count, p.grenades.count]).toEqual([1, 1]);
+  });
+
+  it('a slot reused for another weapon takes that weapon\u2019s look', () => {
     const one = pool(1);
-    const a = one.spawn({
-      position: V(0, 5, 0), direction: V(0, 0, 1), speed: 30, life: 1, kind: 'missile',
-    });
-    expect(a.mat.map).toBe(one.missileTex);
-    const b = one.spawn({ position: V(0, 5, 0), direction: V(0, 0, 1), speed: 90, life: 1 });
-    expect(b.mat.map, 'and not the one it had before').toBe(one.boltTex);
+    const a = one.spawn({ position: V(0, 5, 0), direction: V(0, 0, 1), speed: 90, type: 'sniper' });
+    expect(a.look).toBe(ROUND_LOOK.sniper);
+    const b = one.spawn({ position: V(0, 5, 0), direction: V(0, 0, 1), speed: 90, type: 'gatling' });
+    expect(b, 'the same slot').toBe(a);
+    expect(b.look).toBe(ROUND_LOOK.gatling);
     one.dispose();
   });
 
-  it('the maps are greyscale, so the bullet colour still decides the colour', () => {
-    // They MULTIPLY the colour the player picked. A map with colour of its
-    // own would quietly repaint every round in the game.
-    for (const tex of [p.boltTex, p.missileTex, p.grenadeTex]) {
-      const d = tex.image.data;
-      for (let i = 0; i < d.length; i += 4) {
-        expect(d[i] === d[i + 1] && d[i + 1] === d[i + 2], 'grey').toBe(true);
+  it('a sniper leaves the line it flew hanging in the air, and then does not', () => {
+    fire({ type: 'sniper', speed: 900, life: 0.1 });
+    for (let i = 0; i < 8; i++) p.update(1 / 60);
+    expect(p.liveCount, 'the round is spent').toBe(0);
+    p.draw();
+    expect(p.strokes.count, 'the line is not').toBeGreaterThan(0);
+    expect(row(0).from.z).toBeCloseTo(0, 3);
+    for (let i = 0; i < 60; i++) p.update(1 / 60);
+    p.draw();
+    expect(p.strokes.count).toBe(0);
+  });
+
+  it('drawing changes nothing the fight can see', () => {
+    // A frame nobody draws must be a frame the fight does not notice.
+    const run = (shown) => {
+      const q = pool();
+      const t = dummy(0, 5, 60);
+      for (let i = 0; i < 6; i++) {
+        q.spawn({
+          position: V(i, 5, 0), direction: V(0.1, 0.1, 1), speed: 40, life: 2, turn: 2,
+          target: t, kind: 'missile', trail: 0xffffff,
+        });
       }
+      for (let i = 0; i < 30; i++) { q.update(1 / 60); if (shown) q.draw(); }
+      const out = q.pool.map((s) => [...s.mesh.position.toArray(), ...s.velocity.toArray(), s.life]);
+      q.dispose();
+      return out;
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
+  it('the look of a round is not one of the rules', () => {
+    // Every number in EQUIP_META goes into the stamp that says whether a
+    // recording can still be played. A wider glow must not turn one away.
+    for (const type of Object.keys(ROUND_LOOK)) {
+      expect(EQUIP_META[type], type).toBeTruthy();
+      for (const k of ['wide', 'hot', 'trace']) expect(EQUIP_META[type][k]).toBeUndefined();
     }
-  });
-
-  it('a bolt is brightest at the nose', () => {
-    // The cylinder runs along +Z with v = 1 at the nose, so the ramp has to
-    // run that way too — backwards, the round looks like it is flying tail
-    // first.
-    const d = p.boltTex.image.data;
-    const w = p.boltTex.image.width;
-    const h = p.boltTex.image.height;
-    const row = (y) => d[(y * w) * 4];
-    expect(row(h - 1), 'nose').toBeGreaterThan(row(0) * 3);
-  });
-
-  it('a missile burns at the tail instead', () => {
-    const d = p.missileTex.image.data;
-    const w = p.missileTex.image.width;
-    const h = p.missileTex.image.height;
-    const row = (y) => d[(y * w) * 4];
-    expect(row(0), 'the motor').toBeGreaterThan(row(Math.floor(h * 0.5)));
   });
 });
 
@@ -404,7 +444,7 @@ describe('WeaponSystem', () => {
     const p = pool(8);
     r.weapons.update(ctx({ firing: true, projectiles: p }), 1 / 60);
     const shot = p.pool.find((s) => s.life > 0);
-    expect(shot.mat.color.getHex()).toBe(0x6bff6b);
+    expect(shot.tint.getHex()).toBe(0x6bff6b);
   });
 
   it('leads a moving target by its own projectile speed', () => {
@@ -447,6 +487,30 @@ describe('WeaponSystem', () => {
     expect(r.weapons.bladeGlow).toBeGreaterThan(0.8);
     for (let i = 0; i < 60; i++) r.weapons.update(ctx({ firing: false }), 1 / 60);
     expect(r.weapons.bladeGlow).toBeLessThan(0.05);
+  });
+
+  it('a blade reaches as far whether or not anybody is drawing it', () => {
+    // The sparks were worked out in the vector the reach was being measured
+    // from, so having cut one machine it reached for the next one from there.
+    // With nothing to draw to, on the other side of a netplay match or in a
+    // replay with the picture off, it did not, and that is two fights.
+    // Sparks are drawn by whoever is watching now, off a list, and what holds
+    // here is that keeping the list or not is the same fight.
+    const cut = (effects) => {
+      const r = machine(EQUIP.BLADE);
+      const at = r.weapons.slots[0].node.plate.getWorldPosition(V());
+      const near = dummy(at.x, at.y, at.z + 3);
+      const behind = dummy(at.x, at.y, at.z + 25);
+      for (let i = 0; i < 50; i++) {
+        r.weapons.update(ctx({ firing: true, targets: [near, behind], effects }), 1 / 60);
+        if (effects) r.weapons.swing.landed.length = 0;
+      }
+      return [near.hp, behind.hp];
+    };
+    const drawn = cut(new Effects(new THREE.Scene(), testWorld()));
+    expect(drawn[0], 'the near one is cut').toBeLessThan(100);
+    expect(drawn[1], 'and the one behind it is out of reach').toBe(100);
+    expect(cut(null)).toEqual(drawn);
   });
 
   it('a blade never hits its own machine', () => {
@@ -720,8 +784,12 @@ describe('the new weapons', () => {
     const shot = p.pool.find((s) => s.life > 0);
     expect(shot.kind).toBe('beam');
     expect(shot.streak, 'drawn as a stroke').toBeGreaterThan(5);
-    expect(shot.mesh.scale.z, 'and that is its length on screen').toBeCloseTo(shot.streak, 5);
-    expect(shot.mesh.scale.x, 'thin').toBeLessThan(0.4);
+    for (let i = 0; i < 6; i++) p.update(1 / 60);
+    p.draw();
+    const d = p.strokes.data;
+    const long = Math.hypot(d[4] - d[0], d[5] - d[1], d[6] - d[2]);
+    expect(long, 'and at least that long on screen').toBeGreaterThan(shot.streak);
+    expect(d[3], 'thin').toBeLessThan(0.6);
   });
 
   it('the beam will not machine-gun', () => {

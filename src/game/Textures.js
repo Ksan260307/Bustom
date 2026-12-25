@@ -49,15 +49,25 @@ function mix(a, b, t) {
  * no scale — it is the same picture whether it is a metre across or forty.
  */
 function grain(ctx, size, rng, { amount = 0.08, step = 2 } = {}) {
-  for (let y = 0; y < size; y += step) {
-    for (let x = 0; x < size; x += step) {
-      const v = rng.signed() * amount;
-      ctx.fillStyle = v > 0
-        ? `rgba(255,255,255,${v.toFixed(3)})`
-        : `rgba(0,0,0,${(-v).toFixed(3)})`;
-      ctx.fillRect(x, y, step, step);
-    }
+  // Written small as numbers and laid on in one go. As sixty-five thousand
+  // little squares, each with its colour spelled out for it, this was a
+  // tenth of a second a surface, and a stage has several.
+  const n = Math.ceil(size / step);
+  const cv = document.createElement('canvas');
+  cv.width = n;
+  cv.height = n;
+  const small = cv.getContext('2d');
+  const img = small.createImageData(n, n);
+  const px = img.data;
+  for (let o = 0; o < n * n * 4; o += 4) {
+    const v = rng.signed() * amount;
+    if (v > 0) { px[o] = 255; px[o + 1] = 255; px[o + 2] = 255; }
+    px[o + 3] = Math.abs(v) * 255;
   }
+  small.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(cv, 0, 0, n * step, n * step);
+  ctx.imageSmoothingEnabled = true;
 }
 
 /** Soft blotches, for anything weathered rather than manufactured. */
@@ -247,30 +257,57 @@ function regolith(ctx, size, rng, base) {
 
 // ------------------------------------------------------------ props
 
-/** Panel lines and a strip of lit trim: something that was built. */
+/**
+ * Plating: something that was built, in pieces, by somebody with a plan.
+ *
+ * Ruled into equal oblongs it was graph paper, and a station made of it was
+ * a drawing of a station. Cut unevenly, with an edge on each piece that
+ * catches the light and a few let in with slots or a lamp.
+ */
 function panels(ctx, size, rng, base, accent) {
   ctx.fillStyle = css(base);
   ctx.fillRect(0, 0, size, size);
+  const u = size / 16;
+  const line = Math.max(1, size / 360);
+  const plate = (x, y, w, h) => {
+    const [px, py, pw, ph] = [x * u, y * u, w * u, h * u];
+    const v = rng.range(-0.13, 0.09);
+    ctx.fillStyle = v > 0 ? `rgba(255,255,255,${(v * 0.6).toFixed(3)})` : `rgba(0,0,0,${(-v).toFixed(3)})`;
+    ctx.fillRect(px, py, pw, ph);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(px + line, py + line, pw - line * 2, line);
+    ctx.fillStyle = 'rgba(0,0,0,0.62)';
+    ctx.fillRect(px, py + ph - line, pw, line);
+    ctx.fillRect(px + pw - line, py, line, ph);
+    const what = rng.range(0, 1);
+    if (what < 0.16 && w >= 3) {
+      // Slots.
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(px + pw * 0.2, py + ph * (0.24 + i * 0.15), pw * 0.6, ph * 0.07);
+      }
+    } else if (what < 0.26) {
+      ctx.fillStyle = css(accent);
+      ctx.globalAlpha = 0.8;
+      ctx.fillRect(px + pw * 0.16, py + ph * 0.7, Math.min(pw * 0.5, u * 1.2), line * 2);
+      ctx.globalAlpha = 1;
+    } else if (what < 0.4) {
+      // Bolts in the corners.
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      for (const [i, j] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) {
+        ctx.fillRect(px + pw * i - line, py + ph * j - line, line * 2, line * 2);
+      }
+    }
+  };
+  const split = (x, y, w, h) => {
+    if (w * h <= 6 || (w * h <= 20 && rng.chance(0.4))) { plate(x, y, w, h); return; }
+    const wide = w > h || (w === h && rng.chance(0.5));
+    const at = Math.max(1, Math.round((wide ? w : h) * rng.range(0.3, 0.7)));
+    if (wide) { split(x, y, at, h); split(x + at, y, w - at, h); }
+    else { split(x, y, w, at); split(x, y + at, w, h - at); }
+  };
+  split(0, 0, 16, 16);
   grain(ctx, size, rng, { amount: 0.05 });
-  ctx.lineWidth = Math.max(1, size / 300);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  for (let i = 1; i < 8; i++) {
-    const at = Math.round((i / 8) * size) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, at); ctx.lineTo(size, at);
-    ctx.stroke();
-  }
-  for (let i = 1; i < 4; i++) {
-    const at = Math.round((i / 4) * size) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(at, 0); ctx.lineTo(at, size);
-    ctx.stroke();
-  }
-  // One lit band, so the prop has a direction and catches the bright pass.
-  ctx.fillStyle = css(accent);
-  ctx.globalAlpha = 0.5;
-  ctx.fillRect(0, Math.round(size * 0.62), size, Math.max(2, size / 90));
-  ctx.globalAlpha = 1;
 }
 
 /** Windows, most of them dark. A building is mostly people being asleep. */
@@ -278,18 +315,17 @@ function windows(ctx, size, rng, base, accent) {
   ctx.fillStyle = css(base);
   ctx.fillRect(0, 0, size, size);
   grain(ctx, size, rng, { amount: 0.05 });
-  // Many more rows than columns.
-  //
-  // The texture is square and the buildings it goes on are four times taller
-  // than they are wide, so a square grid comes out as windows four times
-  // taller than they are wide — which reads as a lift shaft, not a floor.
-  const cols = 8;
+  // More rows than columns: this covers a hundred and four metres up and
+  // twenty-six across. See TILE in World.
+  const cols = 16;
   const rows = 40;
   const w = size / cols;
   const hgt = size / rows;
   for (let y = 0; y < rows; y++) {
+    // Whole floors work late, and whole floors go home.
+    const late = rng.chance(0.22) ? 0.55 : 0.1;
     for (let x = 0; x < cols; x++) {
-      const lit = rng.chance(0.18);
+      const lit = rng.chance(late);
       ctx.fillStyle = lit ? css(accent) : 'rgba(0,0,0,0.5)';
       ctx.globalAlpha = lit ? rng.range(0.45, 0.95) : 1;
       ctx.fillRect(

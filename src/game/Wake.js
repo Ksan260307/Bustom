@@ -24,6 +24,13 @@ const STREAKS = 26;
 const EACH = 3;
 /** Points in a streak. About a third of a second of them. */
 const LENGTH = 22;
+/**
+ * Sheets off a blade, and what each is made of. They are wide and they
+ * swing, so they are laid several points to a picture, along the curve.
+ */
+const SHEETS = 6;
+const SHEET_STEPS = 3;
+const SHEET_LENGTH = 48;
 
 /** Ghosts standing at once, how long each lasts, and how far apart. */
 const GHOSTS = 5;
@@ -62,10 +69,11 @@ export class Wake {
     this.group.name = 'wake';
     scene.add(this.group);
     this.ghosts = true;
-    this.streaks = Array.from({ length: STREAKS }, () => {
-      const ribbon = new Ribbon(LENGTH);
+    this.streaks = Array.from({ length: STREAKS + SHEETS }, (_, i) => {
+      const sheet = i >= STREAKS;
+      const ribbon = new Ribbon(sheet ? SHEET_LENGTH : LENGTH);
       this.group.add(ribbon.mesh);
-      return { ribbon, robot: null, node: null, glow: 0 };
+      return { ribbon, sheet, robot: null, node: null, glow: 0, way: 0 };
     });
     this.shades = Array.from({ length: GHOSTS }, () => ({
       mat: ghostMaterial(), meshes: [], life: 0,
@@ -99,11 +107,12 @@ export class Wake {
         if (had >= EACH) break;
         if (Wake.lit(robot, node) < 0.12) continue;
         if (this.streaks.some((s) => s.robot === robot && s.node === node)) continue;
-        const free = this.streaks.find((s) => !s.robot);
-        if (!free) break;
+        const free = this.streaks.find((s) => !s.robot && s.sheet === !!node.bladeGlow);
+        if (!free) continue;
         free.robot = robot;
         free.node = node;
         free.glow = 0.05;
+        free.way = 0;
         this._place(free);
         free.ribbon.start(
           _at, robot.rig.energy ?? ENERGY.mine, node.part.size * 0.55,
@@ -125,21 +134,35 @@ export class Wake {
     (edge?.group ?? plate).getWorldPosition(_at);
   }
 
-  /** Half of the blade, out toward its point: the long way of its block. */
+  /**
+   * Half of the blade, out toward its point: the long way of its block.
+   *
+   * The bright line runs along the end the point is on, so `s.way` says
+   * which: whichever is further from what the block is mounted to. Settled
+   * once, as the sheet starts. Asked again every picture it changed its mind
+   * halfway through a swing and tied the sheet in a bow.
+   */
   static edge(s, out) {
     const host = s.robot.rig.nodes.get(s.node.part.parent);
     const size = host?.part.size ?? [0, 0.5, 0];
     const long = size.indexOf(Math.max(...size));
     out.set(0, 0, 0).setComponent(long, 1)
       .transformDirection((host?.group ?? s.node.plate).matrixWorld);
-    return out.multiplyScalar(size[long] / 2);
+    if (!s.way) {
+      const here = (host?.group ?? s.node.plate).matrixWorld.elements;
+      const hold = (s.robot.rig.nodes.get(host?.part.parent)?.group ?? s.robot.rig.root)
+        .matrixWorld.elements;
+      s.way = (here[12] - hold[12]) * out.x + (here[13] - hold[13]) * out.y
+        + (here[14] - hold[14]) * out.z < 0 ? -1 : 1;
+    }
+    return out.multiplyScalar((s.way * size[long]) / 2);
   }
 
   _lay(s) {
     const { at, along } = s.ribbon;
     this._place(s);
     if (s.node.bladeGlow) {
-      s.ribbon.push(_at, Wake.edge(s, _go), s.glow * 0.6);
+      s.ribbon.sweep(_at, Wake.edge(s, _go), s.glow * 0.95, SHEET_STEPS);
       return;
     }
     const n = at.array.length;

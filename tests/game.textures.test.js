@@ -22,6 +22,7 @@ function fakeCanvas() {
       }
       if (k === 'fillStyle' || k === 'strokeStyle' || k === 'lineWidth'
         || k === 'globalAlpha') return 0;
+      if (k === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
       return () => {};
     },
     set: () => true,

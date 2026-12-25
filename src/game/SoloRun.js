@@ -16,6 +16,7 @@
 
 import { Random } from '../core/Random.js';
 import { drawUpgrades, perksOf, tally } from './Upgrades.js';
+import { EQUIP } from '../core/constants.js';
 
 /** The opponents a wave is built from, in the order they get mixed in. */
 /**
@@ -70,62 +71,130 @@ export const REACH = {
  * the same way while every one of them had a different machine and a
  * different distance, which is variety spent on the axis nobody reads and
  * withheld from the one everybody does.
+ *
+ * ---- and which gun it turns up holding
+ *
+ * `gun` is written down because an opponent never changes weapon: whatever is
+ * in its hand when it arrives is the whole of what it shoots. That used to be
+ * "the first plate on the machine", which nobody had chosen — it was the order
+ * the parts happened to be bolted on. So rebuilding the twenty-four presets
+ * for their looks quietly re-armed the opposition. Measured, one at a time for
+ * a minute against something that keeps moving and never shoots back:
+ *
+ *   HAULER     sniper to spread, which stops at 49 m, on a machine that
+ *              stands at 90: 463 damage a minute to none at all
+ *   COLOSSUS   gatling to shield: 810 to none, from the biggest thing there is
+ *   TITAN      missiles to spread: 1183 to 56
+ *
+ * TURTLE had been holding up its shield since before any of that, and had
+ * never fired a shot in a run. It has the magnum it was given the magnum for.
+ *
+ * A preset may be rebuilt as often as anybody likes now. What this list says
+ * it fights with is what it fights with.
  */
 export const OPPONENTS = [
   // ---- tiny: fast, fragile, and they arrive in numbers
-  { preset: 'gnat', size: 'tiny', style: 'flyer', range: REACH.close, habit: 'steady', label: 'GNAT' },
-  { preset: 'mite', size: 'tiny', style: 'orbit', range: REACH.close, habit: 'steady', label: 'MITE' },
-  { preset: 'spark', size: 'tiny', style: 'flyer', range: REACH.close, habit: 'salvo', label: 'SPARK' },
-  { preset: 'tick', size: 'tiny', style: 'rusher', range: REACH.contact, habit: 'closer', label: 'TICK' },
   {
-    preset: 'quill', size: 'tiny', style: 'rusher', range: REACH.close, habit: 'peak',
-    label: 'QUILL',
+    preset: 'gnat', size: 'tiny', gun: EQUIP.SHOT,
+    style: 'flyer', range: REACH.close, habit: 'steady', label: 'GNAT',
+  },
+  {
+    preset: 'mite', size: 'tiny', gun: EQUIP.SHOT,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'MITE',
+  },
+  {
+    preset: 'spark', size: 'tiny', gun: EQUIP.LASER,
+    style: 'flyer', range: REACH.close, habit: 'salvo', label: 'SPARK',
+  },
+  {
+    preset: 'tick', size: 'tiny', gun: EQUIP.BLADE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'TICK',
+  },
+  {
+    preset: 'quill', size: 'tiny', gun: EQUIP.MAGNUM,
+    style: 'rusher', range: REACH.close, habit: 'peak', label: 'QUILL',
   },
 
   // ---- small
-  { preset: 'hopper', size: 'small', style: 'flyer', range: REACH.mid, habit: 'peak', label: 'POGO' },
-  { preset: 'dart', size: 'small', style: 'flyer', range: REACH.mid, habit: 'steady', label: 'DART' },
-  { preset: 'scarab', size: 'small', style: 'orbit', range: REACH.close, habit: 'steady', label: 'SCARAB' },
-  { preset: 'pip', size: 'small', style: 'orbit', range: REACH.far, habit: 'salvo', label: 'PIP' },
+  {
+    preset: 'hopper', size: 'small', gun: EQUIP.BEAM,
+    style: 'flyer', range: REACH.mid, habit: 'peak', label: 'POGO',
+  },
+  {
+    preset: 'dart', size: 'small', gun: EQUIP.BEAM,
+    style: 'flyer', range: REACH.mid, habit: 'steady', label: 'DART',
+  },
+  {
+    preset: 'scarab', size: 'small', gun: EQUIP.GATLING,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'SCARAB',
+  },
+  {
+    preset: 'pip', size: 'small', gun: EQUIP.SNIPER,
+    style: 'orbit', range: REACH.far, habit: 'salvo', label: 'PIP',
+  },
 
   // ---- large
   {
-    preset: 'anvil', size: 'large', style: 'rusher', range: REACH.close, habit: 'steady',
-    label: 'ANVIL',
+    preset: 'anvil', size: 'large', gun: EQUIP.BEAM,
+    style: 'rusher', range: REACH.close, habit: 'steady', label: 'ANVIL',
   },
   {
-    preset: 'myriapod', size: 'large', style: 'orbit', range: REACH.far, habit: 'salvo',
-    label: 'MYRIAPOD',
+    preset: 'myriapod', size: 'large', gun: EQUIP.MISSILE,
+    style: 'orbit', range: REACH.far, habit: 'salvo', label: 'MYRIAPOD',
   },
 
   // ---- medium: the scale everything else is read against
-  { preset: 'biped', size: 'medium', style: 'orbit', range: REACH.close, habit: 'steady', label: 'STRIDER' },
   {
-    preset: 'multileg', size: 'medium', style: 'rusher', range: REACH.contact, habit: 'closer',
-    label: 'CRAWLER',
+    preset: 'biped', size: 'medium', gun: EQUIP.LASER,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'STRIDER',
   },
-  { preset: 'bits', size: 'medium', style: 'flyer', range: REACH.mid, habit: 'salvo', label: 'FUNNEL' },
-  { preset: 'lance', size: 'medium', style: 'orbit', range: REACH.mid, habit: 'salvo', label: 'LANCE' },
-  { preset: 'turtle', size: 'medium', style: 'rusher', range: REACH.close, habit: 'steady', label: 'TURTLE' },
+  {
+    preset: 'multileg', size: 'medium', gun: EQUIP.MISSILE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'CRAWLER',
+  },
+  {
+    preset: 'bits', size: 'medium', gun: EQUIP.BEAM,
+    style: 'flyer', range: REACH.mid, habit: 'salvo', label: 'FUNNEL',
+  },
+  {
+    preset: 'lance', size: 'medium', gun: EQUIP.SNIPER,
+    style: 'orbit', range: REACH.mid, habit: 'salvo', label: 'LANCE',
+  },
+  {
+    preset: 'turtle', size: 'medium', gun: EQUIP.MAGNUM,
+    style: 'rusher', range: REACH.close, habit: 'steady', label: 'TURTLE',
+  },
 
   // ---- large: it looks down at you
-  { preset: 'titan', size: 'large', style: 'rusher', range: REACH.close, habit: 'steady', label: 'TITAN' },
-  { preset: 'spider', size: 'large', style: 'rusher', range: REACH.contact, habit: 'closer', label: 'SPIDER' },
-  { preset: 'hauler', size: 'large', style: 'flyer', range: REACH.far, habit: 'salvo', label: 'HAULER' },
-  { preset: 'wyvern', size: 'large', style: 'flyer', range: REACH.mid, habit: 'peak', label: 'WYVERN' },
+  {
+    preset: 'titan', size: 'large', gun: EQUIP.MISSILE,
+    style: 'rusher', range: REACH.close, habit: 'steady', label: 'TITAN',
+  },
+  {
+    preset: 'spider', size: 'large', gun: EQUIP.MISSILE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'SPIDER',
+  },
+  {
+    preset: 'hauler', size: 'large', gun: EQUIP.SNIPER,
+    style: 'flyer', range: REACH.far, habit: 'salvo', label: 'HAULER',
+  },
+  {
+    preset: 'wyvern', size: 'large', gun: EQUIP.BEAM,
+    style: 'flyer', range: REACH.mid, habit: 'peak', label: 'WYVERN',
+  },
 
   // ---- huge: one of these IS the wave
   {
-    preset: 'colossus', size: 'huge', style: 'orbit', range: REACH.close, habit: 'salvo',
-    label: 'COLOSSUS',
+    preset: 'colossus', size: 'huge', gun: EQUIP.GATLING,
+    style: 'orbit', range: REACH.close, habit: 'salvo', label: 'COLOSSUS',
   },
   {
-    preset: 'leviathan', size: 'huge', style: 'rusher', range: REACH.mid, habit: 'closer',
-    label: 'LEVIATHAN',
+    preset: 'leviathan', size: 'huge', gun: EQUIP.MISSILE,
+    style: 'rusher', range: REACH.mid, habit: 'closer', label: 'LEVIATHAN',
   },
   {
-    preset: 'fortress', size: 'huge', style: 'orbit', range: REACH.far, habit: 'salvo',
-    label: 'FORTRESS',
+    preset: 'fortress', size: 'huge', gun: EQUIP.BEAM,
+    style: 'orbit', range: REACH.far, habit: 'salvo', label: 'FORTRESS',
   },
 ];
 

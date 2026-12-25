@@ -63,6 +63,8 @@ export class VoxelBlock {
     this._geometry = null;
     this._paletteVersion = -1;
     this._pristineFor = null;
+    /** What a rig last drew it as, if that was not its cells. See Rig._carvedFor. */
+    this.worn = null;
 
     if (old && resample) this._resampleFrom(old);
     return this;
@@ -149,6 +151,73 @@ export class VoxelBlock {
     return this;
   }
 
+  /**
+   * Left for right.
+   * @returns {boolean} false for one that is the same either way, and which
+   *   is still whatever it was drawn as
+   */
+  flipX() {
+    const { n, data } = this;
+    let odd = false;
+    for (let row = 0; row < data.length; row += n) {
+      for (let x = 0; x < n >> 1; x++) {
+        const a = data[row + x];
+        const b = data[row + n - 1 - x];
+        if (a === b) continue;
+        data[row + x] = b;
+        data[row + n - 1 - x] = a;
+        odd = true;
+      }
+    }
+    if (odd) this.markAllDirty();
+    return odd;
+  }
+
+  /**
+   * The first solid cell along a line, and which face of it the line came in
+   * by. Both ends of the question are in the block's own 0..1.
+   *
+   * Asked of the grid and not of what is on screen, which is a plate that
+   * runs past the corners of the cells under it and stops short of others.
+   *
+   * @param {number[]} from
+   * @param {number[]} along any length
+   * @returns {{x:number, y:number, z:number, axis:number, dir:number}|null}
+   */
+  firstAlong(from, along) {
+    const { n } = this;
+    // In at the box, out of it again, and by which side it came in.
+    let near = 0;
+    let far = Infinity;
+    let axis = -1;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(along[a]) < 1e-12) {
+        if (from[a] < 0 || from[a] > 1) return null;
+        continue;
+      }
+      const ends = [(0 - from[a]) / along[a], (1 - from[a]) / along[a]];
+      const [enter, leave] = ends[0] < ends[1] ? ends : ends.reverse();
+      if (enter > near) { near = enter; axis = a; }
+      far = Math.min(far, leave);
+    }
+    if (near >= far) return null;
+    const at = from.map((v, a) => Math.max(0, Math.min(n - 1, Math.floor((v + along[a] * near) * n))));
+    const step = along.map(Math.sign);
+    const each = along.map((v) => (v ? Math.abs(1 / (v * n)) : Infinity));
+    const next = along.map((v, a) => (v ? ((at[a] + (v > 0 ? 1 : 0)) / n - from[a]) / v : Infinity));
+    for (;;) {
+      if (this.data[this.index(at[0], at[1], at[2])]) {
+        // From inside it: the face looking back at whoever is asking.
+        if (axis < 0) axis = along.reduce((m, v, a) => (Math.abs(v) > Math.abs(along[m]) ? a : m), 0);
+        return { x: at[0], y: at[1], z: at[2], axis, dir: -step[axis] };
+      }
+      axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
+      at[axis] += step[axis];
+      if (at[axis] < 0 || at[axis] >= n) return null;
+      next[axis] += each[axis];
+    }
+  }
+
   index(x, y, z) { return x + y * this.n + z * this.n * this.n; }
 
   inBounds(x, y, z) {
@@ -191,6 +260,7 @@ export class VoxelBlock {
     this._geometry = null;
     this._pristineFor = null;
     this._cut = null;
+    this.worn = null;
   }
 
   markAllDirty() {
@@ -198,6 +268,7 @@ export class VoxelBlock {
     this._geometry = null;
     this._pristineFor = null;
     this._cut = null;
+    this.worn = null;
   }
 
   // ---------------------------------------------------------- bulk ops
@@ -784,6 +855,7 @@ export class VoxelBlock {
     b.solid = this.solid;
     b.markAllDirty();
     b._cut = this._cut;
+    b.worn = this.worn;
     return b;
   }
 }

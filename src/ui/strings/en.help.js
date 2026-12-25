@@ -67,7 +67,7 @@ export const HELP = {
     'Add blocks with “Block” on the left, and bones with “Leg” and the rest',
   '「装備プレート」で武器やブーストを貼る（ブーストが無いとダッシュできません）':
     'Stick weapons and boosters on with “Plates” — without a booster you cannot dash',
-  '右上の「テスト」で試し撃ち、慣れたら「ソロプレイ」へ':
+  '右上の「TEST FIELD」で試し撃ち、慣れたら「ソロプレイ」へ':
     'Try it with “Test” at the top right, then go to Solo when it feels right',
 
   '覚えておくと楽なこと': 'Worth knowing early',
@@ -170,8 +170,8 @@ export const HELP = {
 
   'ブロックの形は {0} 種類': 'There are {0} block shapes',
   '「ブロック」ツールの「形」で選んでから置くか、': 'Pick one under “Shape” in the Block tool before placing, or ',
-  '置いたブロックを選んでインスペクタの「形」で後から変えられます。':
-    'select a placed block and change it under “Shape” in the inspector.',
+  '置いたブロックを選んで、右の「選んだパーツ」の「形」で後から変えられます。':
+    'select a placed block and change it under “Selected part”, “Shape”.',
   '知っておくと便利': 'Worth knowing',
   '寸法で伸びる': 'They stretch',
   '球を平たいブロックに入れれば楕円、円柱を潰せば板になります':
@@ -211,7 +211,7 @@ export const HELP = {
     'The leg bone past it. A little lag and the shin swings',
   'カスタムボーンで軸「ひねり」、駆動ソース「歩調」':
     'A custom bone, axis “Twist”, driven by “Stride”',
-  'インスペクタに ': 'The inspector has one-click ',
+  '「選んだパーツ」に ': '“Selected part” has one-click ',
   '肩 / 股関節 / しなり / 固定': 'Shoulder / Hip / Whip / Fixed',
   ' のワンクリック設定があります。': ' settings.',
 
@@ -284,16 +284,16 @@ export const HELP = {
   'サークル': 'Ring',
   '貼った場所を中心に円線が出ます。下に詳しく': 'Draws a ring around where it sits — more below',
   'ブレード': 'Blade',
-  '貼ったブロックが光り、触れた相手を削ります。持続中はENを消費':
-    'The block lights up and cuts what it touches. Drains energy while it is lit',
+  '貼ったブロックが刃になり、近くの相手へ踏み込んで斬ります。押し続けると4連撃。出している間はENを消費':
+    'The block becomes the edge, and the machine goes in to whoever is near. Hold for four cuts. Drains energy while it is out',
   'グラビティとフロートは正反対なので、同時には付けられません。':
     'Gravity and Float are opposites, so they cannot both be fitted.',
 
   'サークルは「線に触れているもの」を回す': 'A ring turns whatever touches its line',
   '回したいパーツを先に置いてから貼れば、半径は自動で合います。':
     'Place what you want turned first and the radius matches it on its own.',
-  '向き・回転方向・半径はインスペクタで変えられます。円線は編集画面だけの表示です。':
-    'Facing, direction and radius are in the inspector. The line is drawn on the bench only.',
+  '向き・回転方向・半径は「選んだパーツ」で変えられます。円線は編集画面だけの表示です。':
+    'Facing, direction and radius are under “Selected part”. The line is drawn on the bench only.',
   '回る': 'Turns',
   '円線に触れているパーツ（別のブロックに付いていても構いません）':
     'Anything touching the ring line — it can hang from a different block',
