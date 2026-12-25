@@ -63,6 +63,43 @@ describe('portraits', () => {
     expect(s.shoot).toHaveBeenCalledTimes(1);
   });
 
+  it('builds nothing until it is its turn, and waits for what has to be unpacked', async () => {
+    const s = studio();
+    const make = vi.fn(() => ({ name: 'BUILT' }));
+    const built = canvas();
+    const packed = canvas();
+    s.request(async () => ({ name: 'UNPACKED' }), packed, 'slot');
+    s.request(make, built, 'preset');
+    expect(make).not.toHaveBeenCalled();
+    s.tick();
+    expect(built.shown, 'one still being unpacked holds nobody up').toBe('BUILT');
+    await null;
+    await null;
+    s.tick();
+    expect(packed.shown).toBe('UNPACKED');
+    // Remembered by the name it was asked for under, and not built again.
+    const again = canvas();
+    s.request(make, again, 'preset');
+    expect(again.shown).toBe('BUILT');
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out one that cannot be read, and goes on to the next', async () => {
+    const s = studio();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const good = canvas();
+    s.request(() => { throw new Error('no'); }, canvas(), 'a');
+    s.request(() => Promise.reject(new Error('no')), canvas(), 'b');
+    s.request({ name: 'GOOD' }, good);
+    s.tick();
+    await null;
+    expect(good.shown).toBe('GOOD');
+    s.shoot = () => { throw new Error('no such shape'); };
+    s.request({ name: 'BAD' }, canvas());
+    expect(() => s.tick()).not.toThrow();
+    warn.mockRestore();
+  });
+
   it('does not keep them for ever', () => {
     const s = studio();
     for (let i = 0; i < 120; i++) { s.request({ name: `M${i}` }, canvas()); s.tick(); }

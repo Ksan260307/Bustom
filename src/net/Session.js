@@ -1,10 +1,30 @@
 import { Lockstep } from './Lockstep.js';
 import { InputFrame } from './InputFrame.js';
 import { normaliseRules, DEFAULT_RULES } from '../game/Match.js';
+import { balanceStamp } from '../core/constants.js';
 import { t } from '../ui/i18n.js';
 
 /** How many machines one fight will hold. */
 export const MAX_PLAYERS = 4;
+
+/**
+ * How long a fight stands still for somebody, in sixtieths of a second.
+ *
+ * Counted in turns at `pump` rather than off a clock, so a computer that has
+ * been asleep itself does not wake up and blame everybody else for it.
+ *
+ * Ten seconds is long enough for a router to come back and about as long as
+ * anybody will look at a picture that is not moving. It is thirty before the
+ * first press: four machines and an arena take a slow computer a while to
+ * build, and it says nothing until it has. Four copies of the game starting
+ * at once on an N100 took nine.
+ */
+const PATIENCE = 10 * 60;
+const PATIENCE_TO_BEGIN = 30 * 60;
+/** More of it for another guest, who is the host's to hang up on. */
+const PATIENCE_WITH_HOST = 5 * 60;
+/** And how long before saying so. A hitch is over before it can be read. */
+const PATIENCE_SAID = 2 * 60;
 
 /** What a session is doing, in the order it does it. */
 export const PHASE = {
@@ -36,15 +56,31 @@ export class Session {
    * @param isHost who settles the seed and the roster.
    * @param name what to call us in the lobby.
    * @param delay steps of input delay; see Lockstep.
+   * @param version which fight this build computes; see `balanceStamp`.
    */
   constructor({
     transport, isHost = false, name = 'PLAYER', delay = 3, machine = null, rules = null,
+    version = balanceStamp(),
   } = {}) {
     this.transport = transport;
     this.isHost = isHost;
     this.id = transport?.id ?? 'local';
+    /**
+     * Whose room it is. A guest learns it from whoever sends the roster, or
+     * already knows, where there is only one it could be connected to.
+     */
+    this.hostId = isHost ? this.id : transport?.peer ?? null;
     this.phase = PHASE.LOBBY;
     this.delay = delay;
+    /**
+     * Said at the door, in both directions, and the same or no fight.
+     *
+     * Two builds that shove a machine by different amounts are two fights.
+     * Nothing asked, so they were let in, and a second into the first round
+     * it stopped and said the fights had drifted apart — which is true and
+     * tells nobody that one of them needs the newer game.
+     */
+    this.version = version;
 
     /** id -> { id, name, machine, ready }. The roster, in join order. */
     this.players = new Map();
@@ -61,21 +97,29 @@ export class Session {
     /** The agreed player order. Everything indexed by player uses THIS. */
     this.order = [];
     this.net = null;
+    /** How long the fight has been standing at this step. */
+    this._waited = 0;
     /** Anything worth saying to the person watching. */
     this.notice = '';
     this.onPhase = () => {};
     this.onRoster = () => {};
     this.onNotice = () => {};
+    /** We are out of the room before anything started, and this is why. */
+    this.onRefused = () => {};
 
     this._off = transport?.onMessage((from, msg) => this._receive(from, msg));
-    if (!this.isHost) this._say({ t: 'hello', name, machine });
+    if (!this.isHost) this._say({ t: 'hello', name, machine, v: version });
   }
 
   get me() { return this.players.get(this.id); }
   get roster() { return [...this.players.values()]; }
   get full() { return this.players.size >= MAX_PLAYERS; }
   get everyoneReady() {
-    return this.players.size >= 2 && this.roster.every((p) => p.ready);
+    // Everybody who is connected, whether or not they have said so yet. Three
+    // out of the queue are ready as soon as they arrive, and it would begin
+    // with the first two.
+    return this.players.size >= 2 && this.players.size > (this.transport?.others ?? 0)
+      && this.roster.every((p) => p.ready);
   }
 
   _say(msg) { this.transport?.send(msg); return this; }
@@ -91,6 +135,19 @@ export class Session {
     this.phase = p;
     this.onPhase(p);
     return this;
+  }
+
+  /** Out again, before it ever started. */
+  _out(why) {
+    this._notify(why);
+    this.close();
+    this.onRefused(why);
+    return this;
+  }
+
+  /** The room is running a different fight from ours. */
+  _turnedAway() {
+    return this._out(t('ゲームのバージョンが違うので入れません。全員で同じ版にそろえてください'));
   }
 
   /**
@@ -172,7 +229,71 @@ export class Session {
       const d = this.net.desync;
       this._notify(t('同期がずれました（{0}歩目）', [d.tick]));
     }
+    this._wait(ran);
     return ran;
+  }
+
+  /**
+   * Stand at a step for so long, and then go on without whoever it is.
+   *
+   * Leaving is something a connection says. A pulled plug, a dead router and
+   * a computer that has gone to sleep say nothing: the socket stays open and
+   * the fight stood there for as long as anybody would look at it.
+   *
+   * Who it is needs no asking. Everybody who is still there has sent their
+   * presses well ahead of this step, so only the one who is not is missing.
+   */
+  _wait(ran) {
+    const late = ran || this.phase !== PHASE.FIGHT ? [] : this.net.waitingOn();
+    if (!late.length) { this._waited = 0; return this; }
+    this._waited++;
+    /*
+     * Where the host passes everything on, only the host hangs up on anybody.
+     * What the rest have heard is what it passed on before it did, so there is
+     * nobody who has played a press that the others never got.
+     *
+     * A guest gives it a moment to. If it has not, then it is the host that
+     * has gone, with the last of what it had to pass on still in its hands.
+     */
+    const ours = this.isHost || !this.transport?.star;
+    const left = (this.net.tick > this.delay ? PATIENCE : PATIENCE_TO_BEGIN)
+      + (ours || late.includes(this.hostId) ? 0 : PATIENCE_WITH_HOST) - this._waited;
+    if (left > 0) {
+      // Counting, so it can be told from a game that has hung.
+      if (this._waited >= PATIENCE_SAID && left % 60 === 0) {
+        this._notify(t('{0}から応答がありません。あと{1}秒待ちます',
+          [late.map((id) => this.players.get(id)?.name ?? id).join('・'), left / 60]));
+      }
+      return this;
+    }
+    this._waited = 0;
+    // All of them at once is not all of them. It is us.
+    if (!ours || this.roster.every((p) => p.id === this.id || !p.here || late.includes(p.id))) {
+      return this._cutOff(t('通信が切れたので、残りはCPUが引き継ぎます'));
+    }
+    // Hung up on, and from there it is somebody leaving, which everybody
+    // already takes from the same step.
+    for (const id of late) this.transport.hangUp(id);
+    return this;
+  }
+
+  /**
+   * On our own from here, against the computer.
+   *
+   * And hung up, both ways. The rest may be able to hear us yet, or again in
+   * a moment, and what they would hear is a different fight.
+   */
+  _cutOff(why) {
+    for (const p of this.roster) {
+      if (p.id === this.id) continue;
+      p.here = false;
+      if (this.net && !this.net.dropped.has(p.id)) this.net.drop(p.id, this.net.firstMissing(p.id));
+    }
+    this._say({ t: 'bye' });
+    this.transport?.close();
+    this.onRoster(this.roster);
+    if (this.phase === PHASE.FIGHT) this._notify(why);
+    return this;
   }
 
   /** Publish our fingerprint of the fight so far. */
@@ -192,11 +313,26 @@ export class Session {
    * about the state of the fight, because nothing has to — the fight is
    * computed, not received.
    */
+  /**
+   * Counted out already, and heard from again: a line that has come back, with
+   * everything they said meanwhile. It is about a fight of their own by now.
+   */
+  _isOut(id) { return this.players.get(id)?.here === false; }
+
   _receive(from, msg) {
     if (!msg || typeof msg !== 'object') return;
     switch (msg.t) {
       case 'hello': {
         if (this.phase !== PHASE.LOBBY) return;
+        if (msg.v !== this.version) {
+          // Everybody hears a hello and everybody leaves this one off the
+          // list. Only the host says so, or it would be told three times.
+          if (!this.isHost) return;
+          this._say({ t: 'refused', who: from });
+          this._notify(t('{0}はゲームのバージョンが違うので入れません',
+            [String(msg.name ?? 'PLAYER').slice(0, 16)]));
+          return;
+        }
         if (!this.players.has(from) && this.players.size < MAX_PLAYERS) {
           this.players.set(from, {
             id: from, name: String(msg.name ?? 'PLAYER').slice(0, 16),
@@ -204,12 +340,21 @@ export class Session {
           });
         }
         // The host is the one who knows the whole room, so it answers.
-        if (this.isHost) this._say({ t: 'roster', roster: this._rosterWire() });
+        if (this.isHost) this._say({ t: 'roster', roster: this._rosterWire(), v: this.version });
         this.onRoster(this.roster);
+        return;
+      }
+      case 'refused': {
+        if (this.phase !== PHASE.LOBBY || this.isHost || msg.who !== this.id) return;
+        this._turnedAway();
         return;
       }
       case 'roster': {
         if (this.phase !== PHASE.LOBBY || this.isHost) return;
+        // A host from before anybody asked lets us in without a word, so the
+        // one who notices has to be us.
+        if (msg.v !== this.version) { this._turnedAway(); return; }
+        this.hostId = from;
         for (const p of msg.roster ?? []) {
           if (p.id === this.id) continue;
           const was = this.players.get(p.id);
@@ -256,6 +401,7 @@ export class Session {
         return;
       }
       case 'h': {
+        if (this._isOut(from)) return;
         const bad = this.net?.reportHash(from, msg.k | 0, msg.v);
         if (bad) {
           this._setPhase(PHASE.BROKEN);
@@ -272,7 +418,9 @@ export class Session {
         // clients that each pick their own would fork the fight.
         const at = msg.k | 0;
         const who = String(msg.who ?? '');
-        if (!this.players.has(who)) return;
+        if (this._isOut(from) || !this.players.has(who)) return;
+        // Us. They have gone on without us, and it is too late to say no.
+        if (who === this.id) { this._cutOff(t('通信が切れたので、残りはCPUが引き継ぎます')); return; }
         const p2 = this.players.get(who);
         if (p2) p2.here = false;
         this.net?.drop(who, at);
@@ -293,7 +441,43 @@ export class Session {
    */
   leave(id) {
     const p = this.players.get(id);
-    if (p) p.here = false;
+    // Only the host can start it, so without one there is nothing to wait for.
+    if (this.phase === PHASE.LOBBY && id === this.hostId) {
+      return this._out(t('部屋を作った人が抜けたので、部屋が閉じました'));
+    }
+    // Never in the room: turned away at the door, or gone before they had said
+    // who they were. Nobody has lost an opponent and there is no machine to
+    // hand on, but it may still have been only them that we were waiting for.
+    if (!p) return this._maybeStart();
+    const who = p.name ?? t('相手');
+    if (this.phase === PHASE.LOBBY) {
+      /*
+       * Off the list altogether, there being no machine of theirs to stand
+       * anywhere yet. Kept on it, somebody who had not said they were ready
+       * never would, and nobody else could start; somebody who had was given
+       * a seat; and either way the place was not free for anybody, them
+       * included.
+       */
+      this.players.delete(id);
+      this._notify(t('{0}が抜けました', [who]));
+      this.onRoster(this.roster);
+      // It may have been only them everybody was waiting for.
+      return this._maybeStart();
+    }
+    /*
+     * And with the host, everybody we only heard through it.
+     *
+     * They are still playing, and there is no way left to hear them do it.
+     * Waiting for them was waiting for ever: with three on a LAN and the host
+     * gone, the two who stayed got one more step in and stood there. Each of
+     * them plays on against the computer instead, in a fight of their own.
+     */
+    if (id === this.hostId && this.transport?.star) {
+      return this._cutOff(this.players.size > 2
+        ? t('部屋を作った人が抜けたので、残りはCPUが引き継ぎます')
+        : t('{0}が抜けました（CPUが引き継ぎます）', [who]));
+    }
+    p.here = false;
     /*
      * Which step they stopped on, decided by ONE of us.
      *
@@ -304,11 +488,15 @@ export class Session {
      * here — a rule everybody can apply without asking anyone.
      *
      * Everybody else waits to be told, and takes the step they are given.
+     *
+     * Everybody who has gone, not only this one: whose place it was to say so
+     * may be who has just left, with the last one not yet called.
      */
-    if (this.net && this.callsIt(id)) {
-      const at = this.net.firstMissing(id);
-      this.net.drop(id, at);
-      this._say({ t: 'gone', who: id, k: at });
+    for (const q of this.net ? this.roster : []) {
+      if (q.here || this.net.dropped.has(q.id) || !this.callsIt(q.id)) continue;
+      const at = this.net.firstMissing(q.id);
+      this.net.drop(q.id, at);
+      this._say({ t: 'gone', who: q.id, k: at });
     }
     this.onRoster(this.roster);
     /*
@@ -324,10 +512,8 @@ export class Session {
      * nobody left to watch it.
      */
     if (this.phase === PHASE.FIGHT) {
-      this._notify(t('{0}が抜けました（CPUが引き継ぎます）', [p?.name ?? t('相手')]));
+      this._notify(t('{0}が抜けました（CPUが引き継ぎます）', [who]));
       if (!this.roster.some((x) => x.here)) this._setPhase(PHASE.OVER);
-    } else if (this.phase === PHASE.LOBBY && !this.roster.some((x) => x.here && x.id !== this.id)) {
-      this._notify(t('相手が抜けました'));
     }
     return this;
   }

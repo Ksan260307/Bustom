@@ -70,12 +70,6 @@ export const EDITOR2 = {
   'ボーン': 'Bone',
   'プレート': 'Plate',
   '{0} / 第{1}階層 / {2}': '{0} / level {1} / {2}',
-  'パーツをクリックで選択、Ctrl+クリックで複数選択。':
-    'Click a part to select it, Ctrl+click for more than one.',
-  'ギズモを掴めば任意の位置に動かせます（空中に浮かせてもOK）。':
-    'Grab the gizmo to put it anywhere — floating in mid-air is fine.',
-  '設置は、面をクリックでぴったり／何もない所をクリックで浮遊配置。':
-    'Click a face to sit flush against it; click empty space to float it.',
   '{0} パーツ選択中': '{0} selected',
   連結先: 'Parent',
   選択解除: 'Deselect',
@@ -172,7 +166,6 @@ export const EDITOR2 = {
     'Not on the core — that would turn the whole machine.',
 
   // ---- sculpt read-out
-  '形: {0} {1}': 'Shape: {0} {1}',
   中身: 'Solid',
   '{0}% 充填': '{0}% filled',
   全塗り: 'Paint all',

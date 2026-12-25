@@ -3,9 +3,11 @@ import { World } from './World.js';
 import { DEFAULT_ARENA, getArena } from './Arenas.js';
 import { Robot, SimpleAI, HABITS } from './Robot.js';
 import { Projectiles } from './Weapons.js';
+import { pressApart } from './Contact.js';
 import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
 import { Wake } from './Wake.js';
+import { Barriers } from './Barrier.js';
 import { FOOTFALL } from '../anim/Animator.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
@@ -14,7 +16,7 @@ import { Random, seedFromClock } from '../core/Random.js';
 import { CameraDynamics } from '../zmf/CameraDynamics.js';
 import { PRESETS } from '../core/Assembly.js';
 import { clamp, clamp01 } from '../zmf/math.js';
-import { InputFrame, FrameInput } from '../net/InputFrame.js';
+import { InputFrame, FrameInput, LET_GO } from '../net/InputFrame.js';
 import { hashFight } from '../net/StateHash.js';
 import { Recorder } from './Replay.js';
 import { ARENA_AIR } from './Kit.js';
@@ -110,6 +112,15 @@ const REGULARS = [
 const POSE_NEAR = 26;
 const POSE_FAR = 55;
 
+/** Damage in one go that is as hard as a hit is made to feel. */
+const HEAVY_BLOW = 55;
+
+/** The colour of what comes off a machine when it is hit. Asked for once. */
+function armourOf(robot) {
+  robot.armour ??= robot.assembly.palette.get(robot.assembly.core?.vox?.mainColor?.() ?? 0);
+  return robot.armour;
+}
+
 /**
  * How fast travelling cover moves for somebody who asked for less motion.
  *
@@ -118,6 +129,18 @@ const POSE_FAR = 55;
  * simply takes three times as long about it.
  */
 const MOVER_CALM = 1 / 3;
+
+/**
+ * What one machine is holding on to: a lock, one it is still reaching for,
+ * and the wait on its built-in gun.
+ *
+ * One each. There was one set for the whole field, and it was whoever's was
+ * at the keyboard: in a match every computer knew about one lock, its own,
+ * and a lock steers the machine and aims its guns. Two people locking on
+ * were two different fights from the next step, and the session called it
+ * off a second later.
+ */
+const holding = () => ({ lock: null, locking: null, cooldown: 0 });
 
 export class FieldScene {
   constructor({ renderer, hudCanvas, input, feedback, post = null }) {
@@ -176,8 +199,16 @@ export class FieldScene {
     this.netSeats = [];
     /** One frame-driven input per seat, the local one included. */
     this.netInputs = [];
+    /** What each seat has locked. See `holding`. */
+    this.netHolds = [];
+    /** And what this screen's own machine has: its seat's, in a match. */
+    this.hold = holding();
     /** This step's presses, while a networked step is running. */
     this.netFrames = null;
+    /** The seats nobody is at any more, as of that step. */
+    this.netGone = [];
+    /** A change of lock that has not gone out yet. See `netAdvance`. */
+    this._pick = 0;
     /** The match being fought: rounds, clock and score. */
     this.match = null;
     /**
@@ -220,11 +251,11 @@ export class FieldScene {
      * deciding who comes back and simply reports what happened.
      */
     this.director = null;
-    this.lock = null;
     this.tracers = [];
-    this.fireCooldown = 0;
     /** Decaying kick from landing a shot, folded into the feedback bus. */
     this.hitPulse = 0;
+    /** Seconds since the picture last stopped on a hit. */
+    this.sinceHeld = 1;
     /**
      * Two streams, deliberately. `random` decides anything the fight
      * depends on — where a machine dodges, where a pellet goes — so a match
@@ -237,7 +268,6 @@ export class FieldScene {
     this.visualRandom = new Random(this.seed ^ 0x5bf03635);
     /** Real time owed to the read-out, which redraws on its own slower beat. */
     this.hudBank = 0;
-    this.shieldBubbles = new Map();
     this.time = 0;
     this.active = false;
     this.paused = false;
@@ -252,6 +282,7 @@ export class FieldScene {
     this.effects = new Effects(this.scene, this.world, { random: this.visualRandom });
     /** Light off the thrusters and blades, laid down once a frame. */
     this.wake = new Wake(this.scene);
+    this.barriers = new Barriers(this.scene);
     /** How fast the fight's clock is being let run. Read by App.frame. */
     this.tempo = new Tempo();
     /**
@@ -262,12 +293,23 @@ export class FieldScene {
     this._dustBank = new WeakMap();
     /** Machines waiting to be put back together: { robot, at }. */
     this.pendingRespawns = [];
-    /** A lock being reached for, but not yet made. */
-    this.locking = null;
   }
 
   /** Seconds a wreck lies on the field before the machine comes back. */
   static get RESPAWN_DELAY() { return 2.6; }
+
+  /** The lock on this screen's own machine, and one being reached for. */
+  get lock() { return this.hold.lock; }
+
+  get locking() { return this.hold.locking; }
+
+  /** Whether this is a fight between people, or a recording of one. */
+  get seated() { return this.netSeats.length > 0; }
+
+  /** Whose fight is on the screen, and what they are holding on to. */
+  get watched() { return this.netSeats[this.watching] ?? this.player; }
+
+  get watchedHold() { return this.netHolds[this.watching] ?? this.hold; }
 
   // ---------------------------------------------------------- lifecycle
 
@@ -289,20 +331,23 @@ export class FieldScene {
    * @param localSeat which of them is the person at this keyboard.
    */
   setNetplay(session, builds = [], localSeat = 0) {
+    this._endMatch();
     this.netplay = session;
-    this.netFrames = null;
-    if (!session) {
-      this.netSeats = [];
-      this.netInputs = [];
-      return this;
-    }
+    this._paceCover();
+    if (!session) return this;
 
-    this.setDirector(null);
+    // Nobody in charge, and nobody else about. This asked for the practice
+    // field first, which put its three opponents out, and then emptied the
+    // field BEFORE the machine at this seat was loaded — and a machine loaded
+    // onto an empty field gets three opponents. They stood in the match on
+    // that one computer, and drew from the fight's own numbers while they did.
+    //
+    // Their heads stay with them on the shelf: without one, a practice
+    // opponent is a statue the next time it is wanted.
+    this.director = null;
     this.retireEnemies();
-    this.ais.length = 0;
+    this._toBuild.length = 0;
 
-    this.netSeats = [];
-    this.netInputs = [];
     for (let i = 0; i < builds.length; i++) {
       if (i === localSeat) {
         this.load(builds[i]);
@@ -320,8 +365,10 @@ export class FieldScene {
       // not tidiness: a player who acted on their own raw mouse while
       // everybody else acted on the rounded copy of it would have forked
       // the fight on the first step.
-      this.netInputs.push(new FrameInput(this.input.profile));
+      this.netInputs.push(new FrameInput());
+      this.netHolds.push(holding());
     }
+    this.hold = this.netHolds[localSeat] ?? this.hold;
 
     // Corners by seat number, so every client agrees about who is where.
     // Which seat each machine is, on the machine itself. The read-out
@@ -336,6 +383,12 @@ export class FieldScene {
       r.side = seat;
     });
 
+    // From the agreed number, and here rather than before the machines were
+    // built: whatever this computer had been doing — a run with a wave still
+    // on order, a practice field with a wreck on it — draws a different count
+    // of numbers on the way out, and everything after that is a fork.
+    this._rewind(session.seed ?? this.seed);
+
     for (let i = 0; i < this.netSeats.length; i++) {
       const r = this.netSeats[i];
       const lift = Math.max(0.5, -r.rig.restLowestY);
@@ -344,9 +397,43 @@ export class FieldScene {
     this.playerCorner = localSeat;
     this.localSeat = localSeat;
     this.watching = localSeat;
-    this.taken.clear();
     this.match = new Match(session.rules, this.netSeats.length);
-    this.cameraRig.snap(this.player.position, this.player.body.forward);
+    if (this.player) this.cameraRig.snap(this.player.position, this.player.body.forward);
+    return this;
+  }
+
+  /**
+   * Nobody else on the field any more.
+   *
+   * Their machines were built for the match and go with it. They used to be
+   * left standing in the practice field, with the score of the match still up
+   * over it.
+   */
+  _endMatch() {
+    if (this.netSeats.length) {
+      // The wreckage borrows a rig's geometry, so it cannot outlive the rig.
+      this.projectiles.clear();
+      this.debris.clear();
+      this.effects.clear();
+      this.wake.clear();
+      this._release();
+      const seats = new Set(this.netSeats);
+      this.enemies = this.enemies.filter((e) => !seats.has(e));
+      this.ais = this.ais.filter((a) => !seats.has(a.robot));
+      seats.delete(this.player);
+      for (const r of seats) r.dispose();
+    }
+    this.netSeats = [];
+    this.netInputs = [];
+    this.netHolds = [];
+    this.hold = holding();
+    this.netFrames = null;
+    this.netGone = [];
+    this._pick = 0;
+    this.taken.clear();
+    this.match = null;
+    this.localSeat = 0;
+    this.watching = 0;
     return this;
   }
 
@@ -393,11 +480,13 @@ export class FieldScene {
    * recording rather than off a socket.
    */
   setReplay(replay, builds = []) {
+    const was = this.replay;
     this.replay = replay;
-    if (!replay) return this;
+    if (!replay) return was ? this.setNetplay(null) : this;
     // A replay has no local player, so seat 0 is what the camera follows
     // until the viewer says otherwise.
     this.setNetplay({
+      seed: replay.seed,
       rules: replay.rules,
       order: replay.order,
       id: replay.order[0],
@@ -406,7 +495,6 @@ export class FieldScene {
     // `setNetplay` leaves the session in place; a replay is not one, and
     // netAdvance checks for the replay first anyway.
     this.netplay = null;
-    this.watching = 0;
     return this;
   }
 
@@ -428,14 +516,16 @@ export class FieldScene {
     const robot = this.netSeats[seat];
     if (!robot) return this;
     this.taken.add(seat);
-    if (robot !== this.player) {
-      // Middling everything: this is somebody's machine being kept in the
-      // fight, not a designed opponent, and a stand-in that suddenly plays
-      // like an ace is a worse surprise than one that stands still.
-      this.ais.push(new SimpleAI(robot, {
-        style: 'orbit', range: 26, aggression: 0.8, habit: 'steady',
-      }));
-    }
+    this._release(robot, this.netHolds[seat]);
+    // Middling everything: this is somebody's machine being kept in the
+    // fight, not a designed opponent, and a stand-in that suddenly plays
+    // like an ace is a worse surprise than one that stands still.
+    //
+    // Seat 0 as well, which in a recording is what the camera starts on: the
+    // two numbers have to be drawn there too, or the recording forks.
+    this.ais.push(new SimpleAI(robot, {
+      style: 'orbit', range: 26, aggression: 0.8, habit: 'steady',
+    }));
     return this;
   }
 
@@ -456,12 +546,15 @@ export class FieldScene {
     const ev = m.update(alive, health);
 
     // A round starting is the field's cue to put everybody back on a corner.
-    if (ev.started) this._resetRound();
+    // Being told to get ready for one is too: whoever was shot down in the
+    // last is still lying in it.
+    if (ev.started || ev.nextRound) this._resetRound();
     // And a round ending stops the shooting without ending the fight: the
-    // machines stay where they fell so the result can be looked at.
+    // machines stay where they fell so the result can be looked at. Everybody
+    // lets go, and not only whoever this screen belongs to: that was the
+    // other three still steering at somebody on one computer in four.
     if (ev.roundOver) {
-      this.lock = null;
-      this.player?.setLocked(false);
+      this.netSeats.forEach((r, seat) => this._release(r, this.netHolds[seat]));
       this.feedback.bell?.(0.5);
     }
     if (ev.started) this.feedback.bell?.(0.35);
@@ -495,12 +588,13 @@ export class FieldScene {
       r.wrecked = false;
       r.revive(this.cornerSpawn(i + this.match.round, lift + 0.2));
       r.rearm?.();
+      this._release(r, this.netHolds[i]);
     }
-    this.lock = null;
-    this.player?.setTarget(null);
-    this.player?.setLocked(false);
+    // Back to your own machine, which is on its feet again. The camera stayed
+    // on whoever you had been left watching, and the lock keys with it.
+    if (!this.replay) this.watching = this.localSeat;
     this.cameraRig.recenter();
-    const seen = this.netSeats[this.watching] ?? this.player;
+    const seen = this.watched;
     if (seen) this.cameraRig.snap(seen.position, seen.body.forward);
     return this;
   }
@@ -526,6 +620,20 @@ export class FieldScene {
     return this.watch(this.watching + dir);
   }
 
+  /**
+   * Out of the round, but not out of the match: the arrows move which
+   * machine you are watching, the way they move the lock while you are still
+   * in it. And through a recording, where all of them are there to be watched.
+   */
+  _watchKeys() {
+    const up = !this.replay && this.player.alive;
+    if (up && this.watching === this.localSeat) return;
+    if (this.input.consume('lockLeft', 0.2)) this.watchNext(-1);
+    if (this.input.consume('lockRight', 0.2)) this.watchNext(1);
+    // And back to your own, once there is a your-own to go back to.
+    if (this.input.consume('reset', 0.2) && up) this.watch(this.localSeat);
+  }
+
   /** True while the local player has no machine of their own left in it. */
   get spectating() {
     return !!this.netplay && (!this.player?.alive || this.watching !== this.localSeat);
@@ -539,40 +647,55 @@ export class FieldScene {
    * why it returns the count — the caller draws once either way.
    */
   netAdvance(dt) {
+    // Off the field nothing below would run, and the recording or the match
+    // would count the step as played.
+    if (!this.active) return 0;
     // A recording drives the fight from what was pressed, not from what is
     // being pressed. Everything else about the step is identical, which is
     // exactly why a replay is faithful rather than approximate.
-    if (this.replay) {
-      return this.replay.pump((frames, tick) => {
-        this.netFrames = frames;
-        this.netTick = tick;
-        this.update(dt);
-        this.netFrames = null;
-      });
+    const { replay, netplay } = this;
+    if (replay) {
+      if (this.paused) return 0;
+      return replay.pump((frames, tick) => this._netStep(frames, tick, replay.goneAt(tick), dt));
     }
 
-    if (!this.netplay) return 0;
-    const mine = InputFrame.capture(this.input);
-    const ran = this.netplay.pump(mine, (frames, tick) => {
-      this.netFrames = frames;
-      this.netTick = tick;
+    if (!netplay) return 0;
+    const { net } = netplay;
+    // Behind the menu nobody is pressing anything, and it is still a fight:
+    // it goes on without them, on their computer as on everybody else's.
+    const mine = this.paused ? InputFrame.idle() : InputFrame.capture(this.input);
+    // A press that found no room to go out — the line stalled — waits for the
+    // next one that does. A held key says so again by itself; this will not.
+    if (!this.paused) this._pick ||= this._askLock();
+    mine.pick = this._pick;
+    const filed = net?.sendTick;
+    const ran = netplay.pump(mine, (frames, tick) => {
+      const gone = net ? net.goneAt(tick).map((id) => netplay.slotOf(id)) : [];
       // What the SIMULATION was handed, not what anybody meant to press: a
       // frame that arrived late and was filled with idle is recorded as
       // idle, so the replay makes the same mistake and ends the same way.
-      this.recorder?.push(frames);
-      this.update(dt);
-      this.netFrames = null;
+      this.recorder?.push(frames.map((f, seat) => (gone.includes(seat) ? null : f)));
+      this._netStep(frames, tick, gone, dt);
     });
+    if (net?.sendTick !== filed) this._pick = 0;
     // A fingerprint now and then, so a fight that has quietly forked says
     // so rather than drifting into two different fights nobody can tell
     // apart until somebody dies in only one of them.
-    const net = this.netplay.net;
     if (net && net.shouldCheck(net.tick)) {
-      this.netplay.reportHash(net.tick, hashFight({
+      netplay.reportHash(net.tick, hashFight({
         robots: this.netSeats, projectiles: this.projectiles, random: this.random,
       }));
     }
     return ran;
+  }
+
+  /** One step everybody is agreed on: what was pressed, and who has gone. */
+  _netStep(frames, tick, gone, dt) {
+    this.netFrames = frames;
+    this.netTick = tick;
+    this.netGone = gone;
+    this.update(dt);
+    this.netFrames = null;
   }
 
   load(assembly) {
@@ -591,7 +714,7 @@ export class FieldScene {
     this.cameraRig.fitTo(this.player.stats, this.player.rig.restHeight);
     this.input.profile.massSensitivityScale = 1 / (1 + this.player.stats.weightClass * 0.5);
     this.respawn();
-    if (!this.director && !this.enemies.length) this._spawnEnemies();
+    if (!this.director && !this.netplay && !this.enemies.length) this._spawnEnemies();
     return this;
   }
 
@@ -693,11 +816,7 @@ export class FieldScene {
       this.retired.push(e);
     }
     this.enemies.length = 0;
-    if (this.lock && !this.lock.robot.alive) {
-      this.lock = null;
-      this.player.setTarget(null);
-      this.player.setLocked(false);
-    }
+    if (this.lock && !this.lock.robot.alive) this._release();
     return this;
   }
 
@@ -768,6 +887,7 @@ export class FieldScene {
   spawnEnemy({
     preset = 'biped', style = 'orbit', range = 24, toughness = 1,
     aggression = 1, habit = 'steady', ace = false, at = null, hitting = 1,
+    gun = null,
   } = {}) {
     const shelved = this.retired.findIndex((e) => e.presetKey === preset);
     let bot = shelved >= 0 ? this.retired.splice(shelved, 1)[0] : null;
@@ -778,6 +898,10 @@ export class FieldScene {
       if (queued >= 0) this._toBuild.splice(queued, 1);
     }
     this.enemies.push(bot);
+    // Asked for by name. Nothing in `SimpleAI` ever changes weapon, so this is
+    // what it fights the whole wave with, and "whichever plate comes first"
+    // moves every time somebody rebuilds the preset. See OPPONENTS.
+    bot.weapons.select(Math.max(0, bot.weapons.slots.findIndex((s) => s.type === gun)));
     const ai = this.ais.find((a) => a.robot === bot);
     if (ai) {
       ai.style = style;
@@ -825,25 +949,10 @@ export class FieldScene {
    * does give the same match.
    */
   restart(seed = this.seed) {
-    this.seed = seed >>> 0;
-    this.random.reseed(this.seed);
-    this.visualRandom.reseed(this.seed ^ 0x5bf03635);
-    this.time = 0;
-    this.hitPulse = 0;
-    this.hudBank = 0;
-    this.pendingRespawns.length = 0;
-    this.fireCooldown = 0;
-    // Put the tracers out, but keep the pool: it is built once, and
-    // emptying the array leaves the built-in gun with nothing to draw with.
-    for (const t of this.tracers) { t.life = 0; t.line.visible = false; }
-    this.input.clearState?.();
-
-    this.locking = null;
-    // Cover that was shot away comes back. A match starts from the arena as
-    // it is drawn, or the same seed gives two different fights.
-    this.world.resetCover?.();
-
-    this.respawn();
+    this._rewind(seed);
+    // Nobody, when the first thing anybody does here is a match: straight off
+    // the title there has never been a machine to stand up.
+    if (this.player) this.respawn();
     if (this.director) {
       // Under a set of rules the roster is theirs to decide; putting the
       // last wave back on the field would fight whatever they do next.
@@ -881,6 +990,28 @@ export class FieldScene {
     return this;
   }
 
+  /** Everything a fight is made of that is not a machine, back at the start. */
+  _rewind(seed) {
+    this.seed = seed >>> 0;
+    this.random.reseed(this.seed);
+    this.visualRandom.reseed(this.seed ^ 0x5bf03635);
+    this.time = 0;
+    this.hitPulse = 0;
+    this.hudBank = 0;
+    this.pendingRespawns.length = 0;
+    // Put the tracers out, but keep the pool: it is built once, and
+    // emptying the array leaves the built-in gun with nothing to draw with.
+    for (const t of this.tracers) { t.life = 0; t.line.visible = false; }
+    this.input.clearState?.();
+
+    this.hold.cooldown = 0;
+    this.hold.locking = null;
+    // Cover that was shot away comes back. A match starts from the arena as
+    // it is drawn, or the same seed gives two different fights.
+    this.world.resetCover?.();
+    return this;
+  }
+
   respawn() {
     const h = Math.max(0.35, -this.player.rig.restLowestY);
     this.projectiles.clear();
@@ -894,13 +1025,15 @@ export class FieldScene {
     // spot you were shot in is how a bad position becomes a habit.
     this.playerCorner = (this.playerCorner + 1) % 4;
     this.player.revive(this.cornerSpawn(this.playerCorner, h + 0.2));
+    // Planted behind a beam it is no longer firing. It used to come off while
+    // the machine was down, which is time its trigger does not get any more.
+    this.player.weapons.beaming = false;
+    this.player.body.bracing = 0;
     // A respawn is a fresh view: whatever the player had the boom swung to,
     // they are looking at a new fight now. Their zoom is a preference, so it stays.
     this.cameraRig.recenter();
     this.cameraRig.snap(this.player.position, this.player.body.forward);
-    this.lock = null;
-    this.player.setTarget(null);
-    this.player.setLocked(false);
+    this._release();
   }
 
   enter() {
@@ -923,7 +1056,7 @@ export class FieldScene {
     this.paused = false;
     // Leaving the field takes the barriers with it, the way it takes the
     // debris: nothing that belongs to a fight should survive it.
-    for (const b of this.shieldBubbles.values()) b.visible = false;
+    this.barriers.clear();
     this.input.setEnabled(false);
     this.input.exitPointerLock();
     this.feedback.suspend();
@@ -980,8 +1113,21 @@ export class FieldScene {
     if (this.post) this.post.motionScale = on ? 0 : 1;
     this.hud.speedLines = !on;
     this.wake.ghosts = !on;
-    // Never in a match: the cover has to be in the same place for everybody.
-    this.world?.setMoverRate?.(on && !this.netplay ? MOVER_CALM : 1);
+    this._paceCover();
+    return this;
+  }
+
+  /**
+   * How fast the travelling cover goes.
+   *
+   * Never slower in a match: it has to be in the same place for everybody.
+   * Asked again on the way into one and out of it, because the setting is
+   * usually older than the match — made while the field was free, it went in
+   * with whoever had made it.
+   */
+  _paceCover() {
+    const calm = this.reducedMotion && !this.netplay && !this.replay;
+    this.world?.setMoverRate?.(calm ? MOVER_CALM : 1);
     return this;
   }
 
@@ -1072,12 +1218,12 @@ export class FieldScene {
   }
 
   /**
-   * Move the lock one opponent to the left or to the right.
+   * Whoever is one along from what is locked, to the left or to the right.
    *
    * Across the SCREEN, not around the machine: left means the one that
    * looks left of this one, which is the only ordering the player can see.
    */
-  shiftLock(dir) {
+  _beside(dir) {
     const list = this._targetsAcross();
     if (!list.length) return null;
     const cur = this.lock?.robot ?? this.locking?.robot;
@@ -1085,9 +1231,7 @@ export class FieldScene {
     const next = at < 0
       ? list[dir > 0 ? 0 : list.length - 1]
       : list[(at + dir + list.length) % list.length];
-    if (!next || next === cur) return null;
-    this._beginLock(next);
-    return next;
+    return next === cur ? null : next;
   }
 
   /**
@@ -1115,26 +1259,53 @@ export class FieldScene {
     }
   }
 
-  _updateLock(dt) {
+  /**
+   * What the lock keys are asking for: somebody, `null` to let go, or
+   * nothing at all.
+   *
+   * Which machine a key means depends on this screen — where its camera is,
+   * who is left of whom on it — so it is settled here, by the computer whose
+   * screen it is, and only the answer goes any further.
+   */
+  _lockAsked() {
     const inp = this.input;
-
-    if (inp.consume('lockLeft', 0.2)) this.shiftLock(-1);
-    if (inp.consume('lockRight', 0.2)) this.shiftLock(1);
-
+    let asked;
+    if (inp.consume('lockLeft', 0.2)) asked = this._beside(-1) ?? asked;
+    if (inp.consume('lockRight', 0.2)) asked = this._beside(1) ?? asked;
     if (inp.consume('cycleTarget', 0.2)) {
-      const next = this._pickTarget(true) ?? this._pickTarget(false);
-      if (next) this._beginLock(next);
+      asked = this._pickTarget(true) ?? this._pickTarget(false) ?? asked;
     }
-
     if (inp.consume('lock', 0.2)) {
-      if (this.lock || this.locking) {
-        this._dropLock();
-      } else {
-        const t = this._pickTarget();
-        if (t) this._beginLock(t);
-      }
+      asked = this.lock || this.locking ? null : this._pickTarget() ?? undefined;
     }
+    return asked;
+  }
 
+  /**
+   * The same in a match, as something to send. See `InputFrame.pick`.
+   *
+   * It comes back with everybody else's presses a few steps later and is
+   * acted on then, here as on every other computer. Fifty milliseconds, on a
+   * thing that takes two hundred and twenty.
+   */
+  _askLock() {
+    // Watching somebody else, the same keys move the camera.
+    if (!this.player?.alive || this.watching !== this.localSeat) return 0;
+    const asked = this._lockAsked();
+    if (asked === undefined) return 0;
+    return asked ? asked.seat + 1 : LET_GO;
+  }
+
+  _updateLock(dt) {
+    const asked = this._lockAsked();
+    if (asked) this._beginLock(asked);
+    else if (asked === null) this._dropLock();
+    this._reach(this.player, this.hold, dt);
+  }
+
+  /** One machine's lock, a step further on: reached for, made, or lost. */
+  _reach(p, hold, dt) {
+    const mine = hold === this.hold;
     // Acquisition takes a moment.
     //
     // A lock used to be instant, free, permanent and re-aimable at the best
@@ -1142,35 +1313,30 @@ export class FieldScene {
     // six machines in it there was never a question about who to shoot.
     // Paying a third of a second for it makes choosing one an actual choice,
     // and makes changing your mind mid-fight cost the same again.
-    if (this.locking) {
-      const t = this.locking.robot;
+    const reach = hold.locking;
+    if (reach) {
+      const t = reach.robot;
       // Cover pauses the reach rather than cancelling it; only a target
       // that is gone, or one that stays hidden, ends it.
-      const hidden = this._blocked(this.player.position, t.position);
-      this.locking.hidden = hidden ? (this.locking.hidden ?? 0) + dt : 0;
-      if (!t.alive || this.locking.hidden > LOCK_GRACE) {
-        this.locking = null;
-        this.hud.lockProgress = 0;
+      const hidden = this._blocked(p.position, t.position);
+      reach.hidden = hidden ? (reach.hidden ?? 0) + dt : 0;
+      if (!t.alive || reach.hidden > LOCK_GRACE) {
+        hold.locking = null;
+        if (mine) this.hud.lockProgress = 0;
       } else if (!hidden) {
-        this.locking.t += dt;
-        if (this.locking.t >= LOCK_TIME) {
-          this.lock = { robot: t, aimPoint: t.position.clone() };
-          this.locking = null;
-          this._applyLock();
+        reach.t += dt;
+        if (reach.t >= LOCK_TIME) {
+          hold.lock = { robot: t, aimPoint: t.position.clone() };
+          hold.locking = null;
+          this._applyLock(p, hold);
         }
       }
     }
 
-    if (this.lock) {
-      if (!this.lock.robot.alive) {
-        this.lock = null;
-        this.player.setTarget(null);
-        this.player.setLocked(false);
-        return;
-      }
-      this.lock.aimPoint = this.player.body.assist.hasTarget
-        ? this.player.body.assist.aimPoint
-        : this.lock.robot.position;
+    const { lock } = hold;
+    if (lock) {
+      if (!lock.robot.alive) { this._release(p, hold); return; }
+      lock.aimPoint = p.body.assist.hasTarget ? p.body.assist.aimPoint : lock.robot.position;
 
       // Cover does NOT break the lock.
       //
@@ -1205,34 +1371,43 @@ export class FieldScene {
     return false;
   }
 
-  /** Start reaching for a target; `_updateLock` finishes the job. */
-  _beginLock(robot) {
-    this.lock = null;
-    this.player.setTarget(null);
-    this.player.setLocked(false);
-    this.locking = { robot, t: 0 };
-    return this.locking;
+  /** Start reaching for a target; `_reach` finishes the job. */
+  _beginLock(robot, p = this.player, hold = this.hold) {
+    this._release(p, hold);
+    hold.locking = { robot, t: 0 };
+    return hold.locking;
   }
 
-  /** Let go of whatever we had, or were reaching for. */
-  _dropLock() {
-    this.lock = null;
-    this.locking = null;
-    this.feedback.lock?.(false);
-    this.player.setTarget(null);
-    this.player.setLocked(false);
-    this.hud.lockProgress = 0;
+  /** Let go without a word: the target is gone, or the round is. */
+  _release(p = this.player, hold = this.hold) {
+    hold.lock = null;
+    hold.locking = null;
+    p?.setTarget(null);
+    p?.setLocked(false);
+  }
+
+  /** Let go of whatever we had, or were reaching for, because we were told to. */
+  _dropLock(p = this.player, hold = this.hold) {
+    this._release(p, hold);
+    // Heard and seen on the one screen it is on.
+    if (hold === this.hold) {
+      this.feedback.lock?.(false);
+      this.hud.lockProgress = 0;
+    }
     return this;
   }
 
-  _applyLock() {
-    this.feedback.lock?.(true);
-    this.player.setTarget(this.lock.robot);
-    this.player.setLocked(true);
-    this.hud.lockProgress = 0;
+  _applyLock(p, hold) {
+    const { robot } = hold.lock;
+    p.setTarget(robot);
+    p.setLocked(true);
     // Frame-lock onto whatever we just committed to fighting.
-    this.player.body.space.clear();
-    this.player.body.space.register('target', this.lock.robot, this.lock.robot.radius * 2.2);
+    p.body.space.clear();
+    p.body.space.register('target', robot, robot.radius * 2.2);
+    if (hold === this.hold) {
+      this.feedback.lock?.(true);
+      this.hud.lockProgress = 0;
+    }
   }
 
   // ---------------------------------------------------------- weapons
@@ -1254,32 +1429,103 @@ export class FieldScene {
   }
 
   /**
-   * Everything the player has bolted on, then — only for a machine carrying
-   * no weapon plates at all — the built-in vulcan, so a bare chassis is
-   * still worth taking into the field.
+   * Everything a machine has bolted on, then — only for one carrying no
+   * weapon plates at all — the built-in vulcan, so a bare chassis is still
+   * worth taking into the field.
+   *
+   * One machine with a person behind it, whoever they are: yours off the
+   * keyboard, and everybody's off their frames in a match. Yours used to come
+   * off the keyboard there too, so your own trigger went off three steps
+   * before anybody else saw it pulled, and nobody saw you change weapon at
+   * all — they went on being shot at with whatever you had started with.
    */
-  _fire(dt) {
-    const p = this.player;
-
-    if (this.input.consume('weaponNext', 0.2)) this._switchWeapon(1);
-    if (this.input.consume('weaponPrev', 0.2)) this._switchWeapon(-1);
-
-    const firing = this.input.isDown('fire');
+  _trigger(p, hold, input, targets, dt) {
+    if (input.consume('weaponNext', 0.2)) this._switchWeapon(1, p);
+    if (input.consume('weaponPrev', 0.2)) this._switchWeapon(-1, p);
 
     // Planted while a beam is lit — see Robot.syncBrace. Done before the
     // weapons run, so the brace and the beam belong to the same step.
     p.syncBrace?.(dt);
     p.weapons.update({
-      firing,
-      aimPoint: this.lock && p.body.assist.hasTarget ? p.body.assist.aimPoint : null,
+      firing: input.isDown('fire'),
+      aimPoint: hold.lock && p.body.assist.hasTarget ? p.body.assist.aimPoint : null,
       projectiles: this.projectiles,
-      targets: this.enemies,
-      lockTarget: this.lock?.robot ?? null,
+      targets,
+      lockTarget: hold.lock?.robot ?? null,
       effects: this.effects,
       feedback: this.feedback,
     }, dt);
 
-    if (!p.weapons.hasWeapons) this._fireDefault(dt);
+    if (!p.weapons.hasWeapons) this._fireDefault(p, hold, input, dt);
+  }
+
+  // ---------------------------------------------------------- everybody else
+
+  /**
+   * One step of everybody, by seat.
+   *
+   * By seat, and nobody apart from the rest. The machine on this screen used
+   * to be moved first and to shoot last, with the other three in between,
+   * which is a different order on every computer: a shove, or a round that
+   * reaches two of them at once, then goes to somebody else.
+   */
+  _seatsMove(dt) {
+    // Anybody who has gone, handed over on the step everybody agreed on.
+    for (const seat of this.netGone) this._takeOver(seat);
+    for (let i = 0; i < this.netSeats.length; i++) {
+      const r = this.netSeats[i];
+      const hold = this.netHolds[i];
+      const frame = this.netFrames[i];
+      // Read whether or not there is anybody to hand it to: a key that went
+      // down on this step is one that was not down on the last.
+      const input = this.netInputs[i].apply(frame, dt);
+      if (!r.alive) { this._release(r, hold); continue; }
+      if (this.taken.has(i)) { this._driveSeat(i, dt); continue; }
+      const pick = frame?.pick ?? 0;
+      const want = this.netSeats[pick - 1];
+      if (pick === LET_GO) this._dropLock(r, hold);
+      else if (want?.alive && want !== r) this._beginLock(want, r, hold);
+      this._reach(r, hold, dt);
+      r.update(input, dt);
+    }
+  }
+
+  /** And everybody's trigger, once they have all moved. */
+  _seatsFire(dt) {
+    for (let i = 0; i < this.netSeats.length; i++) {
+      const r = this.netSeats[i];
+      if (!r.alive || this.taken.has(i)) continue;
+      this._trigger(r, this.netHolds[i], this.netInputs[i], this.netSeats, dt);
+    }
+  }
+
+  /**
+   * A seat the computer has, by the same head that drives everything else.
+   *
+   * It goes for whoever is nearest and still up. It went for the player,
+   * which is somebody different on every screen; and whether it shoots is
+   * not asked either, because that is a setting of one person's practice
+   * field.
+   */
+  _driveSeat(seat, dt) {
+    const me = this.netSeats[seat];
+    let target = null;
+    let near = Infinity;
+    for (const r of this.netSeats) {
+      if (r === me) continue;
+      const d = r.position.distanceTo(me.position) + (r.alive ? 0 : 1e6);
+      if (d < near) { near = d; target = r; }
+    }
+    const ai = this.ais.find((a) => a.robot === me);
+    if (!ai || !target) return;
+    ai.after = target;
+    ai.update(target.position, dt, {
+      target,
+      projectiles: this.projectiles,
+      targets: this.netSeats,
+      effects: this.effects,
+      feedback: this.feedback,
+    });
   }
 
   /** What the view is worth — the rig decides. */
@@ -1292,6 +1538,12 @@ export class FieldScene {
    * the one the player is steering. The others step down with distance
    * from the player, which is a fact about the fight rather than about the
    * screen, so two runs of the same match make the same choices.
+   *
+   * Not in a match, where there is a player at every machine and each of them
+   * is the one some camera is on: all of them, every step. Told apart by how
+   * far they were from the one HERE, the same machine was posed every step on
+   * its own screen and every third on somebody else's, and a pose is where a
+   * round comes out.
    *
    * A machine close enough to matter, or shooting, stays at full rate: the
    * cost saved is not worth a muzzle that lags behind the arm holding it.
@@ -1306,41 +1558,6 @@ export class FieldScene {
     this.player.poseInterval = 1;
   }
 
-  /** A bubble around anything carrying a live barrier. */
-  _updateShields(dt) {
-    // Hide everything first: the machines get rebuilt whenever the player
-    // edits, and a bubble left over from a Robot that no longer exists would
-    // hang in the arena forever.
-    for (const b of this.shieldBubbles.values()) b.visible = false;
-
-    for (const robot of [this.player, ...this.enemies]) {
-      const sh = robot.alive ? robot.shield : null;
-      let bubble = this.shieldBubbles.get(robot);
-      if (!sh) continue;
-      if (!bubble) {
-        const geo = new THREE.IcosahedronGeometry(1, 2);
-        const mat = new THREE.MeshBasicMaterial({
-          color: sh.color, transparent: true, opacity: 0.2, wireframe: true,
-          blending: THREE.AdditiveBlending, depthWrite: false,
-        });
-        bubble = new THREE.Mesh(geo, mat);
-        bubble.frustumCulled = false;
-        this.scene.add(bubble);
-        this.shieldBubbles.set(robot, bubble);
-      }
-      bubble.visible = true;
-      bubble.material.color.setHex(sh.color);
-      bubble.position.copy(robot.position);
-      bubble.scale.setScalar(robot.radius + sh.reach);
-      bubble.rotation.y += dt * 0.6;
-      // Thins out as it is worn down, and flickers as it runs out of time.
-      const wear = sh.hp / Math.max(1, sh.maxHp);
-      const fade = sh.t < 1.2 ? 0.5 + Math.sin(sh.t * 22) * 0.5 : 1;
-      bubble.material.opacity = (0.08 + wear * 0.22) * fade;
-    }
-    return this;
-  }
-
   // ---------------------------------------------------------- destruction
 
   /**
@@ -1348,8 +1565,8 @@ export class FieldScene {
    * in `damage()`; the wreck and the queue for putting it back are ours.
    */
   _checkDeaths() {
-    for (const robot of [this.player, ...this.enemies]) {
-      if (!robot || robot.alive || robot.wrecked) continue;
+    for (const robot of [...this._machines()]) {
+      if (robot.alive || robot.wrecked) continue;
       robot.wrecked = true;
       const mine = robot === this.player;
       this.debris.burst(robot, { power: mine ? 1.15 : 1 });
@@ -1383,17 +1600,21 @@ export class FieldScene {
         this.director.onDown(robot);
         // The last one of a wave is let fall slower than the rest.
         if (!mine && this.director.remaining === 0) this.tempo.slow(0.4, 0.8);
-      } else {
+      } else if (!this.seated) {
+        // Nor in a match, where the next round does it. It was done here, two
+        // and a half seconds into the same one, and putting back one of the
+        // others drew two of the fight's numbers where putting back your own
+        // drew none.
         this.pendingRespawns.push({ robot, at: this.time + FieldScene.RESPAWN_DELAY });
         // And on the practice range, one more thing you put down. The only
         // score the free field has, and it had none.
         if (robot !== this.player) this.practiceDowned = (this.practiceDowned ?? 0) + 1;
       }
-      if (this.lock?.robot === robot) {
-        this.lock = null;
-        this.player.setTarget(null);
-        this.player.setLocked(false);
-      }
+      if (this.seated) {
+        this.netSeats.forEach((r, seat) => {
+          if (this.netHolds[seat].lock?.robot === robot) this._release(r, this.netHolds[seat]);
+        });
+      } else if (this.lock?.robot === robot) this._release();
     }
   }
 
@@ -1497,25 +1718,25 @@ export class FieldScene {
   }
 
   /** Cycle the sub-weapon set, and say what came up. */
-  _switchWeapon(dir) {
-    const w = this.player.weapons;
+  _switchWeapon(dir, p = this.player) {
+    const w = p.weapons;
     if (w.slots.length < 2) return null;
     const slot = dir > 0 ? w.next() : w.prev();
-    this.hud.flashWeapon(slot?.meta.en ?? slot?.meta.label ?? '');
+    if (p === this.player) this.hud.flashWeapon(slot?.meta.en ?? slot?.meta.label ?? '');
     return slot;
   }
 
-  _fireDefault(dt) {
-    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    if (!this.input.isDown('fire') || this.fireCooldown > 0) return;
-    this.fireCooldown = 0.11;
+  _fireDefault(p, hold, input, dt) {
+    hold.cooldown = Math.max(0, hold.cooldown - dt);
+    if (!input.isDown('fire') || hold.cooldown > 0) return;
+    hold.cooldown = 0.11;
 
-    const from = _v.copy(this.player.position).addScaledVector(this.player.body.forward, 1.4);
+    const from = _v.copy(p.position).addScaledVector(p.body.forward, 1.4);
     let to;
-    if (this.lock && this.player.body.assist.hasTarget) {
-      to = this.player.body.assist.aimPoint.clone();
+    if (hold.lock && p.body.assist.hasTarget) {
+      to = p.body.assist.aimPoint.clone();
     } else {
-      to = from.clone().addScaledVector(this.player.body.forward, 140);
+      to = from.clone().addScaledVector(p.body.forward, 140);
     }
 
     // slight scatter so continuous fire reads as a stream, not a laser
@@ -1531,19 +1752,19 @@ export class FieldScene {
     pos.setXYZ(1, to.x, to.y, to.z);
     pos.needsUpdate = true;
 
-    if (this.lock && this.lock.robot.alive) {
+    if (hold.lock?.robot.alive) {
       // The built-in gun is hitscan, so it cannot be dodged by moving out of
       // the way of a round — there is no round. What it can be is HARDER to
       // hit with while the target is crossing: distance, and how fast the
       // target is moving across the line rather than along it. Standing
       // still in front of it is still a mistake.
-      const t = this.lock.robot;
-      _dir.copy(t.position).sub(this.player.position);
+      const t = hold.lock.robot;
+      _dir.copy(t.position).sub(p.position);
       const range = _dir.length();
       if (range > 1e-4) _dir.multiplyScalar(1 / range);
       _cross.copy(t.velocity).addScaledVector(_dir, -t.velocity.dot(_dir));
       const miss = clamp01(range * 0.006 + _cross.length() * 0.045);
-      if (this.random.unit() > miss) t.damage(1.6, this.player.position);
+      if (this.random.unit() > miss) t.damage(1.6, p.position);
     }
   }
 
@@ -1588,6 +1809,8 @@ export class FieldScene {
           // Being hit shakes the view, and harder for a heavier blow. Landing
           // one already does; taking one used to do nothing at all.
           this.hitPulse = Math.max(this.hitPulse, 0.25 + weight * 0.55);
+          // And it goes the way the blow went, which a shake cannot say.
+          if (blow.along) this.cameraRig.knock(blow.along, 0.15 + weight * 0.85);
         } else {
           this.hud.markHit(robot.position, weight, blow.fatal);
           // Nobody shoots their own side, so anything an opponent took came
@@ -1596,6 +1819,48 @@ export class FieldScene {
         }
       }
       robot.blows.length = 0;
+    }
+  }
+
+  /**
+   * One of ours went in: the lens closes on it, and if it was heavy enough to
+   * matter the picture stops on it for a frame or three.
+   *
+   * Not for every round. A hold is three frames the fight does not get, and
+   * fourteen of those a second is a slide show, so what is under the bar gets
+   * none and what is over it gets one and then has to wait for the next.
+   */
+  _connected(hard, most = 0.05) {
+    this.cameraRig.punch(hard);
+    if (hard < 0.35 || this.sinceHeld < 0.2) return;
+    this.tempo.hold(Math.min(most, 0.016 + hard * 0.04));
+    this.sinceHeld = 0;
+  }
+
+  /** What blades have been through since the last step. See Melee.js. */
+  _cutsLanded() {
+    for (const robot of this._machines()) {
+      const swing = robot.weapons?.swing;
+      if (!swing) continue;
+      if (swing.began && robot === this.player) this.feedback.swing?.(Math.floor(swing.t) % 4);
+      for (const c of swing.landed) {
+        // One flash across the whole of whatever it went through, and the
+        // one that ends it twice over and with a ring.
+        const wide = Math.max(1.6, c.robot.hitRadius ?? 1.4) * (c.last ? 1.5 : 1.05);
+        this.effects.slash(c.position, c.dir, {
+          color: c.color, scale: wide * 1.05, life: c.last ? 0.28 : 0.2,
+        });
+        this.effects.impact(c.position, c.dir, {
+          color: c.color, scale: c.last ? 2 : 1.25, life: 0.28, type: c.last ? 'magnum' : 'blade',
+          barrier: c.robot.shield?.color ?? null, armour: armourOf(c.robot),
+        });
+        if (c.robot.shield) this.barriers.struck(c.robot, c.position);
+        const mine = robot === this.player;
+        this.hitPulse = Math.max(this.hitPulse, c.last ? 0.45 : 0.28);
+        if (mine || c.robot === this.player) this.feedback.hit?.(c.last ? 1 : 0.6, mine);
+        if (mine) { this.sinceHeld = 1; this._connected(c.last ? 1 : 0.6, c.last ? 0.085 : 0.05); }
+      }
+      swing.landed.length = 0;
     }
   }
 
@@ -1610,14 +1875,23 @@ export class FieldScene {
   _threats() {
     _threats.length = 0;
     for (const ai of this.ais) {
-      if (ai.aiming && ai.robot.alive) _threats.push(ai.robot);
+      if (!ai.aiming || !ai.robot.alive) continue;
+      // Between people it may well be somebody else it is after.
+      if (this.seated && ai.after !== this.player) continue;
+      _threats.push(ai.robot);
     }
     return _threats;
   }
 
-  /** Everything with a body on the field right now, the player included. */
+  /**
+   * Everything with a body on the field right now, the player included.
+   *
+   * By seat in a match: every client has to work through them in the same
+   * order, and each of them has itself first in the other list.
+   */
   _machines() {
     _machines.length = 0;
+    if (this.seated) { _machines.push(...this.netSeats); return _machines; }
     if (this.player) _machines.push(this.player);
     for (const e of this.enemies) _machines.push(e);
     return _machines;
@@ -1752,7 +2026,7 @@ export class FieldScene {
    * stampede, and three of them are somewhere else.
    */
   _footfalls() {
-    const robot = (this.netplay && this.netSeats[this.watching]) || this.player;
+    const robot = this.watched;
     const an = robot?.animator;
     if (!an || !robot.alive) return;
     const grounded = robot.body.env?.grounded ?? 0;
@@ -1789,7 +2063,10 @@ export class FieldScene {
 
   update(dt) {
     if (!this.active) return;
-    if (this.paused) return;
+    // In a match there is no stopping it: the menu goes up in front of a fight
+    // that carries on. This step was skipped and still counted, so a computer
+    // with the menu up came out of it behind everybody else, for good.
+    if (this.paused && !this.netplay) return;
     this.time += dt;
     // Cover that travels moves on the FIGHT clock. Here, at the top of the
     // step, so everything below — collision, the ground the legs find, the
@@ -1828,79 +2105,35 @@ export class FieldScene {
     if (this.input.dash && !this._dashWas) this.feedback.dash?.();
     this._dashWas = !!this.input.dash;
 
-    if (this.netplay) {
-      // Out of the round, but not out of the match: the arrows move which
-      // machine you are watching, the way they move the lock while you are
-      // still in it.
-      if (!this.player?.alive || this.watching !== this.localSeat) {
-        if (this.input.consume('lockLeft', 0.2)) this.watchNext(-1);
-        if (this.input.consume('lockRight', 0.2)) this.watchNext(1);
-        // And back to your own, once there is a your-own to go back to.
-        if (this.input.consume('reset', 0.2) && this.player?.alive) this.watch(this.localSeat);
-      } else if (!this.player.alive) {
-        this.watchNext(1);
-      }
-    } else if (this.input.consume('reset', 0.2)) this.respawn();
+    if (this.seated) this._watchKeys();
+    else if (this.input.consume('reset', 0.2)) this.respawn();
 
-    this._updateOffer();
-    this._updateLock(dt);
-    this._shareOutWork();
-    // In a networked fight even the local machine runs off its frame — see
-    // setNetplay. Everywhere else the keyboard drives it directly.
-    const own = this.netFrames
-      ? this.netInputs[this.netSeats.indexOf(p)].apply(this.netFrames[this.netSeats.indexOf(p)], dt)
-      : this.input;
-    p.update(own, dt);
+    if (this.netFrames) this._seatsMove(dt);
+    else {
+      this._updateOffer();
+      this._updateLock(dt);
+      this._shareOutWork();
+      p.update(this.input, dt);
 
-    // Everything an opponent needs to shoot back, built once per step
-    // rather than per machine.
-    this._aiContext = {
-      target: p,
-      projectiles: this.projectiles,
-      targets: this._machines(),
-      effects: this.effects,
-      feedback: this.feedback,
-      // Everything else about an opponent carries on: they still move, still
-      // close, still take cover. They just do not pull the trigger.
-      enemyFire: this.enemyFire,
-    };
-    if (this.netFrames) {
-      // Anybody who has gone, handed over on the step everybody agreed on.
-      const net = this.netplay?.net;
-      if (net) {
-        for (const who of net.goneAt(this.netTick)) {
-          this._takeOver(this.netplay.slotOf(who));
-        }
-      }
-      // Nobody is deciding anything here: every other machine is somebody
-      // else, and what they pressed already arrived.
-      for (let i = 0; i < this.netSeats.length; i++) {
-        const r = this.netSeats[i];
-        if (r === p || !r.alive) continue;
-        // A seat the computer has taken over is driven by the same AI that
-        // drives everything else, off the same stream, so every client's
-        // copy of it does the same thing.
-        if (this.taken.has(i)) continue;
-        const input = this.netInputs[i].apply(this.netFrames[i], dt);
-        r.update(input, dt);
-        r.syncBrace?.(dt);
-        r.weapons.update({
-          firing: input.isDown('fire'),
-          projectiles: this.projectiles,
-          targets: this._machines().filter((m) => m !== r),
-          aimPoint: r.aimPoint ?? null,
-        }, dt);
-      }
-      for (const ai of this.ais) {
-        if (!ai.robot.alive) continue;
-        ai.update(p.position, dt, this._aiContext);
-      }
-    } else {
+      // Everything an opponent needs to shoot back, built once per step
+      // rather than per machine.
+      this._aiContext = {
+        target: p,
+        projectiles: this.projectiles,
+        targets: this._machines(),
+        effects: this.effects,
+        feedback: this.feedback,
+        // Everything else about an opponent carries on: they still move, still
+        // close, still take cover. They just do not pull the trigger.
+        enemyFire: this.enemyFire,
+      };
       for (const ai of this.ais) {
         if (!ai.robot.alive) continue;
         ai.update(p.position, dt, this._aiContext);
       }
     }
+
+    pressApart(this._machines());
 
     this._checkDeaths();
     this.director?.update(dt);
@@ -1908,14 +2141,22 @@ export class FieldScene {
     this._updateRespawns(dt);
     this.debris.update(dt);
 
-    this._fire(dt);
+    if (this.netFrames) this._seatsFire(dt);
+    // Not once it is down, the same as everybody else's. Held through it, the
+    // trigger went on firing out of the wreck: five rounds in a second and a
+    // half off a gatling, all of which counted.
+    else if (p.alive) this._trigger(p, this.hold, this.input, this.enemies, dt);
     this._updateTracers(dt);
     // EVERY machine, the player included. Rounds used to be tested against
     // the opposition only, so an opponent's shot could not have hit you if
     // it had been fired — which, until now, it never was.
     this.projectiles.update(dt, this._machines());
     this.hitPulse = Math.max(0, this.hitPulse - dt * 5);
+    this.sinceHeld += dt;
+    this._cutsLanded();
+    let landed = 0;
     for (const hit of this.projectiles.hits) {
+      if (hit.robot && hit.by === this.player) landed += hit.damage;
       // Landing a hit should register, not white out the screen. A missile
       // does 30, so an unscaled ratio here drove the post-process flash to
       // full and swallowed the frame you actually wanted to see.
@@ -1935,15 +2176,21 @@ export class FieldScene {
         const weight = clamp01(hit.damage / 40);
         this.effects.impact(hit.position, hit.dir, {
           color: hit.color ?? 0xffffff,
-          scale: 0.55 + weight * 1.1,
+          scale: (hit.robot ? 0.8 : 0.55) + weight * 1.2,
           life: hit.robot ? 0.26 : 0.18,
+          type: hit.type,
+          barrier: hit.robot?.shield?.color ?? null,
+          armour: hit.robot ? armourOf(hit.robot) : null,
         });
+        if (hit.robot?.shield) this.barriers.struck(hit.robot, hit.position);
         // Only what LANDED on somebody is worth a sound. A round hitting the
         // floor is already saying so with sparks, and forty of them a second
         // off a gatling is a hiss.
         if (hit.robot) this.feedback.hit?.(weight, hit.robot !== this.player);
       }
     }
+    // All of it together: a shotgun is one shot, however many of it landed.
+    if (landed > 0) this._connected(landed / HEAVY_BLOW);
 
     this._coverFell();
 
@@ -1959,7 +2206,7 @@ export class FieldScene {
     this.effects.track(this._machines());
     this.effects.update(dt);
 
-    this._updateShields(dt);
+    this.barriers.update([this.player, ...this.enemies], dt);
   }
 
   /**
@@ -1974,7 +2221,7 @@ export class FieldScene {
    */
   present(elapsed) {
     if (!this.active) return;
-    if (this.paused) { this._drawHud(0); return; }
+    if (this.paused && !this.netplay) { this._drawHud(0); return; }
     const dt = Math.max(1e-4, Math.min(elapsed, 1 / 15));
     /*
      * Whose fight we are looking at.
@@ -1989,7 +2236,8 @@ export class FieldScene {
      * watching it, because everyone is simulating all of it anyway; there
      * is no second copy to keep in step.
      */
-    const p = (this.netplay && this.netSeats[this.watching]) || this.player;
+    const p = this.watched;
+    const { lock } = this.watchedHold;
 
     // One machine a frame. Pouring one is a few milliseconds, and a wave
     // of eight arrives all at once. The ones on the field first, then the
@@ -2011,7 +2259,7 @@ export class FieldScene {
       right: p.body.angular.right,
       velocity: p.velocity,
       accel: p.body.inertia.accel,
-      aimPoint: this.lock ? this.lock.aimPoint : null,
+      aimPoint: lock ? lock.aimPoint : null,
       assistAuthority: tel.assist,
       jerk: tel.jerk,
       bank: tel.bank,
@@ -2054,6 +2302,8 @@ export class FieldScene {
       }
     }
     this.effects.faceCamera(this.camera);
+    this.effects.draw();
+    this.projectiles.draw();
     this.wake.update(this._machines(), dt);
 
     // ---- feedback
@@ -2098,15 +2348,14 @@ export class FieldScene {
   _drawHud(dt) {
     // Whoever is being watched. In a solo game there is nobody else it
     // could be; in a match it is the machine whose fight is on screen.
-    const p = (this.netplay && this.netSeats[this.watching]) || this.player;
+    const p = this.watched;
+    const { lock, locking } = this.watchedHold;
     this.hud.draw({
       camera: this.camera,
       player: p,
-      targets: this.netplay
-        ? this.netSeats.filter((r) => r !== p && r.alive)
-        : this.enemies.filter((e) => e.alive),
-      lock: this.lock,
-      locking: this.locking ? this.locking.t / LOCK_TIME : 0,
+      targets: this._machines().filter((r) => r !== p && r.alive),
+      lock,
+      locking: locking ? locking.t / LOCK_TIME : 0,
       threats: this._threats(),
       // The place itself, for the dial in the corner. Read-only, like
       // everything else on this object.

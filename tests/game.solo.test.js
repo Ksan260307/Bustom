@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  SOLO_STAGES, SOLO_WAVES, SoloRun, SOLO_RULES, OPPONENTS,
+  SOLO_STAGES, SOLO_WAVES, SoloRun, SOLO_RULES, OPPONENTS, THEMES,
   DIFFICULTIES, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY, powerAt, soloLadder,
 } from '../src/game/SoloRun.js';
 import { Random } from '../src/core/Random.js';
@@ -470,6 +470,23 @@ describe('a solo run', () => {
       expect(aces.length, `wave ${n}`).toBe(n % SOLO_RULES.aceEvery === 0 ? 1 : 0);
       if (aces.length) {
         expect(aces[0].toughness, `wave ${n} ace`).toBeGreaterThan(specs[1].toughness);
+      }
+    }
+  });
+
+  it('sends each of them with the gun the roster gives it', () => {
+    // The one at the front of a wave is one machine written over another, so
+    // whatever the roster leaves out is inherited from a machine that is not
+    // there — a drone sent in to hold a siege frame's gun.
+    const says = new Map(OPPONENTS.map((o) => [o.preset, o.gun]));
+    for (const difficulty of DIFFICULTY_ORDER) {
+      for (const theme of [null, ...THEMES]) {
+        const rng = new Random(11);
+        for (let n = 1; n <= SOLO_WAVES; n++) {
+          for (const x of SoloRun.waveSpecs(n, difficulty, rng, theme)) {
+            expect(x.gun, `${difficulty} wave ${n}: ${x.preset}`).toBe(says.get(x.preset));
+          }
+        }
       }
     }
   });

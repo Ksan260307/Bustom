@@ -14,7 +14,8 @@ vi.mock('../src/game/Kit.js', () => ({
   SKY_MEAN: {},
 }));
 
-const { makeBackdrop, PROFILES } = await import('../src/game/Backdrop.js');
+const { makeBackdrop } = await import('../src/game/Backdrop.js');
+const { SKYLINES } = await import('../src/game/Skyline.js');
 const { ARENAS, ARENA_ORDER } = await import('../src/game/Arenas.js');
 
 // ============================================================
@@ -142,13 +143,26 @@ describe('the backdrop', () => {
 
   it('and two different places differently', () => {
     // The backdrop is most of what tells one place from another at a glance.
+    // By what is on the horizon rather than by how many pieces it is in: it
+    // is one strip and one more behind it, wherever you are.
     const seen = new Set();
     for (const id of ARENA_ORDER) {
-      const { meshes, points } = census(makeBackdrop(ARENAS[id]));
-      seen.add(`${meshes}:${points}`);
+      const back = makeBackdrop(ARENAS[id]);
+      const kinds = back.children.map((o) => o.userData.kind).filter(Boolean);
+      const { meshes, points } = census(back);
+      seen.add(`${kinds}:${meshes}:${points}`);
     }
-    expect(seen.size, 'several arenas share an identical backdrop')
-      .toBeGreaterThan(ARENA_ORDER.length / 2);
+    expect(seen.size, 'several arenas share an identical backdrop').toBe(ARENA_ORDER.length);
+  });
+
+  it('is a couple of draws, not a ring of cards', () => {
+    // A hundred and twenty-eight in the city, once, for something nobody
+    // ever gets closer to than sixty metres.
+    for (const id of ARENA_ORDER) {
+      const back = makeBackdrop(ARENAS[id]);
+      const { meshes, points } = census(back);
+      expect(meshes + points, `${id} spends too much on the distance`).toBeLessThanOrEqual(14);
+    }
   });
 
   it('uses every silhouette it ships', () => {
@@ -159,7 +173,7 @@ describe('the backdrop', () => {
       const ridge = ARENAS[id].backdrop?.ridge;
       if (ridge) used.add(ridge);
     }
-    const unused = Object.keys(PROFILES).filter((p) => !used.has(p));
+    const unused = SKYLINES.filter((p) => !used.has(p));
     expect(unused.join(', '), 'a skyline no place uses').toBe('');
   });
 

@@ -24,17 +24,49 @@ export class Transport {
     this.id = id;
     this.handlers = new Set();
     this.closed = false;
+    /** What came before anybody was listening. */
+    this.early = [];
   }
+
+  /**
+   * How many are at the other end, for one that knows. A room is not full
+   * until they have all said who they are; see `Session.everyoneReady`.
+   */
+  get others() { return 0; }
+
+  /**
+   * Does everything come by way of the host? Then with the host gone nobody
+   * can be heard, though they are all still there; see `Session.leave`.
+   */
+  get star() { return false; }
+
+  /**
+   * Hang up on one of them, who has stopped answering. Whoever is listening
+   * hears what they would have if that one had said goodbye.
+   */
+  hangUp(id) { this._deliver(id, { t: 'bye' }); return this; }
 
   send() { return this; }
 
   onMessage(fn) {
     this.handlers.add(fn);
+    /*
+     * And what was said first, once whoever is asking has finished setting
+     * itself up. A connection is up before there is a session on it, the
+     * other end says hello at once and says it once, and a host still waiting
+     * for its third guest never heard the first.
+     */
+    if (this.early.length) {
+      queueMicrotask(() => {
+        for (const [from, msg] of this.early.splice(0)) this._deliver(from, msg);
+      });
+    }
     return () => this.handlers.delete(fn);
   }
 
   _deliver(from, msg) {
     if (this.closed) return;
+    if (!this.handlers.size) { this.early.push([from, msg]); return; }
     for (const fn of this.handlers) fn(from, msg);
   }
 
@@ -128,6 +160,8 @@ export class DesktopTransport extends Transport {
     return typeof window !== 'undefined' && !!window.desktop?.net;
   }
 
+  get star() { return true; }
+
   constructor(id) {
     super(id);
     this.bridge = window.desktop.net;
@@ -154,6 +188,9 @@ export class DesktopTransport extends Transport {
     this.bridge.send(msg);
     return this;
   }
+
+  /** The socket is in the shell, which tells everybody when it is shut. */
+  hangUp(id) { this.bridge.drop(id); return this; }
 
   close() {
     this._off?.();

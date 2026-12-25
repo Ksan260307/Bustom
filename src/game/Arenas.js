@@ -71,15 +71,21 @@
  * @property {number} fog        density; thicker hides the far side
  * @property {number} fogColor
  * @property {number} ground
- * @property {number} grid       the floor grid's line colour
+ * @property {number} grid       the colour of its lines on the map
  * @property {number} accent     the strip-lights, and the ring at the edge
  * @property {number} [key]      sun strength; airless places want it hard
  * @property {number} [ambient]  and their fill near zero, for want of air
  * @property {object} [backdrop] what is behind the arena; see Backdrop.js
  * @property {string} floor      which surface the ground is made of
  * @property {number} floorScale how many times that surface tiles across it
+ * @property {string} [plan]     what is drawn on it; see FloorPlan.js
+ * @property {number} [planLight]  the colour of its lines, if not the accent
+ * @property {number} [planBright] and how strongly they burn
+ * @property {number} [planPaint]  what its markings were painted with
  * @property {string} skin       which surface the cover is made of
  * @property {number} skinColor  and what colour that surface is mostly
+ * @property {string} [stone]    and what the rocks between are, if there are
+ * @property {number} [stoneColor]
  * @property {string} prop       which kit the cover is built from; see Props.js
  * @property {number} [propSalt] shifts which silhouette lands where
  * @property {'turn4'|'mirror4'} [symmetry] how the layout repeats itself:
@@ -319,10 +325,11 @@ export const ARENAS = {
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'kloppenheim_02_puresky',
-      ridge: 'compound', ridgeColor: 0x5f4290, ridgeCount: 34, ridgeOpacity: 0.42,
+      ridge: 'compound', ridgeColor: 0x5f4290, ridgeOpacity: 0.95,
     },
     floor: 'concrete',
     floorScale: 30,
+    plan: 'circuit',
     skin: 'panels',
     skinColor: 0x2f2d40,
     prop: 'block',
@@ -371,10 +378,11 @@ export const ARENAS = {
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'kloppenheim_07_puresky',
-      ridge: 'city', ridgeColor: 0x24406a, ridgeCount: 54, ridgeOpacity: 0.55,
+      ridge: 'city', ridgeColor: 0x24406a, ridgeOpacity: 0.9,
     },
     floor: 'asphalt',
     floorScale: 34,
+    plan: 'streets',
     skin: 'windows',
     skinColor: 0x1a212e,
     prop: 'tower',
@@ -434,10 +442,12 @@ export const ARENAS = {
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'kloppenheim_07_puresky',
-      ridge: 'industry', ridgeColor: 0x3f6a58, ridgeCount: 40, ridgeOpacity: 0.45,
+      ridge: 'industry', ridgeColor: 0x3f6a58, ridgeOpacity: 0.95,
     },
     floor: 'deckplate',
     floorScale: 22,
+    plan: 'yard',
+    planPaint: 0xe0a23a,
     skin: 'rust',
     skinColor: 0x4a5148,
     prop: 'crate',
@@ -491,11 +501,12 @@ export const ARENAS = {
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'qwantani_dusk_1_puresky',
-      ridge: 'mesas', ridgeColor: 0x6a3520, ridgeCount: 30,
-      ridgeSpread: 1.35, ridgeOpacity: 0.7,
+      ridge: 'mesas', ridgeColor: 0x6a3520,
+      ridgeSpread: 1.35, ridgeOpacity: 1,
     },
     floor: 'stone',
     floorScale: 26,
+    plan: 'wash',
     skin: 'strata',
     skinColor: 0x4a3225,
     prop: 'rock',
@@ -543,14 +554,16 @@ export const ARENAS = {
       // the place keeps the colour it was designed with and gains the
       // cloud and depth a gradient cannot have.
       sky: 'qwantani_moon_noon_puresky',
-      ridge: 'mountains', ridgeColor: 0x2f6a86, ridgeCount: 36,
-      ridgeSpread: 2.1, ridgeOpacity: 0.4,
+      ridge: 'mountains', ridgeColor: 0x2f6a86,
+      ridgeSpread: 2.1, ridgeOpacity: 0.9,
     },
     floor: 'saltpan',
     floorScale: 24,
+    plan: 'salt',
+    planPaint: 0xe6f4fa,
     skin: 'stone',
     skinColor: 0x8ea3ad,
-    prop: 'rock',
+    prop: 'salt',
     // Almost nothing, and what there is stands alone.
     //
     // Scattering fifteen outcrops evenly would have made a sparse forest;
@@ -700,8 +713,8 @@ export const ARENAS = {
       // Dimmer than in orbit: there is ground under you here, lit hard, and
       // the sky has to stay behind it rather than compete.
       skyBrightness: 0.34,
-      ridge: 'craterWall', ridgeColor: 0x59564f,
-      ridgeCount: 30, ridgeSpread: 1.45, ridgeOpacity: 0.85,
+      ridge: 'craterWall', ridgeColor: 0x9a958a,
+      ridgeSpread: 1.45, ridgeOpacity: 1,
       // Earthrise. Half-lit, low over the crater wall, and the one thing on
       // this map that says where you are.
       planet: {
@@ -715,8 +728,11 @@ export const ARENAS = {
     // craters are the size craters are, and the pattern stops announcing
     // itself.
     floorScale: 16,
+    plan: 'craters',
     skin: 'panels',
     skinColor: 0x625f59,
+    stone: 'regolith',
+    stoneColor: 0x6b6862,
     prop: 'lunar',
     propSalt: 3,
     // A station in the middle and craters around it, with a long clear run

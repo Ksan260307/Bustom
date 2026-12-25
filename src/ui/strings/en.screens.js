@@ -42,7 +42,7 @@ export const SCREENS = {
   'データが大きすぎて QR にできません（{0} / {1} バイト）':
     'Too large for a QR code ({0} / {1} bytes)',
   'クリックで拡大（スマホで読むときはこちら）': 'Click to enlarge — use this to scan with a phone',
-  'BRO1: で始まる共有コードを貼り付け': 'Paste a share code beginning BRO1:',
+  'BLO1: で始まる共有コードを貼り付け': 'Paste a share code beginning BLO1:',
   拡大: 'Enlarge',
   'コードをコピー': 'Copy the code',
   'PNG保存': 'Save PNG',
@@ -79,7 +79,7 @@ export const SCREENS = {
   '機体を組み直す': 'Back to the workbench',
   '出撃 ▶': 'Launch ▶',
   編集中: 'Working copy',
-  'プリセット': 'Preset',
+  'プリセット': 'Presets',
   '武器プレートがありません。素の機関砲だけで戦うことになります。':
     'No weapon plates. You will be fighting with the bare autocannon.',
   'ブーストプレートがありません。ダッシュもブーストも使えません。':
@@ -119,7 +119,7 @@ export const SCREENS = {
   'マッチングサーバー': 'Matchmaking server',
   '対戦相手を探す': 'Find an opponent',
   '待つ間フィールドで遊ぶ': 'Play in the field while you wait',
-  やめる: 'Stop',
+  やめる: 'Cancel',
   '部屋をさがす': 'Find a room',
   接続: 'Connect',
   'マッチング': 'Matchmaking',
@@ -141,6 +141,7 @@ export const SCREENS = {
   '空いている部屋がありません': 'No rooms with space in them',
   ' ・ {0}分 {1}本': ' ・ {0} min, first to {1}',
   '入る': 'Join',
+  'バージョンが違います': 'Different version',
   'さがせませんでした（{0}）': 'Could not search ({0})',
   '部屋に入りました': 'Joined the room',
   '入れませんでした（{0}）': 'Could not join ({0})',

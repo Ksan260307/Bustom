@@ -331,7 +331,7 @@ export class Debris {
 
       // The shockwave outruns the fireball, which is what sells the scale.
       b.ring.scale.setScalar(b.scale * (0.5 + t * 2.8));
-      b.ring.material.opacity = (1 - t) ** 2 * 0.85;
+      b.ring.material.opacity = (1 - t) ** 2 * 0.4;
     }
     return this;
   }

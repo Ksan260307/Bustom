@@ -37,6 +37,16 @@ export const REPLAY_FORMAT = 1;
 export const REPLAY_KEEP = 12;
 
 /**
+ * And how much of them, all told, in characters of the store.
+ *
+ * Keys pack down to nearly nothing and a hand on a mouse does not: five
+ * minutes of four people went from 36 KB to 300 when the look began to be
+ * sent. Twelve of those is most of the five million a browser gives a page,
+ * and what is in there with them is the machines.
+ */
+export const REPLAY_ROOM = 2_000_000;
+
+/**
  * A fight, being written down as it happens.
  *
  * One entry per tick, each an array of one frame per seat, so the shape on
@@ -87,6 +97,10 @@ export class Recorder {
   /**
    * One step of the fight.
    *
+   * A seat nobody is at any more is written down as nothing at all, and not
+   * as nothing pressed: the computer plays it from there on, so the fight
+   * being played back has to be told which step that began on.
+   *
    * `frames` is what the simulation was actually handed — not what any one
    * player pressed. That distinction is the whole reliability of this: a
    * frame that arrived late and was filled with idle is recorded as idle,
@@ -97,7 +111,7 @@ export class Recorder {
     if (!this.recording) return this;
     const row = [];
     for (const f of frames) {
-      row.push(f ? [f.buttons | 0, f.yaw | 0, f.pitch | 0, f.zoom | 0, f.dash | 0] : null);
+      row.push(f ? f.toArray() : null);
     }
     this.ticks.push(row);
     return this;
@@ -175,7 +189,12 @@ export class Replay {
   frameAt(tick) {
     const row = this.ticks[tick];
     if (!row) return this.order.map(() => InputFrame.idle());
-    return row.map((f) => (f ? new InputFrame(f[0], f[1], f[2], f[3], f[4]) : InputFrame.idle()));
+    return row.map((f) => InputFrame.fromArray(f));
+  }
+
+  /** The seats nobody was at any more, by this tick. See `Recorder.push`. */
+  goneAt(tick) {
+    return (this.ticks[tick] ?? []).flatMap((f, seat) => (f ? [] : [seat]));
   }
 
   /**
@@ -228,9 +247,15 @@ const bodyKey = replayBodyKey;
 export function saveReplay(head, packed) {
   const list = listReplays().filter((r) => r.id !== head.id);
   list.unshift(head);
-  const keep = list.slice(0, REPLAY_KEEP);
-  const dropped = list.slice(REPLAY_KEEP);
   try {
+    let room = REPLAY_ROOM - packed.length;
+    const keep = list.filter((r, i) => {
+      if (i === 0) return true;
+      if (i >= REPLAY_KEEP) return false;
+      room -= loadReplayBody(r.id)?.length ?? 0;
+      return room >= 0;
+    });
+    const dropped = list.filter((r) => !keep.includes(r));
     localStorage.setItem(bodyKey(head.id), packed);
     localStorage.setItem(STORE, JSON.stringify(keep));
     for (const r of dropped) localStorage.removeItem(bodyKey(r.id));

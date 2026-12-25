@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHAPE } from './Shapes.js';
+import { SHAPE, shapeMask } from './Shapes.js';
 
 // ============================================================
 //  What a block that nobody has carved is drawn as.
@@ -90,8 +90,8 @@ function faceOf(planes, i) {
   return { pts, by };
 }
 
-/** A solid with flat faces, its edges broken. `h` is half its size, in metres. */
-function solid(out, spec, h) {
+/** Every face of a flat-sided solid once its edges are broken, in metres. */
+function brokenPlanes(spec, h) {
   const planes = spec.map(([a, b, c, d]) => {
     const n = [a / h[0], b / h[1], c / h[2]];
     const l = Math.hypot(...n);
@@ -111,7 +111,12 @@ function solid(out, spec, h) {
       broken.push({ n, d: dot(n, p) - cut });
     });
   });
-  const all = [...planes, ...broken];
+  return [...planes, ...broken];
+}
+
+/** A solid with flat faces, its edges broken. `h` is half its size, in metres. */
+function solid(out, spec, h) {
+  const all = brokenPlanes(spec, h);
   all.forEach((plane, i) => {
     const { pts } = faceOf(all, i);
     for (let k = 2; k < pts.length; k++) {
@@ -264,8 +269,36 @@ const cache = new Map();
 /** Every part of every machine in the game is under four hundred. */
 const CACHE_MOST = 1500;
 
-/** The triangles of one shape at one size. */
-function sheetFor(shape, size) {
+/**
+ * Is this point inside what is drawn? In the block's own 0..1.
+ *
+ * The flat-sided ones by their planes, chamfers and all. The rest by the
+ * rule their cells were cut to, which is the curve the cells are steps of.
+ *
+ * @returns {(x: number, y: number, z: number) => boolean}
+ */
+export function insideOf(shape, size) {
+  if (SOLIDS[shape]) {
+    const h = size.map((s) => Math.max(1e-3, s / 2));
+    // Four numbers a plane, already in 0..1: it is asked some thousands of
+    // times for one stroke of a chisel.
+    const all = brokenPlanes(SOLIDS[shape], h).flatMap(({ n, d }) => [
+      n[0] * 2 * h[0], n[1] * 2 * h[1], n[2] * 2 * h[2],
+      d + 1e-6 + n[0] * h[0] + n[1] * h[1] + n[2] * h[2],
+    ]);
+    return (x, y, z) => {
+      for (let i = 0; i < all.length; i += 4) {
+        if (x * all[i] + y * all[i + 1] + z * all[i + 2] > all[i + 3]) return false;
+      }
+      return true;
+    };
+  }
+  const mask = shapeMask(shape);
+  return (x, y, z) => mask(x * 2 - 1, y * 2 - 1, z * 2 - 1);
+}
+
+/** The triangles of one shape at one size, or null for one it does not know. */
+export function sheetFor(shape, size) {
   const key = `${shape}|${size.map((s) => s.toFixed(3)).join('|')}`;
   let had = cache.get(key);
   if (had) return had;

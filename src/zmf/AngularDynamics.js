@@ -99,6 +99,7 @@ export class AngularDynamics {
    * @param {number} p.assistAuthority                0..1 from AssistController
    * @param {number} p.layerTurn                      ABC turn scalar
    * @param {number} p.grounded                       0..1 ground contact
+   * @param {number} [p.snap]                         how much quicker than usual
    */
   update(p, dt) {
     _qPrev.copy(this.quaternion);
@@ -228,7 +229,7 @@ export class AngularDynamics {
     // Slerp rate scales with how far we have to go: small errors settle
     // smoothly, big ones get authority. Never a constant, never a snap.
     const err = this.quaternion.angleTo(_q);
-    const k = clamp01(1 - Math.pow(0.0005, dt * this.turnAuthority * p.layerTurn * (0.45 + clamp01(err) * 0.9)));
+    const k = clamp01(1 - Math.pow(0.0005, dt * this.turnAuthority * p.layerTurn * (p.snap ?? 1) * (0.45 + clamp01(err) * 0.9)));
     this.quaternion.slerp(_q, k);
 
     this.forward.set(0, 0, 1).applyQuaternion(this.quaternion);

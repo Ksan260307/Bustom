@@ -20,6 +20,10 @@ import { clamp01, lerp, smoothstep } from '../zmf/math.js';
 //  - THE CHEST DOES NOT GO WHERE THE HIPS GO. Lying down into a run with the
 //    chest pulled back up is a line with a bend in it. The same lean all the
 //    way through is a plank.
+//  - THE SHOULDER DOES THE POSING. An elbow is held at much the same bend
+//    from one of these to the next. They went from six degrees to sixty-six
+//    between going forward and going sideways, which in a fight is an arm
+//    being pumped twice a second.
 //
 //  Degrees, all of them. For a limb that hangs: `hip` and `arm` are positive
 //  going BACK, `knee` positive folding back, `elbow` positive folding
@@ -46,13 +50,13 @@ export const POSES = {
   /** Flat out. One knee up under it, everything else left behind. */
   forward: pose({
     hip: [-38, 27], knee: [98, 12], legOut: [4, 3],
-    arm: [48, 66], armOut: [26, 17], elbow: [16, 6],
+    arm: [46, 62], armOut: [26, 17], elbow: [26, 18],
     pitch: -20, yaw: 9,
   }),
   /** Thrown backward: the feet and the hands are the last to hear about it. */
   back: pose({
     hip: [-58, -26], knee: [36, 20], legOut: [6, 13],
-    arm: [-44, -18], armOut: [20, 34], elbow: [44, 26],
+    arm: [-40, -18], armOut: [20, 34], elbow: [38, 28],
     pitch: 15, yaw: -10,
   }),
   /**
@@ -62,13 +66,13 @@ export const POSES = {
    */
   side: pose({
     hip: [-34, 6], knee: [74, 18], legOut: [-12, 33],
-    arm: [-34, 14], armOut: [2, 56], elbow: [66, 12],
+    arm: [-22, 20], armOut: [10, 48], elbow: [42, 22],
     pitch: -3, yaw: 18, roll: -10,
   }),
   /** Going up: long, and arched, with its toes pointed. */
   rise: pose({
     hip: [-22, 15], knee: [56, 12], legOut: [3, 4],
-    arm: [22, 38], armOut: [22, 14], elbow: [18, 8],
+    arm: [24, 40], armOut: [22, 14], elbow: [26, 18],
     pitch: -7, yaw: 8,
   }),
   /** Coming down: arms up off it, knees ready. */
@@ -91,7 +95,7 @@ export const POSES = {
   /** On the ground and carried: down low over the front foot. */
   skate: pose({
     hip: [-34, 34], knee: [58, 26], legOut: [5, 8],
-    arm: [40, 58], armOut: [26, 20], elbow: [22, 10],
+    arm: [40, 56], armOut: [26, 20], elbow: [28, 20],
     pitch: -8, yaw: 10,
   }),
 };

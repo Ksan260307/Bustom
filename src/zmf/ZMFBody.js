@@ -6,7 +6,7 @@ import { AngularDynamics } from './AngularDynamics.js';
 import { AssistController } from './AssistController.js';
 import { RelativeSpaceMapper } from './RelativeSpace.js';
 import { EnvironmentInterference } from './EnvInterference.js';
-import { STAGGER, LANDING, DRIFT, FALL, AIR, HOVER } from '../core/constants.js';
+import { STAGGER, SHOVE, LANDING, DRIFT, FALL, AIR, HOVER } from '../core/constants.js';
 
 // ============================================================
 //  ZMF §9 : the update flow, assembled.
@@ -75,6 +75,8 @@ export class ZMFBody {
      */
     this.stagger = 0;
     this.staggerDir = new THREE.Vector3(0, 0, -1);
+    /** How much of what it has been shoved it has not got over yet, in m/s. */
+    this.shoved = 0;
     /**
      * The last shove, in m/s, and how much of it took the machine off its
      * feet. `knockback` is what was applied; `downed` is what it cost.
@@ -104,6 +106,12 @@ export class ZMFBody {
      * look at the weapons itself: it is the layer underneath them.
      */
     this.bracing = 0;
+    /**
+     * Somewhere it has been told to look for one step, over whatever it has
+     * locked and whatever the stick says. A cut turns the machine to what it
+     * is cutting; see WeaponSystem._cutting.
+     */
+    this.facing = null;
 
     this.setStats(stats, opts.rideHeight ?? 1.0);
   }
@@ -200,7 +208,9 @@ export class ZMFBody {
     this.locked = false;
     this.stagger = 0;
     this.staggerDir.set(0, 0, -1);
+    this.shoved = 0;
     this.knockback.set(0, 0, 0);
+    this.facing = null;
     this.downed = 0;
     this.launched = 0;
     this.landing = 0;
@@ -292,6 +302,30 @@ export class ZMFBody {
   }
 
   /**
+   * Carried along by a round. See SHOVE.
+   *
+   * On its feet it is pushed along the floor; off them it goes the way the
+   * round was going, down included.
+   *
+   * @param {number} damage
+   * @param {THREE.Vector3} dir  the way the round was going, any length
+   * @returns {number} how much that was, in m/s
+   */
+  applyShove(damage, dir) {
+    if (!(damage > 0)) return 0;
+    _shove.copy(dir);
+    if (this.env.grounded > 0.5) _shove.y = 0;
+    if (_shove.lengthSq() < 1e-8) return 0;
+    const room = Math.max(0, 1 - this.shoved / SHOVE.most);
+    const dv = (SHOVE.full * (1 - Math.exp(-damage / SHOVE.soft)) * room)
+      / (1 + (this.stats.weightClass ?? 0) * STAGGER.brace);
+    if (!(dv > 1e-4)) return 0;
+    this.shoved += dv;
+    this.inertia.applyImpulse(_shove.normalize().multiplyScalar(dv));
+    return dv;
+  }
+
+  /**
    * The machine has just come down. Decide whether that was a landing.
    *
    * Two gates, and both of them have to be open: how hard it fell, and how
@@ -361,6 +395,10 @@ export class ZMFBody {
     if (this.stagger > 0) {
       this.stagger *= Math.exp(-dt / (STAGGER.seconds * 0.35));
       if (this.stagger < 1e-3) this.stagger = 0;
+    }
+    if (this.shoved > 0) {
+      this.shoved *= Math.exp(-dt / SHOVE.fade);
+      if (this.shoved < 1e-3) this.shoved = 0;
     }
     // Being thrown is not on a clock: it lasts as long as the machine is in
     // the air, and only starts wearing off once it has something to stand
@@ -528,6 +566,7 @@ export class ZMFBody {
       fell = Math.max(fell, this.env.landingSpeed);
     }
     if (fell > 0) this._touchdown(fell);
+    this.facing = null;
 
     // ---------------------------------------------- attitude commit
     this.quaternion.copy(this.angular.quaternion);
@@ -765,8 +804,9 @@ export class ZMFBody {
     // -------- attitude
     this.angular.update({
       look: input.look,
-      aimPoint: this.assist.hasTarget ? this.assist.aimPoint : null,
-      assistAuthority: this.assist.hasTarget ? this.assist.authority : 0,
+      aimPoint: this.facing ?? (this.assist.hasTarget ? this.assist.aimPoint : null),
+      assistAuthority: this.facing ? 1 : this.assist.hasTarget ? this.assist.authority : 0,
+      snap: this.facing ? 2.2 : 1,
       position: this.position,
       velocity: this.inertia.velocity,
       accel: this.inertia.accel,

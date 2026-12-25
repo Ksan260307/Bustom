@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { spaceMap, fxSprite, skyPanorama, SKY_MEAN } from './Kit.js';
 import { Random } from '../core/Random.js';
+import { skyline } from './Skyline.js';
 
 // ============================================================
 //  What is behind the fight.
@@ -19,212 +20,6 @@ import { Random } from '../core/Random.js';
 //
 //  Drawn from a seeded generator, so a place looks the same every time.
 // ============================================================
-
-/**
- * The outline a piece of horizon is cut to.
- *
- * A quad is a rectangle, and a rectangle is not a mountain. Painted as an
- * alpha mask so the silhouette is the shape of the thing rather than the
- * shape of the polygon it is drawn on — which is the whole difference
- * between "a distant range" and "flat grey slabs floating over the edge of
- * the map", and there is no mistaking the second for the first.
- *
- * White where the horizon is solid, transparent where it is sky. Cached:
- * one mask serves every piece that uses it.
- */
-const _masks = new Map();
-
-function ridgeMask(kind, seed = 1) {
-  const key = kind + '|' + seed;
-  if (_masks.has(key)) return _masks.get(key);
-  if (typeof document === 'undefined') return null;
-
-  const N = 256;
-  const cv = document.createElement('canvas');
-  cv.width = N;
-  cv.height = N;
-  const ctx = cv.getContext('2d');
-  const rng = new Random(seed);
-  ctx.fillStyle = '#ffffff';
-
-  // Most masks are one filled path along the top edge: `at(t)` gives the
-  // height of the horizon at that column, 0..1 from the bottom.
-  const draw = (at, steps = 96) => {
-    ctx.beginPath();
-    ctx.moveTo(0, N);
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      ctx.lineTo(t * N, N - Math.max(0, Math.min(1, at(t))) * N);
-    }
-    ctx.lineTo(N, N);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  if (kind === 'mountains') {
-    // Two summits and a saddle, with small roughness on the slopes. The
-    // one thing it must not have anywhere is a flat top.
-    const a = rng.range(0.22, 0.42);
-    const b = rng.range(0.58, 0.8);
-    const ha = rng.range(0.75, 1);
-    const hb = rng.range(0.5, 0.85);
-    draw((t) => {
-      const p1 = ha - Math.abs(t - a) * 2.6;
-      const p2 = hb - Math.abs(t - b) * 2.9;
-      return Math.max(p1, p2, 0) * (0.94 + Math.sin(t * 41) * 0.06);
-    });
-  } else if (kind === 'mesas') {
-    // A flat top with steep, slightly ragged sides. This one IS mostly a
-    // rectangle — that is what a mesa is — but the sides have to lean and
-    // the top has to be worn.
-    const lo = rng.range(0.05, 0.16);
-    const hi = 1 - rng.range(0.05, 0.16);
-    const top = rng.range(0.7, 0.95);
-    draw((t) => {
-      if (t < lo || t > hi) return 0;
-      const edge = Math.min((t - lo) / 0.09, (hi - t) / 0.09, 1);
-      return top * edge * (0.96 + Math.sin(t * 57) * 0.04);
-    });
-  } else if (kind === 'city') {
-    // A strip of buildings: flat tops at wildly different heights, packed
-    // shoulder to shoulder.
-    let x = 0;
-    while (x < 1) {
-      const w = rng.range(0.06, 0.2);
-      const hgt = rng.range(0.28, 1.0);
-      ctx.fillRect(x * N, N - hgt * N, Math.ceil(w * N) + 1, hgt * N);
-      x += w;
-    }
-  } else if (kind === 'industry') {
-    // Low sheds, with a chimney coming out of some of them.
-    let x = 0;
-    while (x < 1) {
-      const w = rng.range(0.12, 0.3);
-      const hgt = rng.range(0.16, 0.38);
-      ctx.fillRect(x * N, N - hgt * N, Math.ceil(w * N) + 1, hgt * N);
-      if (rng.chance(0.42)) {
-        ctx.fillRect((x + w * 0.5) * N, N - rng.range(0.62, 1) * N, 0.02 * N, N);
-      }
-      x += w;
-    }
-  } else if (kind === 'compound') {
-    // Hangars: long, low, curved on top, with the odd mast.
-    let x = 0;
-    while (x < 1) {
-      const w = rng.range(0.2, 0.4);
-      const hgt = rng.range(0.25, 0.5);
-      ctx.beginPath();
-      ctx.moveTo(x * N, N);
-      ctx.lineTo(x * N, N - hgt * N * 0.55);
-      ctx.quadraticCurveTo(
-        (x + w / 2) * N, N - hgt * N * 1.45, (x + w) * N, N - hgt * N * 0.55,
-      );
-      ctx.lineTo((x + w) * N, N);
-      ctx.closePath();
-      ctx.fill();
-      if (rng.chance(0.35)) {
-        ctx.fillRect((x + w * 0.8) * N, N - rng.range(0.7, 1) * N, 0.013 * N, N);
-      }
-      x += w;
-    }
-  } else {
-    // craterWall — a low, rounded, entirely natural hump.
-    const c = rng.range(0.35, 0.65);
-    const k = rng.range(0.88, 1);
-    draw((t) => Math.max(0, Math.cos((t - c) * Math.PI * 1.12)) * k);
-  }
-
-  /**
-   * Shade the fill, keeping the outline.
-   *
-   * The alpha is the silhouette and stays exactly as drawn; the colour
-   * channels get a vertical ramp, dark at the base and lifting toward the
-   * crest. Without it every landform in the game is ONE flat colour — the
-   * outline is good and the thing inside it is a paper cutout, which is
-   * precisely how the salt flat and the canyon read.
-   *
-   * Applied in place so the alpha is untouched: `globalCompositeOperation`
-   * of `source-atop` paints only where something is already drawn.
-   */
-  const shade = ctx.createLinearGradient(0, N, 0, 0);
-  // Lifted well off black. The first try ran the base down to 0.17 and the
-  // salt flat's low pale ridges simply went out — the shading has to give
-  // them relief, not take them away.
-  shade.addColorStop(0.00, '#737373');       // the base, in shadow
-  shade.addColorStop(0.55, '#c8c8c8');
-  shade.addColorStop(1.00, '#ffffff');       // the crest, catching the sky
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, N, N);
-  ctx.globalCompositeOperation = 'source-over';
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  _masks.set(key, tex);
-  return tex;
-}
-
-/**
- * A ridge of silhouettes right around the arena.
- *
- * The profile decides how tall and wide each piece is; the mask decides
- * what shape it is cut to. Both matter — a range of identical triangles is
- * as wrong as a range of identical rectangles.
- *
- * Everything is sunk below zero by a share of its own height. A piece
- * standing ON the ground plane, seen from inside the edge of that plane,
- * appears to float: the ground runs out before the mountain starts and you
- * can see the gap between them. Burying the foot puts the join out of sight.
- *
- * @param {number} radius     the arena's own radius
- * @param {object} opts
- * @param {number} opts.color
- * @param {string} opts.kind      which mask, and which profile
- * @param {number} [opts.count]   how many pieces
- * @param {number} [opts.spread]  how far out, as a multiple of radius
- * @param {number} [opts.opacity]
- * @param {number} [opts.seed]
- * @param {(rng: Random) => {w: number, h: number, d: number}} opts.profile
- */
-function ridge(radius, {
-  color, kind, count = 42, spread = 1.6, opacity = 0.5, seed = 1, profile,
-}) {
-  const group = new THREE.Group();
-  const rng = new Random(seed);
-  const geo = new THREE.PlaneGeometry(1, 1);
-  // Four masks rather than one, so the same outline does not turn up four
-  // times round the horizon.
-  const mats = [0, 1, 2, 3].map((k) => {
-    const mask = ridgeMask(kind, seed * 31 + k);
-    // `map` now carries the shading and `alphaMap` the outline. They are
-    // still the same canvas — three reads RGB from one and A from the
-    // other, which is exactly the split that was baked into it.
-    return new THREE.MeshBasicMaterial({
-      color, map: mask, alphaMap: mask, transparent: true, opacity,
-      side: THREE.DoubleSide, depthWrite: false, fog: false,
-    });
-  });
-
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + rng.range(-0.03, 0.03);
-    const shape = profile(rng, i, count);
-    const d = radius * (spread + shape.d);
-    const m = new THREE.Mesh(geo, mats[i % mats.length]);
-    const sink = shape.h * 0.35;
-    m.position.set(Math.cos(a) * d, shape.h / 2 - sink, Math.sin(a) * d);
-    m.scale.set(shape.w, shape.h, 1);
-    m.lookAt(0, m.position.y, 0);
-    m.renderOrder = -2;
-    group.add(m);
-  }
-
-  group.userData.dispose = () => {
-    geo.dispose();
-    for (const m of mats) m.dispose();
-  };
-  return group;
-}
 
 /**
  * Stars, on a sphere that never moves.
@@ -486,54 +281,6 @@ function planet(radius, {
   return group;
 }
 
-// ------------------------------------------------------------ the profiles
-
-/** Blocks of wildly different heights, packed shoulder to shoulder. */
-const city = (rng) => ({
-  w: rng.range(10, 30),
-  h: rng.range(40, 165),
-  d: rng.range(0, 0.55),
-});
-
-/** Low sheds with the odd chimney, and everything the same dull height. */
-const industry = (rng) => (rng.chance(0.22)
-  ? { w: rng.range(3, 6), h: rng.range(60, 110), d: rng.range(0, 0.3) }
-  : { w: rng.range(16, 40), h: rng.range(14, 34), d: rng.range(0, 0.4) });
-
-/** Big flat-topped masses. A canyon is walls, not peaks. */
-const mesas = (rng) => ({
-  w: rng.range(40, 110),
-  h: rng.range(55, 130),
-  d: rng.range(0, 0.35),
-});
-
-/** A far mountain range: pointed, and very far away. */
-const mountains = (rng) => ({
-  w: rng.range(40, 95),
-  h: rng.range(20, 60),
-  d: rng.range(0, 0.5),
-});
-
-/** Crater walls: low, wide, and hardly there. */
-const craterWall = (rng) => ({
-  w: rng.range(50, 130),
-  h: rng.range(12, 34),
-  d: rng.range(0, 0.4),
-});
-
-/** A compound: hangars, masts, a fence line. */
-const compound = (rng) => (rng.chance(0.18)
-  ? { w: rng.range(2, 4), h: rng.range(40, 70), d: rng.range(0, 0.2) }
-  : { w: rng.range(20, 44), h: rng.range(10, 26), d: rng.range(0, 0.3) });
-
-const PROFILES = { city, industry, mesas, mountains, craterWall, compound };
-
-/**
- * Build everything that sits behind an arena.
- *
- * @param {object} arena the arena description
- * @returns {THREE.Group} one group; call `userData.dispose()` when done
- */
 /**
  * sRGB byte -> linear. The same curve the renderer uses.
  *
@@ -585,6 +332,12 @@ function skyTint(palette, arena) {
   );
 }
 
+/**
+ * Build everything that sits behind an arena.
+ *
+ * @param {object} arena the arena description
+ * @returns {THREE.Group} one group; call `userData.dispose()` when done
+ */
 export function makeBackdrop(arena) {
   const group = new THREE.Group();
   group.name = 'backdrop';
@@ -646,26 +399,20 @@ export function makeBackdrop(arena) {
   }
 
   if (back.ridge) {
-    parts.push(ridge(R, {
-      color: back.ridgeColor ?? arena.grid,
+    const far = {
       kind: back.ridge,
-      profile: PROFILES[back.ridge] ?? mountains,
-      count: back.ridgeCount ?? 42,
+      color: back.ridgeColor ?? arena.grid,
+      accent: arena.accent,
+      haze: arena.fogColor,
+      opacity: back.ridgeOpacity ?? 0.8,
       spread: back.ridgeSpread ?? 1.6,
-      opacity: back.ridgeOpacity ?? 0.5,
-      seed: 23,
+    };
+    // A second line further out, taller and fainter. One ridge reads as a
+    // fence; two at different distances read as distance.
+    parts.push(skyline(R, {
+      ...far, spread: far.spread * 1.8, scale: 1.5, opacity: far.opacity * 0.42, turn: 2.3,
     }));
-    // A second, fainter line further out. One ridge reads as a fence; two
-    // at different distances read as distance.
-    parts.push(ridge(R, {
-      color: back.ridgeColor ?? arena.grid,
-      kind: back.ridge,
-      profile: PROFILES[back.ridge] ?? mountains,
-      count: Math.round((back.ridgeCount ?? 42) * 0.7),
-      spread: (back.ridgeSpread ?? 1.6) * 1.8,
-      opacity: (back.ridgeOpacity ?? 0.5) * 0.45,
-      seed: 29,
-    }));
+    parts.push(skyline(R, far));
   }
 
   if (back.planet) {
@@ -685,5 +432,3 @@ export function makeBackdrop(arena) {
   };
   return group;
 }
-
-export { PROFILES };

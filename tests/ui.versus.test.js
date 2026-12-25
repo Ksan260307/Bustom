@@ -4,6 +4,9 @@ import { VersusScreen } from '../src/ui/Versus.js';
 import { KEYS } from '../src/core/Store.js';
 import { ARENA_ORDER } from '../src/game/Arenas.js';
 import { PRESETS } from '../src/core/Assembly.js';
+import { balanceStamp } from '../src/core/constants.js';
+import { LoopbackHub } from '../src/net/Transport.js';
+import { Session, PHASE } from '../src/net/Session.js';
 
 // ============================================================
 //  Setting up a fight with somebody else.
@@ -50,6 +53,15 @@ describe('the versus screen', () => {
     expect(panel.open).toBe(true);
     panel.hide();
     expect(panel.open).toBe(false);
+    expect(app.went, 'backing out hangs up').toEqual(['closed']);
+  });
+
+  it('makes way for the fight without hanging up on it', () => {
+    panel.show();
+    panel.stepAside();
+    expect(panel.open).toBe(false);
+    expect(panel.el.classList.contains('hidden')).toBe(true);
+    expect(app.went).toEqual([]);
   });
 
   it('starts on rules both machines would agree about', () => {
@@ -135,6 +147,89 @@ describe('the versus screen', () => {
     panel.leave();
     expect(panel.session, 'a session outlived the screen').toBe(null);
     expect(panel.maker, 'a matchmaker outlived the screen').toBe(null);
+  });
+
+  it('comes back out, and says why, when the room has another version', async () => {
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true, version: '00000000' });
+    panel.show();
+    await panel._joinWith(hub.connect('g'), false, null);
+    panel._note('接続しました');
+    hub.pump(5);
+
+    expect(panel.session, 'still sat in a room it is not in').toBe(null);
+    expect(panel.lobbyEl.classList.contains('hidden')).toBe(true);
+    expect(panel.noteEl.textContent).toContain('バージョン');
+    expect(app.went).not.toContain('begin');
+    // And can be let into the next one.
+    await panel._joinWith(hub.connect('g2'), true, null);
+    expect(panel.session.phase).toBe(PHASE.LOBBY);
+    host.close();
+  });
+
+  it('says what happens in the fight where the fight is', async () => {
+    // Its own line is behind the fight by then, and so was everything written
+    // on it: who had left, and that it had come apart.
+    const said = [];
+    app.ui = { toastMsg: (text) => said.push(text) };
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true, name: 'HOST' });
+    panel.show();
+    await panel._joinWith(hub.connect('g'), false, null);
+    hub.pump(5);
+    expect(said, 'in the lobby the line will do').toEqual([]);
+    host.setReady(true);
+    panel.session.setReady(true);
+    hub.pump(5);
+    expect(panel.session.phase).toBe(PHASE.FIGHT);
+    host.close();
+    hub.pump(5);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('CPU');
+  });
+
+  it('comes back out, and says why, when the host shuts the room', async () => {
+    const hub = new LoopbackHub();
+    const host = new Session({ transport: hub.connect('h'), isHost: true });
+    panel.show();
+    await panel._joinWith(hub.connect('g'), false, null);
+    hub.pump(5);
+    expect(panel.session.roster).toHaveLength(2);
+    host.close();
+    hub.pump(5);
+    expect(panel.session).toBe(null);
+    expect(panel.lobbyEl.classList.contains('hidden')).toBe(true);
+    expect(panel.noteEl.textContent).toContain('部屋');
+  });
+
+  it('says on the list which rooms are another version, and offers no way in', async () => {
+    const hosted = [];
+    window.desktop = {
+      net: {
+        onMessage: () => () => {},
+        steam: {
+          support: async () => ({ ok: true }),
+          host: async (...a) => { hosted.push(a); return { id: 'me' }; },
+          list: async () => [
+            { id: 'aaaaaa', name: 'SAME', players: 1, limit: 2, rules: hosted[0][2] },
+            { id: 'bbbbbb', name: 'OTHER', players: 1, limit: 2, rules: { wins: 3, v: '00000000' } },
+            { id: 'cccccc', name: 'OLD', players: 1, limit: 2, rules: { wins: 3 } },
+          ],
+          leave() {}, send() {},
+        },
+      },
+    };
+    await panel._steamHost();
+    panel.leave();
+    expect(hosted[0][2].v).toBe(balanceStamp());
+    expect(hosted[0][2].wins, 'the rules went missing').toBe(panel.rules.wins);
+    await panel._steamList();
+    const rows = [...panel.lobbyListEl.children].map((el) => [
+      el.querySelector('.vs-name').textContent,
+      !!el.querySelector('button'),
+      el.textContent.includes('バージョン'),
+    ]);
+    expect(rows).toEqual([['SAME', true, false], ['OTHER', false, true], ['OLD', false, true]]);
   });
 
   it('offers all three ways in', () => {

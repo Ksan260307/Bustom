@@ -24,6 +24,7 @@ import { DEFAULT_RULES, RULE_LIMITS } from '../game/Match.js';
 import { t } from './i18n.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { loadStanding, standingLine } from '../game/Standing.js';
+import { balanceStamp } from '../core/constants.js';
 
 import { KEYS } from '../core/Store.js';
 /**
@@ -258,10 +259,22 @@ export class VersusScreen {
     return this;
   }
 
+  /** Backed out of: off the screen, and hung up. */
   hide() {
+    this.stepAside();
+    this.app.closeVersus?.();
+    return this;
+  }
+
+  /**
+   * Off the screen and still in the room, because the fight is starting.
+   *
+   * It was `hide` that made way for it, which hangs up. Every match begun from
+   * this screen was over, at every end, before its first step.
+   */
+  stepAside() {
     this.open = false;
     this.el.classList.add('hidden');
-    this.app.closeVersus?.();
     return this;
   }
 
@@ -278,7 +291,8 @@ export class VersusScreen {
       const transport = await SteamTransport.host({
         players: this.wantPlayers,
         name: (this.app.assembly?.name ?? 'PLAYER').slice(0, 16),
-        rules: this.rules,
+        // With which version it is, so the list can say before anybody joins.
+        rules: { ...this.rules, v: balanceStamp() },
       });
       await this._joinWith(transport, true, null);
       this._note(t('Steamに部屋を作りました。相手を待っています'));
@@ -305,7 +319,9 @@ export class VersusScreen {
         h('span', { class: 'vs-state' },
           `${r.players}/${r.limit}`
           + (r.rules ? t(' ・ {0}分 {1}本', [Math.round((r.rules.roundSeconds ?? 300) / 60), r.rules.wins ?? 3]) : '')),
-        h('button', { class: 'tiny', onClick: () => this._steamJoin(r.id) }, t('入る')))));
+        r.rules?.v === balanceStamp()
+          ? h('button', { class: 'tiny', onClick: () => this._steamJoin(r.id) }, t('入る'))
+          : h('span', { class: 'vs-state' }, t('バージョンが違います')))));
     } catch (e) {
       this._note(t('さがせませんでした（{0}）', [e?.message ?? 'エラー']));
     }
@@ -462,7 +478,16 @@ export class VersusScreen {
       delay: 4,
     });
     this.session.onRoster = () => this.render();
-    this.session.onNotice = (msg) => this._note(msg);
+    this.session.onNotice = (msg) => {
+      this._note(msg);
+      // That line is behind the fight once there is one, and what is said then
+      // is why it has stopped and who has gone.
+      if (this.session?.phase !== PHASE.LOBBY) this.app.ui?.toastMsg?.(msg);
+    };
+    // Back to the ways in rather than left sitting in a room that is not
+    // expecting us, or is shut, and with the reason still up: leaving wipes
+    // the line.
+    this.session.onRefused = (why) => { this.leave(); this._note(why); };
     this.session.onPhase = (p) => {
       this.render();
       // beginVersus is asynchronous now — the machines arrive packed and
