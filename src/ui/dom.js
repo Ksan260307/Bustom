@@ -136,18 +136,23 @@ export function vectorField(label, value, step, onChange) {
 /**
  * A titled block that can be folded away. Panels get long fast; anything the
  * player is not using right now should be one click from gone.
+ *
+ * `aside` goes at the far end of the title: a number worth having when the
+ * rest is folded away.
  */
-export function collapsible(title, body, { open = true } = {}) {
+export function collapsible(title, body, { open = true, aside = null, onOpen = () => {} } = {}) {
   const caret = h('span', { class: 'caret' }, open ? '▾' : '▸');
-  const head = h('button', { class: 'sectionhead' }, h('span', {}, title), caret);
+  const head = h('button', { class: 'sectionhead' }, h('span', {}, title), aside, caret);
   const wrap = h('div', { class: `section${open ? '' : ' folded'}` }, head, body);
   head.addEventListener('click', () => {
     const folded = wrap.classList.toggle('folded');
     caret.textContent = folded ? '▸' : '▾';
+    if (!folded) onOpen();
   });
   wrap.setOpen = (on) => {
     wrap.classList.toggle('folded', !on);
     caret.textContent = on ? '▾' : '▸';
+    if (on) onOpen();
   };
   return wrap;
 }

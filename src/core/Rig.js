@@ -3,9 +3,11 @@ import {
   BONE_META, EQUIP_META, EQUIP_THICKNESS, equipShape, snapCircleRadius,
 } from './constants.js';
 import { fxSprite } from '../game/Kit.js';
+import { burning } from '../game/Glow.js';
 import { touchesLine } from './Assembly.js';
 import { bakeRig } from './RigBake.js';
 import { armourGeometry } from './Armour.js';
+import { carvedGeometry } from './Carved.js';
 import { livery } from './Livery.js';
 import { SHAPE_DEFAULT } from './Shapes.js';
 
@@ -44,29 +46,38 @@ let meshedFloats = 0;
 /** 24 MB of them. The whole roster is 9; a morning of sculpting is not. */
 const MESHED_MOST = 6e6;
 
-/** Hand out a geometry of this shape, meshing it only if nobody ever has. */
-function sharedShape(key, vox, palette) {
-  let entry = meshed.get(key);
-  if (entry) {
-    // Back to the young end.
-    meshed.delete(key);
-    meshed.set(key, entry);
-    const geo = new THREE.BufferGeometry();
-    for (const [name, array] of entry.arrays) {
-      geo.setAttribute(name, new THREE.BufferAttribute(array, 3));
-    }
-    geo.boundingSphere = entry.sphere.clone();
-    geo.boundingBox = entry.box.clone();
-    return vox.adopt(geo, palette);
+/** The numbers of one meshed before, if it was, moved to the young end. */
+function recall(key) {
+  const entry = meshed.get(key);
+  if (!entry) return null;
+  meshed.delete(key);
+  meshed.set(key, entry);
+  return entry;
+}
+
+/** A geometry of a rig's own, around numbers that are everybody's. */
+function around(entry) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, array] of entry.arrays) {
+    geo.setAttribute(name, new THREE.BufferAttribute(array, 3));
   }
-  const geo = vox.geometry(palette);
-  const arrays = ['position', 'normal', 'color'].map((name) => [name, geo.getAttribute(name).array]);
-  entry = {
+  geo.boundingSphere = entry.sphere.clone();
+  geo.boundingBox = entry.box.clone();
+  return geo;
+}
+
+function numbersOf(geo) {
+  const arrays = Object.entries(geo.attributes).map(([name, a]) => [name, a.array]);
+  return {
     arrays,
     sphere: geo.boundingSphere.clone(),
     box: geo.boundingBox.clone(),
     floats: arrays.reduce((n, [, a]) => n + a.length, 0),
   };
+}
+
+function remember(key, geo) {
+  const entry = numbersOf(geo);
   meshed.set(key, entry);
   meshedFloats += entry.floats;
   for (const [old, e] of meshed) {
@@ -74,6 +85,15 @@ function sharedShape(key, vox, palette) {
     meshed.delete(old);
     meshedFloats -= e.floats;
   }
+  return entry;
+}
+
+/** Hand out a geometry of this shape, meshing it only if nobody ever has. */
+function sharedShape(key, vox, palette) {
+  const had = recall(key);
+  if (had) return vox.adopt(around(had), palette);
+  const geo = vox.geometry(palette);
+  remember(key, geo);
   return geo;
 }
 
@@ -116,7 +136,7 @@ export function ridesFarHalf(part, parentPart) {
 }
 
 /** The colour of the building aid a CIRCLE plate draws around itself. */
-const RING_GUIDE_COLOR = 0x4fd2ff;
+export const RING_GUIDE_COLOR = 0x5ff0dc;
 
 const _ringInv = new THREE.Quaternion();
 const _ringBase = new THREE.Matrix4();
@@ -252,10 +272,13 @@ export class Rig {
    * traverse that frees whatever it finds. The numbers in it are not. See
    * `sharedShape`.
    */
-  _sharedGeometry(part) {
+  _sharedGeometry(part, live = false) {
     const palette = this.assembly.palette;
     const plate = this._plateFor(part);
     if (plate) return plate;
+    const carved = this._carvedFor(part, live);
+    if (carved) return carved;
+    if (live) return part.vox.geometry(palette);
     // Nothing has touched it since it was last drawn.
     const as = part.vox.current(palette);
     if (as) return as;
@@ -294,8 +317,58 @@ export class Rig {
   }
 
   /**
+   * The armour with a piece out of it, for one that somebody has, or null
+   * where there is not enough of it left. See Carved.js.
+   *
+   * What was made is kept with the grid until the grid is touched, so a rig
+   * put together again after some other part was moved asks for nothing.
+   *
+   * @param {boolean} live the chisel is on it: there will be another in a
+   *   sixtieth of a second, and nobody will ever ask for this one again
+   */
+  _carvedFor(part, live = false) {
+    const { palette } = this.assembly;
+    const { vox } = part;
+    const shape = part.shape ?? SHAPE_DEFAULT;
+    const wear = `${shape}|${part.size.join('|')}`;
+    const fresh = vox.worn?.wear === wear && vox.worn.version === palette.version;
+    if (!fresh && live) {
+      const geo = carvedGeometry(vox, shape, part.size, palette);
+      vox.worn = { wear, version: palette.version, entry: geo && numbersOf(geo) };
+      if (!this._live) this._live = new Map();
+      this._live.get(part.id)?.dispose();
+      this._live.set(part.id, geo);
+      return geo;
+    }
+    if (!fresh) {
+      let key = null;
+      try {
+        const own = palette.customEntries().map((e) => e.hex).join(',');
+        key = `${wear}|${own}|${vox.n}|${vox.encode().join(',')}`;
+      } catch { /* It will not encode. It is drawn, and not remembered. */ }
+      let entry = key && recall(key);
+      if (!entry) {
+        const geo = carvedGeometry(vox, shape, part.size, palette);
+        entry = geo && remember(key ?? Symbol('one of a kind'), geo);
+      }
+      vox.worn = { wear, version: palette.version, entry };
+    }
+    const { entry } = vox.worn;
+    if (!entry) return null;
+    if (!this._worn) this._worn = new Map();
+    let geo = this._worn.get(entry);
+    if (!geo) {
+      geo = around(entry);
+      this._worn.set(entry, geo);
+      this._owned.push(geo);
+    }
+    return geo;
+  }
+
+  /**
    * Draw one block as its cells, for as long as somebody is about to cut
-   * them. A chisel pointed at a smooth plate has nothing to aim at.
+   * them. For grids too fine to be cut out of the plate between two frames:
+   * the cells keep what the last stroke did not touch, and that does not.
    */
   showCells(partId) {
     if (this._celled === partId) return this;
@@ -397,6 +470,20 @@ export class Rig {
   }
 
   /**
+   * Lie a ring's frame where its plate is, whatever the plate is stuck on.
+   *
+   * Turned as a whole, not just the drawing of it: membership is measured in
+   * this frame, so tilting it moves both the line and the question of who is
+   * standing on it. They cannot be allowed to differ.
+   */
+  _seatRing(frame, part, parentPart) {
+    this._placeOnParent(frame, part, parentPart);
+    const tilt = ringTilt(part.ringPlane);
+    if (tilt) frame.quaternion.multiply(tilt);
+    return frame;
+  }
+
+  /**
    * Hand every CIRCLE plate the parts it is meant to turn.
    *
    * A rolling plate spins the block it is stuck to. A circle plate lays down
@@ -422,22 +509,16 @@ export class Rig {
     for (const node of this.equipNodes) {
       const part = node.part;
       if (!EQUIP_META[part.equipType]?.ring || !part.spin) continue;
-      const host = part.parent ? this.nodes.get(part.parent) : null;
-      if (!host) continue;
+      const parentPart = this.assembly.get(part.parent);
+      if (!parentPart) continue;
 
-      const base = new THREE.Group();
+      const base = this._seatRing(new THREE.Group(), part, parentPart);
       base.name = 'ringbase';
-      base.position.fromArray(part.mount.pos);
-      base.quaternion.fromArray(part.mount.rot);
-      // Turn the whole ring frame, not just the drawing: membership is
-      // measured in this frame, so tilting it moves both the line and the
-      // question of who is standing on it. They cannot be allowed to differ.
-      const tilt = ringTilt(part.ringPlane);
-      if (tilt) base.quaternion.multiply(tilt);
       const spin = new THREE.Group();
       spin.name = 'ring';
       base.add(spin);
-      host.inner.add(base);
+      const hostFrame = this._hostGroupFor(part, parentPart);
+      hostFrame.add(base);
 
       const baseLocal = _ringBase.compose(base.position, base.quaternion, _one);
       const baseLocalInv = _ringBaseInv.copy(baseLocal).invert();
@@ -445,11 +526,10 @@ export class Rig {
       // plate, so their own matrices are in all sorts of frames. Everything
       // is brought into the HOST's frame first, which is the one the plate
       // and its ring live in.
-      const hostFrame = host.inner;
       const intoHost = _hostInv.copy(hostFrame.matrixWorld).invert();
 
       const members = [];
-      for (const candidate of this._ringCandidates(host, part)) {
+      for (const candidate of this._ringCandidates(hostFrame, part)) {
         const home = _ringHome.multiplyMatrices(intoHost, candidate.matrixWorld);
         const local = _ringLocal2.multiplyMatrices(baseLocalInv, home);
         local.decompose(_ringPos, _ringQuat, _ringScale);
@@ -520,18 +600,15 @@ export class Rig {
     const node = this.nodes.get(plateId);
     const part = node?.part;
     if (!part || !EQUIP_META[part.equipType]?.ring) return null;
-    const host = part.parent ? this.nodes.get(part.parent) : null;
-    if (!host) return null;
+    const parentPart = this.assembly.get(part.parent);
+    if (!parentPart) return null;
 
     // The plate's own frame, tilt included: the same one membership uses.
-    _ringQuat.fromArray(part.mount.rot);
-    const tilt = ringTilt(part.ringPlane);
-    if (tilt) _ringQuat.multiply(tilt);
-    _ringPos.fromArray(part.mount.pos);
-    const baseInv = _ringBaseInv.compose(_ringPos, _ringQuat, _one).invert();
+    const { position, quaternion } = this._seatRing(new THREE.Object3D(), part, parentPart);
+    const baseInv = _ringBaseInv.compose(position, quaternion, _one).invert();
     this.root.updateMatrixWorld(true);
 
-    const hostFrame = host.inner;
+    const hostFrame = this._hostGroupFor(part, parentPart);
     const intoHost = _hostInv.copy(hostFrame.matrixWorld).invert();
 
     const seen = [];
@@ -550,7 +627,7 @@ export class Rig {
       const rider = this.nodes.get(id);
       if (rider?.ringHome) measure(rider.part, rider.ringHome);
     }
-    for (const candidate of this._ringCandidates(host, part)) {
+    for (const candidate of this._ringCandidates(hostFrame, part)) {
       const other = this.nodes.get(candidate.userData.partId);
       if (!other) continue;
       measure(other.part, _ringHome.multiplyMatrices(intoHost, candidate.matrixWorld));
@@ -599,9 +676,7 @@ export class Rig {
    * is standing on, and re-parenting one of them would tie the tree in a
    * knot.
    */
-  _ringCandidates(host, plate) {
-    const hostFrame = host.inner;
-
+  _ringCandidates(hostFrame, plate) {
     // The plate's hosts, all the way up. The walk starts at the far end of
     // this and follows it back down, so every branch off it is in reach.
     const spine = new Set();
@@ -709,7 +784,13 @@ export class Rig {
     const host = parentPart ? this._hostGroupFor(part, parentPart) : parentGroup;
     host.add(group);
 
-    const node = { part, group, mesh: plate, plate, accent, host, meta };
+    // `inner` as a block has it: what is stood on a plate goes on the plate.
+    // Without one, a click on a gun with a block in hand threw half way
+    // through the drawing, and the machine it left behind could not be drawn
+    // again by anything, the next start of the game included.
+    const node = {
+      part, group, inner: group, mesh: plate, plate, accent, host, meta,
+    };
     if (part.equipType === 'blade') node.bladeGlow = this._bladeGlow(part, parentPart, host);
     if (part.equipType === 'boost') node.boostFlare = this._boostFlare(part, group);
     this.nodes.set(part.id, node);
@@ -825,12 +906,8 @@ export class Rig {
    */
   syncRings() {
     for (const r of this.rings) {
-      const mount = r.part.mount;
-      if (!mount) continue;
-      r.base.position.fromArray(mount.pos);
-      r.base.quaternion.fromArray(mount.rot);
-      const tilt = ringTilt(r.part.ringPlane);
-      if (tilt) r.base.quaternion.multiply(tilt);
+      if (!r.part.mount) continue;
+      this._seatRing(r.base, r.part, this.assembly.get(r.part.parent));
 
       // The riders are parented into the ring, but they belong where they
       // were put. Each one remembers its home in the HOST's frame — which
@@ -908,10 +985,10 @@ export class Rig {
     const coneGeo = new THREE.ConeGeometry(d * 0.34, d * 1.9, 12, 1, true);
     coneGeo.translate(0, d * 0.95, 0);       // base at the plate, tip outward
     this._owned.push(coneGeo);
-    const coneMat = new THREE.MeshBasicMaterial({
+    const coneMat = burning(new THREE.MeshBasicMaterial({
       color: meta.accent, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    });
+    }));
     this._ownedMaterials.push(coneMat);
     const cone = new THREE.Mesh(coneGeo, coneMat);
     cone.frustumCulled = false;
@@ -1313,7 +1390,7 @@ export class Rig {
     const node = this.nodes.get(partId);
     if (!node || !node.part.vox) return false;
     node.mesh.geometry = this._celled === partId
-      ? node.part.vox.geometry(this.assembly.palette) : this._sharedGeometry(node.part);
+      ? node.part.vox.geometry(this.assembly.palette) : this._sharedGeometry(node.part, true);
     return true;
   }
 
@@ -1359,10 +1436,14 @@ export class Rig {
     const part = node.part;
     const meta = EQUIP_META[part.equipType];
     if (!meta) return false;
-    // The blade shell and the roller are both bound to the host at build
-    // time, so gaining or losing either one is a rebuild, not a re-cut.
+    // What only some plates have is put there when the machine is built, so
+    // gaining or losing any of it is a rebuild, not a re-cut. The ring was
+    // not on this list: a circle made into a gun went on turning by the speed
+    // of a gun, which has none, and that threw on every frame after it.
     if ((part.equipType === 'blade') !== !!node.bladeGlow) return false;
+    if ((part.equipType === 'boost') !== !!node.boostFlare) return false;
     if ((part.equipType === 'rolling') !== !!node.roller) return false;
+    if (!!meta.ring !== !!node.ring) return false;
 
     const round = equipShape(part.equipType) === 'round';
     const d = part.size;
@@ -1404,6 +1485,7 @@ export class Rig {
   dispose() {
     // Block geometry belongs to the VoxelBlock cache — leave it alone.
     for (const g of this._owned) g.dispose();
+    for (const g of this._live?.values() ?? []) g?.dispose();
     for (const m of this._ownedMaterials) m.dispose();
     for (const m of this._boneMaterials.values()) m.dispose();
     this.bodyMaterial.dispose();

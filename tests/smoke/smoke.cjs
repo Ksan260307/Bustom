@@ -562,41 +562,85 @@ const CHECKS = [
     };
   })()`],
 
-  ['a shot, a hit and a thruster all carry a picture', `(async () => {
+  ['every weapon lights up, and none of it is a black square', `(async () => {
     const a = window.__blostom;
     await a.kitReady;
     a.goTitle();
     a.setMode('field');
     for (let i = 0; i < 30; i++) a.field.update(1 / 60);
 
-    if (!(await a.kitReady).fx) return { ok: true, note: 'not fetched' };
-    const fx = a.field.effects;
-    // Every pooled burst got a card, and every card got its sprite. A card
-    // with no map is a quad of flat colour, which is worse than no card.
-    const cards = fx.cards.length;
-    const mapped = fx.cards.filter((c) => c.mat.map).length;
-    const puffs = fx.puffs.filter((p) => p.mat.map).length;
+    const f = a.field;
+    const fx = f.effects;
+    /*
+     * A shader that raises a hair below nothing to a power answers with
+     * something that is not a number. On its own that is one bad pixel; the
+     * blur that makes lights glow averages it into everything near it, and a
+     * machine disappears behind a black square. Nothing throws and nothing is
+     * logged, so the only way to know is to read the picture back.
+     */
+    const bad = () => {
+      const t = f.post.target;
+      const raw = new Uint16Array(t.width * t.height * 4);
+      a.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, raw);
+      let n = 0;
+      for (let i = 0; i < raw.length; i++) if ((raw[i] & 0x7c00) === 0x7c00) n++;
+      return n;
+    };
 
-    // And they actually come out when something happens.
-    const V = Object.getPrototypeOf(a.field.player.position).constructor;
-    fx.muzzle(new V(0, 2, 0), new V(0, 0, 1), { scale: 1, color: 0xffcc88 });
-    fx.impact(new V(0, 2, 4), new V(0, 0, 1), { scale: 1, color: 0xffffff });
-    a.field.update(1 / 60);
-    const litMuzzle = fx.muzzles.some((e) => e.life > 0 && e.card.visible
-      && e.card.material.opacity > 0);
-    const litImpact = fx.impacts.some((e) => e.life > 0 && e.card.visible
-      && e.card.material.opacity > 0);
+    const p = f.player;
+    const at = p.position.clone();
+    const ahead = p.body.forward.clone().setY(0).normalize();
+    const types = ['beam', 'gatling', 'shot', 'spread', 'magnum', 'sniper', 'missile', 'grenade'];
+    const dark = [];
+    let holes = 0;
+    let frames = 0;
+    for (const type of types) {
+      f.projectiles.clear();
+      fx.clear();
+      const from = at.clone().addScaledVector(ahead, 3);
+      const kind = type === 'missile' || type === 'grenade' ? type : 'bolt';
+      f.projectiles.spawn({
+        position: from, direction: ahead, speed: 60, life: 1, type, kind, color: 0xffcc88,
+      });
+      fx.muzzle(from, ahead, { type, color: 0xffcc88 });
+      fx.impact(from.clone().addScaledVector(ahead, 5), ahead, { type });
+      fx.slash(from, ahead, { scale: 2 });
+      fx.fireball(from.clone().addScaledVector(ahead, 9), { scale: 3 });
+      p.shield = {
+        hp: 60, maxHp: 100, t: 5, seconds: 5.2, ram: 0, reach: 1, color: 0x6a5cff,
+      };
+      for (let i = 0; i < 4; i++) {
+        f.update(1 / 60);
+        p.rig.setBoostGlow(1, 0.5);
+        p.plume.material.opacity = 0.4;
+        f.present(1 / 60);
+        f.render();
+        holes += bad();
+        frames++;
+      }
+      if (!f.projectiles.strokes.count || !fx.strokes.count || !fx.signs.count) dark.push(type);
+    }
+    const shell = f.barriers.of.get(p);
+    const barrier = !!shell && shell.visible;
+    p.shield = null;
+    f.projectiles.clear();
+    fx.clear();
 
-    // The thruster plume is part of the rig, so it is checked on the rig.
+    // What does not burn still wears a picture, where there are any: a card
+    // with no map is a flat square, which is worse than no card.
+    const kit = (await a.kitReady).fx;
+    const bare = kit ? [...fx.puffs, ...fx.plumes, ...fx.marks].filter((x) => !x.mat.map).length : 0;
     let plumes = 0;
-    for (const node of a.field.player.rig.equipNodes) {
+    for (const node of p.rig.equipNodes) {
       if (node.boostFlare && node.boostFlare.cards) plumes += node.boostFlare.cards.length;
     }
 
     return {
-      ok: cards > 0 && mapped === cards && puffs > 0 && litMuzzle && litImpact,
-      note: mapped + '/' + cards + ' burst cards mapped, ' + puffs + ' puffs, '
-        + 'muzzle ' + litMuzzle + ', impact ' + litImpact + ', ' + plumes + ' plume cards',
+      ok: dark.length === 0 && holes === 0 && barrier && bare === 0,
+      note: (types.length - dark.length) + '/' + types.length + ' weapons lit'
+        + (dark.length ? ' (not ' + dark + ')' : '')
+        + ', barrier ' + barrier + ', ' + holes + ' bad values in ' + frames + ' frames, '
+        + bare + ' bare cards, ' + plumes + ' plume cards',
     };
   })()`],
 
@@ -890,6 +934,46 @@ const CHECKS = [
   })()`],
 
   /*
+   * From the screen into the fight and out again, the way a player goes.
+   *
+   * Every other check hands `beginVersus` a session of its own. The screen's
+   * own was hung up on as the screen made way for the fight, so no match
+   * anybody began by pressing the buttons ever took a step.
+   */
+  ['a match begun from its own screen is played, and hung up on after', `(async () => {
+    const a = window.__blostom;
+    const N = window.__blostom_net;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const v = a.ui.versus;
+    const hub = new N.LoopbackHub({ latency: 2 });
+    a.goTitle();
+    a.openVersus();
+    await v._joinWith(hub.connect('h'), true, { arena: 'flats' });
+    const host = v.session;
+    const guest = new N.Session({ transport: hub.connect('g'), name: 'GUEST', delay: 4 });
+    hub.pump(40);
+    v.readyBtn.click();
+    guest.setReady(true);
+    hub.pump(60);
+    for (let i = 0; i < 100 && a.mode !== 'versus'; i++) await wait(20);
+    const away = v.el.classList.contains('hidden');
+    for (let i = 0; i < 60; i++) {
+      guest.pump(new N.InputFrame(0), () => {});
+      a.field.netAdvance(1 / 60);
+      hub.pump(1);
+    }
+    const [phase, ran] = [host.phase, host.net.tick];
+    a.goTitle();
+    hub.pump(10);
+    const over = host.phase === 'over' && !v.session && guest.roster.some((p) => !p.here);
+    guest.close();
+    return {
+      ok: a.mode === 'title' && away && phase === 'fight' && ran > 50 && over,
+      note: 'made way ' + away + ', then ' + phase + ' at step ' + ran + ', hung up on leaving ' + over,
+    };
+  })()`],
+
+  /*
    * The claim replays rest on, checked against the real simulation.
    *
    * A fight here is a function of the seed and the presses and nothing
@@ -898,6 +982,10 @@ const CHECKS = [
    * the recording twice, then compares the state hashes: if anything in
    * the simulation reads the wall clock, `Math.random`, or the frame rate,
    * these three numbers stop agreeing.
+   *
+   * And once more by the way a player gets there: off the list, and left to
+   * the game's own clock. That one stood still. Everything above it was
+   * stepped by hand, which is how nobody noticed.
    */
   ['a recorded fight replays into the same fight', `(async () => {
     const a = window.__blostom;
@@ -905,28 +993,50 @@ const CHECKS = [
     if (!N || !N.Replay) return { ok: false, note: 'the replay module is not in the build' };
 
     const hub = new N.LoopbackHub({ latency: 2 });
-    const host = new N.Session({ transport: hub.connect('h'), isHost: true, name: 'HOST', delay: 4 });
+    const host = new N.Session({
+      transport: hub.connect('h'), isHost: true, name: 'HOST', delay: 4,
+      rules: { arena: 'flats' },
+    });
     const guest = new N.Session({ transport: hub.connect('g'), name: 'GUEST', delay: 4 });
     hub.pump(40);
     host.setReady(true);
     guest.setReady(true);
     hub.pump(60);
 
+    // Out of a run, with whatever that leaves behind it: it walks its own
+    // road, and a match begun after one was fought where the RUN began.
+    a.setMode('solo');
+    for (let i = 0; i < 30; i++) a.field.update(1 / 60);
     a.goTitle();
     await a.beginVersus(host);
+    const there = a.field.world.arenaId === host.rules.arena && a.field.enemies.length === 1;
     const tape = a.field.recorder;
     if (!tape) return { ok: false, note: 'nothing was recorded' };
 
-    // Play it, with the other seat pressing things.
+    // Play it, with the other seat pressing things, and locked on to us, and
+    // a hand on the mouse here once the round is live.
+    const mine = a.field.netSeats[0];
+    const facing = () => Math.atan2(mine.body.forward.x, mine.body.forward.z);
+    let was = 0;
     for (let i = 0; i < 240; i++) {
-      guest.pump(new N.InputFrame(i % 23 < 14 ? N.forwardAndFire : 0, (i % 9) - 4, 0), () => {});
+      if (i === 190) was = facing();
+      if (i >= 190 && i < 220) a.input.mouse.dx += 25;
+      a.input.update(1 / 60);
+      guest.pump(new N.InputFrame(
+        i % 23 < 14 ? N.forwardAndFire : 0, (i % 9) - 4, 0, 0, 0, i === 200 ? 1 : 0,
+      ), () => {});
       a.field.netAdvance(1 / 60);
+      a.input.endFrame();
       hub.pump(1);
     }
+    const by = facing() - was;
+    const turned = Math.abs(Math.atan2(Math.sin(by), Math.cos(by)));
     const recorded = tape.length;
     const live = N.hashFight({
       robots: a.field.netSeats, projectiles: a.field.projectiles, random: a.field.random,
     });
+    const lockedOn = a.field.netSeats[1].lockTarget === a.field.netSeats[0];
+    const machines = a.field.netSeats.map((r) => r.assembly);
     const doc = tape.toJSON();
 
     // And now run the recording twice, from nothing.
@@ -934,10 +1044,11 @@ const CHECKS = [
       a.goTitle();
       a.setMode('field');
       const replay = new N.Replay(doc);
-      a.field.restart(replay.seed);
-      a.field.setReplay(replay, a.field.netSeats.length
-        ? a.field.netSeats.map((r) => r.assembly)
-        : [a.mainAssembly, a.mainAssembly]);
+      // Where it was, and with who was in it. It was played back with
+      // whatever was on the bench, wherever the practice field had been
+      // left, and only ever compared with itself.
+      a.field.setArena(replay.arena);
+      a.field.setReplay(replay, machines);
       let ran = 0;
       for (let i = 0; i < 400 && !replay.done; i++) ran += a.field.netAdvance(1 / 60);
       const h = N.hashFight({
@@ -949,13 +1060,25 @@ const CHECKS = [
 
     const first = runOnce();
     const second = runOnce();
+
+    a.goTitle();
+    const watched = await a.watchReplay(JSON.parse(JSON.stringify(doc)));
+    for (let i = 0; i < 20; i++) {
+      a.frame();
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    const byItself = watched.tick;
     a.goTitle();
 
     return {
-      ok: recorded > 200 && first.ran === recorded && first.h === second.h,
-      note: recorded + ' ticks recorded, replayed ' + first.ran
+      ok: there && recorded > 200 && first.ran === recorded && lockedOn && turned > 0.2
+        && live === first.h && first.h === second.h && byItself > 5,
+      note: (there ? '' : 'NOT THE AGREED PLACE, OR SOMEBODY ELSE IS IN IT; ')
+        + recorded + ' ticks recorded, replayed ' + first.ran
         + '; two replays agree: ' + (first.h === second.h)
-        + ' (live ' + live + ', replay ' + first.h + ')',
+        + ' (live ' + live + ', replay ' + first.h + '), locked on ' + lockedOn
+        + ', the mouse turned us ' + turned.toFixed(2)
+        + '; left to itself it ran ' + byItself,
     };
   })()`],
 
@@ -1720,6 +1843,248 @@ const CHECKS = [
     };
   })()`],
 
+  ['the way out of the garage is on screen, however narrow it is', `(() => {
+    // The bar was as wide as what was in it. In a window 1024 across, which
+    // is not the smallest it goes, TEST FIELD was past the right-hand edge.
+    const a = window.__blostom;
+    a.setMode('edit');
+    const bar = a.ui.topbar;
+    const out = [];
+    for (const w of [932, 996, 1060, 1100, 1200, 1252, 1600]) {
+      bar.style.right = 'auto';
+      bar.style.width = w + 'px';
+      const box = bar.getBoundingClientRect();
+      for (const b of bar.children) {
+        const r = b.getBoundingClientRect();
+        if (r.width && r.right > box.right + 1) out.push(w + ':' + (b.textContent || b.tagName).slice(0, 12));
+      }
+      if (!a.ui.testBtn.offsetWidth) out.push(w + ': no way out at all');
+    }
+    bar.style.right = '';
+    bar.style.width = '';
+    return { ok: out.length === 0, note: out.length ? 'over the edge at ' + out.join(', ') : '932 to 1600 wide, all of it inside' };
+  })()`],
+
+  ['what you pick up is on the panel without looking for it', `(() => {
+    // The settings of the selected part were under the list, the shelf and
+    // the colours; the settings of the tool were under the tools.
+    const a = window.__blostom;
+    a.setMode('edit');
+    a.loadPreset('biped', { ask: false });
+    const inside = (el, view) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const v = view.getBoundingClientRect();
+      return r.height > 0 && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;
+    };
+    const part = a.assembly.list().filter((p) => p.kind === 'block').pop();
+    a.setTool('select');
+    a.editor.select(part.id);
+    const sizes = inside(a.ui.inspectorEl.querySelector('.vecbox'), a.ui.rightScroll);
+    const row = inside(a.ui.treeEl.querySelector('.active'), a.ui.treeEl);
+    const colours = inside(a.ui.paletteEl, a.ui.rightPanel);
+    a.setTool('block');
+    a.ui.leftScroll.scrollTop = 9999;
+    a.setTool('equip');
+    const plates = inside(a.ui.equipBox.querySelector('.equipgrid'), a.ui.leftScroll);
+    const tools = a.ui.leftPanel.querySelector('.toolrack').children[0].children;
+    const reach = [...tools].every((b) => inside(b, a.ui.leftPanel));
+    a.setTool('select');
+    // And none of the pictures on the shape buttons is blank.
+    const blank = [...a.ui.newShapeButtons].filter(([, b]) => {
+      const c = b.querySelector('canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+      return n < c.width * c.height * 0.1;
+    }).map(([id]) => id);
+    return {
+      ok: sizes && row && colours && plates && reach && blank.length === 0,
+      note: 'size ' + sizes + ', its row in the list ' + row + ', colours ' + colours
+        + ', plates ' + plates + ', every tool ' + reach + ', '
+        + (a.ui.newShapeButtons.size - blank.length) + '/' + a.ui.newShapeButtons.size + ' shapes drawn',
+    };
+  })()`],
+
+  ['a machine can be kept under a name of its own', `(async () => {
+    // It asked with window.prompt, which Electron answers by throwing. This
+    // is the only run of the game there is where that shows.
+    const a = window.__blostom;
+    a.setMode('edit');
+    const before = a.slots().length;
+    const find = (word) => [...document.querySelectorAll('.menupop button')].find((b) => b.textContent.includes(word));
+    find('名前を付けて保存').click();
+    const input = document.querySelector('#ask input');
+    const asked = a.ui.ask.open && document.activeElement === input;
+    input.value = 'smoke name';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    for (let i = 0; i < 40 && a.slots().length === before; i++) await new Promise((r) => setTimeout(r, 50));
+    const kept = a.slots().find((s) => s.name === 'SMOKE NAME');
+    if (kept) a.deleteSlot?.(kept.id);
+    // A key meant for the question is not one for the machine behind it.
+    a.editor.select(a.assembly.list().pop().id);
+    const parts = a.assembly.size;
+    const reply = a.ui.ask.text('?');
+    document.querySelector('#ask .draftrow button').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true }));
+    const safe = a.assembly.size === parts;
+    a.ui.ask.cancel();
+    const no = await reply;
+    return {
+      ok: asked && !!kept && safe && no === null,
+      note: 'asked ' + asked + ', kept as ' + (kept ? kept.name : 'nothing') + ', nothing deleted behind it ' + safe,
+    };
+  })()`],
+
+  ['whatever was kept can be opened, and what it replaced can be got back', `(async () => {
+    // The button for the last save read it as plain JSON, which a save had
+    // not been for months, and threw. The autosave was written every few
+    // seconds and never once offered back, for the same reason. Every check
+    // there was put the old kind on disk itself, and passed.
+    const a = window.__blostom;
+    const wait = () => new Promise((r) => setTimeout(r, 0));
+    const yes = async () => {
+      for (let i = 0; i < 50 && !a.ui.ask.open; i++) await wait();
+      const was = a.ui.ask.open;
+      if (was) a.ui.ask.ok.click();
+      return was;
+    };
+    a.setMode('edit');
+    a.ui.foldDraft();
+    a.loadPreset('gnat', { ask: false });
+    await a.save(null);
+    a.loadPreset('biped', { ask: false });
+    a.touch();
+    const opening = a.load();
+    const asked = await yes();
+    const saved = await opening && a.assembly.name === 'GNAT';
+    a.undo();
+    const back = a.assembly.name === 'STRIDER';
+
+    // Now the net: written by the game, and not by the test.
+    a.touch();
+    await a._writeDraft();
+    const offered = !!a.draft();
+    a.loadPreset('gnat', { ask: false });
+    const restored = await a.restoreDraft() && a.assembly.name === 'STRIDER' && a.dirty;
+    // And once it is saved there is nothing to offer.
+    await a.save(null);
+    const gone = !a.draft();
+    return {
+      ok: asked && saved && back && offered && restored && gone,
+      note: 'asked first ' + asked + ', the save opens ' + saved + ', Ctrl+Z comes back ' + back
+        + ', the autosave is offered ' + offered + ' and restores ' + restored + ', and goes when saved ' + gone,
+    };
+  })()`],
+
+  ['the shelf has a picture of every machine on it', `(async () => {
+    const a = window.__blostom;
+    a.setMode('edit');
+    a.loadPreset('core', { ask: false });
+    a.ui.presetBtn.click();
+    const cards = [...a.ui.shelf.el.querySelectorAll('.shelfcard')];
+    const built = a.studio.waiting.length;
+    for (let i = 0; i < 80 && a.studio.waiting.length; i++) { a.studio.tick(); await new Promise((r) => setTimeout(r, 0)); }
+    const blank = cards.filter((c) => {
+      const p = c.querySelector('canvas');
+      if (p.width < 32) return true;
+      const d = p.getContext('2d').getImageData(0, 0, p.width, p.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++;
+      return n < p.width * p.height * 0.03;
+    }).map((c) => c.querySelector('b').textContent);
+    cards.find((c) => c.textContent.includes('LANCE')).click();
+    for (let i = 0; i < 20 && a.ui.shelf.open; i++) await new Promise((r) => setTimeout(r, 0));
+    const took = a.assembly.name === 'LANCE' && !a.ui.shelf.open;
+    return {
+      ok: cards.length >= 25 && blank.length === 0 && took,
+      note: cards.length + ' machines, ' + built + ' to photograph, blank: ' + (blank.join(', ') || 'none') + ', one press opens it ' + took,
+    };
+  })()`],
+
+  ['a look at the part bench does not lose your place at the other one', `(async () => {
+    const a = window.__blostom;
+    a.setMode('edit');
+    a.loadPreset('biped', { ask: false });
+    const cam = a.mainEditor.camera.position;
+    const was = cam.clone();
+    a.openPartEditor();
+    a.frame();
+    a.setMode('edit');
+    a.frame();
+    const off = cam.distanceTo(was);
+    const marks = [...a.ui.specStrip.querySelectorAll('.up, .down')].length;
+    return {
+      ok: off < 0.05 && marks === 0,
+      note: 'camera moved ' + off.toFixed(2) + 'm, ' + marks + ' numbers marked as changed',
+    };
+  })()`],
+
+  ['a part is as hard to lose as a machine is', `(async () => {
+    // One flag said "not saved" for both benches, so saving the machine said
+    // the part was safe; "new" and the shelf's x asked nobody anything; and
+    // two different arms saved off one machine were the one arm.
+    const a = window.__blostom;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const on = (name) => a.library.find(name);
+    const grow = () => {
+      a.pushHistory('a block');
+      a.partAssembly.addBlockOnFace(a.partAssembly.rootId, 2, 5);
+      a.touch();
+    };
+    /** Press on, and answer with the button this many along, if asked. */
+    const answered = async (doing, button) => {
+      await wait(20);
+      const asked = a.ui.ask.open;
+      if (asked) document.querySelectorAll('#ask button')[button].click();
+      await doing;
+      return asked;
+    };
+    a.setMode('edit');
+    a.loadPreset('biped', { ask: false });
+    await a.newPart();
+    a.openPartEditor();
+    const fresh = a.partAssembly.name;
+    grow();
+    const said = [];
+    // Kept, and then something else under the same name.
+    await a.savePart('SMOKE ARM');
+    said.push(['saved is saved', !a.partDirty && !a.dirty]);
+    said.push(['nothing to ask about', !(await answered(a.newPart(), 0))]);
+    grow(); grow();
+    said.push(['asked before writing over', await answered(a.savePart('SMOKE ARM'), 1)]);
+    said.push(['and left alone', on('SMOKE ARM').json.parts.length === 2 && a.partDirty]);
+    // The machine being safe is not the part being safe.
+    a.setMode('edit');
+    await a.save();
+    await wait(60);
+    const net = a.draft();
+    said.push(['the net has the part and not the machine', !!net?.part && !net.doc]);
+    // Thrown away, asked first, and got back.
+    a.openPartEditor();
+    said.push(['asked before starting again', await answered(a.newPart(), 0)]);
+    const blank = a.partAssembly.size;
+    a.undo();
+    said.push(['and undo brings it back', blank === 1 && a.partAssembly.size === 3]);
+    said.push(['asked before deleting', await answered(a.deletePart(on('SMOKE ARM').id), 0)]);
+    said.push(['gone', !on('SMOKE ARM')]);
+    // Two limbs off one machine are two parts.
+    a.setMode('edit');
+    const bones = a.mainAssembly.list().filter((p) => p.kind === 'bone');
+    const names = [bones[0], bones[3]].map((p) => {
+      a.mainEditor.select(p.id);
+      return a.saveSelectionAsPart().name;
+    });
+    said.push(['two limbs are two parts', names[0] !== names[1] && !!on(names[0]) && !!on(names[1])]);
+    for (const name of names) a.library.remove(on(name).id);
+    a.ui.renderLibrary();
+    a.partDirty = false;
+    await a.newPart();
+    a.forgetDraft();
+    const bad = said.filter(([, ok]) => !ok).map(([what]) => what);
+    return { ok: !bad.length, note: bad.length ? 'not: ' + bad.join(', ') : said.length + ' things, from ' + fresh };
+  })()`],
+
   ['every arena builds, and the Moon is the light one', `(() => {
     const a = window.__blostom;
     a.setMode('field');
@@ -1784,6 +2149,41 @@ const CHECKS = [
       ok: onMoon > 0.3 && onMoon < onEarth / 5,
       note: 'fell ' + onMoon.toFixed(1) + 'm vs ' + onEarth.toFixed(1) + 'm in 3s',
     };
+  })()`],
+
+  ['every floor has something drawn on it, and it is the right place', `(() => {
+    const a = window.__blostom;
+    a.setMode('field');
+    const notes = [];
+    const seen = new Set();
+    for (const id of ['proving', 'city', 'works', 'canyon', 'flats', 'moon']) {
+      a.setArena(id);
+      const plan = a.field.world.floorPlan;
+      if (!plan) return { ok: false, note: id + ' has a bare floor' };
+      const { data, width } = plan.image;
+      // A line of light, ground that is not all one shade, and between the
+      // six of them not the same picture twice.
+      let lit = 0;
+      let low = 255;
+      let high = 0;
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4 * 7) {
+        if (data[i] > 120) lit++;
+        low = Math.min(low, data[i + 1]);
+        high = Math.max(high, data[i + 1]);
+        sum = (sum * 31 + data[i] + data[i + 1] * 3 + data[i + 2] * 7) % 1000003;
+      }
+      const share = lit / (data.length / 28);
+      seen.add(sum);
+      notes.push(id + ' ' + (share * 100).toFixed(2) + '% ' + low + '-' + high);
+      if (width < 512 || share < 0.0005 || share > 0.06 || high - low < 50) {
+        return { ok: false, note: notes.join(', ') };
+      }
+    }
+    a.setArena('orbit');
+    const none = !a.field.world.floorPlan;
+    a.setArena('proving');
+    return { ok: none && seen.size === 6, note: notes.join(', ') };
   })()`],
 
   ['the arenas are made of different stuff, and it is painted once', `(() => {
@@ -1867,7 +2267,9 @@ const CHECKS = [
 
     a.openShare();
     const dlg = a.ui.share;
-    await new Promise((r) => setTimeout(r, 120));
+    // Until it is there, and not for a tenth of a second and hope: the first
+    // one after a load takes about that, and this failed on the slow side.
+    for (let i = 0; i < 100 && !dlg.code; i++) await new Promise((r) => setTimeout(r, 20));
     const code = dlg.code;
     if (!code) return { ok: false, note: 'the dialog produced no code' };
 
@@ -2454,11 +2856,13 @@ const MAIN_CHECKS = [
       await wait(50);
     }
 
-    const seen = { A: [], B: [] };
-    const dial = (name) => new Promise((resolve) => {
+    const seen = {
+      A: [], B: [], OLD: [], C: [], D: [], E: [],
+    };
+    const dial = (name, v = 'same', players = 2) => new Promise((resolve) => {
       const sock = net.createConnection(port, '127.0.0.1', () => {
         sock.write(JSON.stringify({
-          t: 'queue', name, want: { players: 2, rules: { roundSeconds: 300, wins: 3 } },
+          t: 'queue', name, want: { players, rules: { roundSeconds: 300, wins: 3 }, v },
         }) + '\n');
         resolve(sock);
       });
@@ -2474,6 +2878,9 @@ const MAIN_CHECKS = [
       });
     });
 
+    // First in the queue and never paired: it has another version of the game.
+    const old = await dial('OLD', 'other');
+    await wait(120);
     const a = await dial('A');
     await wait(120);
     const b = await dial('B');
@@ -2491,15 +2898,37 @@ const MAIN_CHECKS = [
     await wait(200);
     const relayed = seen.B.some((m) => m.t === 'signal' && m.code === 'SDP-A');
 
-    a.destroy();
-    b.destroy();
+    const passedOver = seen.OLD.some((m) => m.t === 'queued')
+      && !seen.OLD.some((m) => m.t === 'matched');
+
+    // Three, and the first of them to be connected hangs up. The other two are
+    // still being introduced, and it used to forget all three.
+    const c = await dial('C', 'same', 3);
+    await wait(60);
+    const d = await dial('D', 'same', 3);
+    await wait(60);
+    const e = await dial('E', 'same', 3);
+    await wait(150);
+    d.destroy();
+    await wait(150);
+    c.write(JSON.stringify({ t: 'signal', kind: 'offer', to: 2, code: 'SDP-C' }) + '\n');
+    await wait(150);
+    e.write(JSON.stringify({ t: 'signal', kind: 'answer', to: 0, code: 'SDP-E' }) + '\n');
+    await wait(150);
+    const carriedOn = seen.C.some((m) => m.t === 'peerGone' && m.seat === 1)
+      && seen.E.some((m) => m.code === 'SDP-C' && m.from === 0)
+      && seen.C.some((m) => m.code === 'SDP-E' && m.from === 2);
+
+    for (const sock of [a, b, old, c, e]) sock.destroy();
     server.kill();
-    const ok = !!matchedA && !!matchedB && oneOfferer && relayed
+    const ok = !!matchedA && !!matchedB && oneOfferer && relayed && passedOver && carriedOn
       && matchedA.rules.roundSeconds === 300;
     return {
       ok,
       note: 'paired ' + (matchedA?.names ?? []).join(' vs ') + ', one offerer '
         + oneOfferer + ', carried the introduction ' + relayed
+        + ', left another version waiting ' + passedOver
+        + ', carried on with two of three ' + carriedOn
         + ', rules travelled ' + (matchedA?.rules?.wins ?? '-'),
     };
   }],

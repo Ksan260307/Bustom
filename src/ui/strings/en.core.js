@@ -74,7 +74,6 @@ export const CORE = {
   弾の色: 'Shot colour',
   ボーン追加: 'Add bone',
   ボーン寸法: 'Bone size',
-  '{0}個のブロックの加工が消えます。形を変えますか？': 'Sculpting on {0} blocks will be lost. Change the shape?',
   形状: 'Shape',
   サークル半径: 'Ring radius',
   サークルの向き: 'Ring facing',
@@ -124,7 +123,6 @@ export const CORE = {
   面: 'Face',
   中心: 'Centre',
   'ボーン {0}': 'Bone {0}',
-  'パーツ {0}': 'Part {0}',
   ' 高さ {0}': ' height {0}',
   ' ・端': ' ・edge',
   ' ・隣の{0}に合わせた': ' ・matched to the {0} beside it',
@@ -171,11 +169,11 @@ export const CORE = {
   '「{0}」を開きます': 'Opening “{0}”',
   '「{0}」を開く': 'Open “{0}”',
   '「{0}」を開きました': 'Opened “{0}”',
-  '保存していない変更があります。{0}破棄しますか？': 'There are unsaved changes. {0}Discard them?',
   '保存データがありません': 'No saved data',
   読み込みました: 'Loaded',
   '{0} を読み込みました': 'Loaded {0}',
   '読み込みに失敗しました': 'Could not load it',
+  '上限を超えていたパーツを {0} 個外して開きました': 'Opened, with {0} parts over the limit left off',
   '{0} を読み込みます': 'Loading {0}',
   '{0} を読み込む': 'Load {0}',
   'パーツが見つかりません': 'Part not found',
@@ -216,7 +214,15 @@ export const CORE = {
   // ---- src/net/Session.js
   '同期がずれました（{0}歩目）': 'The fights have drifted apart (step {0})',
   '{0}が抜けました（CPUが引き継ぎます）': '{0} left — the computer takes over',
-  '相手が抜けました': 'Your opponent left',
+  '{0}が抜けました': '{0} left',
+  '部屋を作った人が抜けたので、部屋が閉じました': 'Whoever opened the room left, so it has closed',
+  '{0}から応答がありません。あと{1}秒待ちます': 'No answer from {0}. Waiting {1} more s',
+  '通信が切れたので、残りはCPUが引き継ぎます': 'The connection dropped — the computer takes over the rest',
+  '部屋を作った人が抜けたので、残りはCPUが引き継ぎます': 'Whoever opened the room left — the computer takes over the rest',
+  '{0}はゲームのバージョンが違うので入れません':
+    '{0} has a different version of the game and cannot join',
+  'ゲームのバージョンが違うので入れません。全員で同じ版にそろえてください':
+    'This room has a different version of the game. Everybody needs the same one',
 
   // ---- src/net/Transport.js
   'Steamがありません': 'Steam is not running',

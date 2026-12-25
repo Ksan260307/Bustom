@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { Assembly, PRESETS, PRESET_LIST, starterParts } from './core/Assembly.js';
+import { Assembly, givenName, PRESETS, PRESET_LIST, starterParts } from './core/Assembly.js';
 import { LoopbackHub } from './net/Transport.js';
 import { Session } from './net/Session.js';
 import { InputFrame } from './net/InputFrame.js';
 import { EditorScene, TOOL, PART_TOOLS } from './editor/EditorScene.js';
 import { History } from './editor/History.js';
-import { PartLibrary } from './editor/PartLibrary.js';
+import { PartLibrary, shownAs } from './editor/PartLibrary.js';
+import { evenLegs } from './editor/Mirror.js';
 import { FieldScene } from './game/FieldScene.js';
 import { ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
 import { loadKit, kitStatus, KIT_SFX, KIT_FX, KIT_LOOPS, sfxName } from './game/Kit.js';
@@ -290,7 +291,7 @@ export class App {
     this.mainEditor.setAssembly(this.mainAssembly);
 
     // ---- the part document
-    this.partAssembly = Assembly.createPart('NEW PART');
+    this.partAssembly = Assembly.createPart(this.library.free('NEW PART'));
     /*
      * The part editor is built on FIRST USE, not at boot.
      *
@@ -343,7 +344,7 @@ export class App {
      */
     this.crash = new CrashReporter({
       canvas: this.canvas,
-      hasWork: () => this.dirty || !!this.draft(),
+      hasWork: () => this.dirty || this.partDirty || !!this.draft(),
     });
     this.overlay.append(this.crash.el);
     this._wireInterfaceSound();
@@ -394,6 +395,7 @@ export class App {
       this.ui?.toastMsg?.(t(bootWarning));
       bootWarning = null;
     }
+    this._sayTrimmed(this.mainAssembly);
 
     /**
      * The files, fetched in the background.
@@ -444,7 +446,7 @@ export class App {
      * autosave either, so did the machine.
      */
     this._onLeave = (e) => {
-      if (!this.dirty) return undefined;
+      if (!this.dirty && !this.partDirty) return undefined;
       e.preventDefault();
       e.returnValue = '';
       return '';
@@ -733,7 +735,14 @@ export class App {
 
   // ---------------------------------------------------------- undo / redo
 
-  _snapshot() { return JSON.stringify(this.assembly.toJSON()); }
+  _snapshot() {
+    return this.editing === 'part' ? this._partSnapshot() : JSON.stringify(this.assembly.toJSON());
+  }
+
+  /** With which one on the shelf it was, so that going back knows as well. */
+  _partSnapshot() {
+    return JSON.stringify({ ...this.partAssembly.toJSON(), shelf: this.partSourceId });
+  }
 
   /** Record the state as it is now, before `label` changes it. */
   /**
@@ -758,19 +767,22 @@ export class App {
 
   endGesture() { this._gestureOpen = false; }
 
-  pushHistory(label) {
+  /** @param {string|null} was how it stood, when that has gone by already */
+  pushHistory(label, was = null) {
     if (!this.ui) return;                    // still booting
     if (this._gestureOpen) {
       if (this._gestureRecorded) return;     // the "before" is already kept
       this._gestureRecorded = true;
     }
-    this.history.push(label, this._snapshot());
+    this.history.push(label, was ?? this._snapshot());
     this.ui.syncHistory();
   }
 
   _restore(snapshot) {
-    const next = Assembly.fromJSON(JSON.parse(snapshot));
+    const doc = JSON.parse(snapshot);
+    const next = Assembly.fromJSON(doc);
     this.assembly = next;
+    if (this.editing === 'part') this.partSourceId = this.library.get(doc.shelf)?.id ?? null;
     this.editor.setAssembly(next, { keepCamera: true, keepSelection: true });
     this.ui.syncName(next.name);
     this.ui.syncResolution(next.voxRes);
@@ -784,6 +796,9 @@ export class App {
     const entry = this.history.undo(this._snapshot());
     if (!entry) { this.ui.toastMsg(t('これ以上戻せません')); return false; }
     this._restore(entry.snapshot);
+    // Not what was saved, or loaded, any more. Counted as unchanged, a machine
+    // got back this way could be thrown away again without a question.
+    this.touch();
     this.ui.toastMsg(t('元に戻す: {0}', [t(entry.label)]));
     return true;
   }
@@ -793,6 +808,7 @@ export class App {
     const entry = this.history.redo(this._snapshot());
     if (!entry) { this.ui.toastMsg(t('やり直せる操作がありません')); return false; }
     this._restore(entry.snapshot);
+    this.touch();
     this.ui.toastMsg(t('やり直し: {0}', [t(entry.label)]));
     return true;
   }
@@ -834,8 +850,14 @@ export class App {
    * history, and the autosave clock.
    */
   _wireDocumentState() {
-    /** Nothing has been changed since the last deliberate save. */
+    /**
+     * The machine has been changed since the last deliberate save, and the
+     * same of the part on the other bench. One flag did for both: cutting a
+     * part made the machine look unsaved, and saving the machine said the
+     * part was safe as well, which it was not.
+     */
     this.dirty = false;
+    this.partDirty = false;
     /** Seconds until the autosave may write again; see `touch`. */
     this._draftIn = 0;
     /** What the last write cost, so the next one can wait for it. */
@@ -945,9 +967,11 @@ export class App {
       }
       return put.length;
     }
-    this.pushHistory(t('貼り付け'));
+    const was = this._snapshot();
     const made = this.editor.paste(this.clipboard);
-    if (!made.length) { this.ui.toastMsg(t('貼り付けできませんでした')); return 0; }
+    // It has said why, and there is nothing to take back.
+    if (!made.length) return 0;
+    this.pushHistory(t('貼り付け'), was);
     this.editor.rebuild();
     this.editor.select(made);
     this.ui.renderPalette();
@@ -970,7 +994,7 @@ export class App {
     try {
       const raw = readFirst(SAVE_KEY, SAVE_KEY_WAS);
       if (!raw) return PRESETS.vesper.build();
-      if (!isPacked(raw)) return Assembly.fromJSON(JSON.parse(raw));
+      if (!isPacked(raw)) return this._stoodUp(Assembly.openOwn(JSON.parse(raw)));
       this._packedSave = raw;
     } catch (e) {
       console.warn('saved build could not be read, falling back to a preset', e);
@@ -980,6 +1004,17 @@ export class App {
     return PRESETS.vesper.build();
   }
 
+  /**
+   * A machine of somebody's own, as it is opened. One put together while a
+   * leg's twin was still being turned round walks with one foot going the
+   * wrong way, and nothing on any screen says why. Not for a recording:
+   * that one has to walk the way it did.
+   */
+  _stoodUp(assembly) {
+    evenLegs(assembly);
+    return assembly;
+  }
+
   /** Finish what `_loadInitial` could not, and put it on the bench. */
   async _loadPacked() {
     const raw = this._packedSave;
@@ -987,7 +1022,7 @@ export class App {
     if (!raw) return false;
     let asm;
     try {
-      asm = Assembly.fromJSON(await unpackDoc(raw));
+      asm = this._stoodUp(Assembly.openOwn(await unpackDoc(raw)));
     } catch (e) {
       console.warn('saved build could not be unpacked, keeping the preset', e);
       this.ui?.toastMsg?.(t('保存されていた機体を読めませんでした'));
@@ -1006,6 +1041,7 @@ export class App {
       this.ui?.syncAll?.();
     }
     this.titleScene?.setAssembly?.(asm);
+    this._sayTrimmed(asm);
     return true;
   }
 
@@ -1020,7 +1056,7 @@ export class App {
    * so; that is the entire job of a save button.
    */
   async save(slot = null) {
-    if (this.mode === 'part') { this.savePart(); return true; }
+    if (this.mode === 'part') return !!(await this.savePart());
     /*
      * One save at a time.
      *
@@ -1068,8 +1104,10 @@ export class App {
     }
     if (slot !== null) this._writeSlot(slot, packed);
     this.dirty = false;
+    // The net was for work that had not been saved. Left where it was, it is
+    // an older machine offered in place of this one at the next launch.
+    this._netWhatIsLeft();
     this.ui.renderPalette();
-    this.ui.syncDirty?.(false);
     this.ui.toastMsg(t('「{0}」を保存しました', [name]));
     return true;
   }
@@ -1081,7 +1119,8 @@ export class App {
    * being able to take back is also worth not losing.
    */
   touch() {
-    this.dirty = true;
+    if (this.editing === 'part') this.partDirty = true;
+    else this.dirty = true;
     // The first change makes the offer meaningless — restoring on top of
     // work somebody has already started is the mistake the offer exists to
     // avoid in the other direction. Taking it down here also releases the
@@ -1091,7 +1130,7 @@ export class App {
     // keystroke is right; restarting it to 1.5s on a document that takes two
     // seconds to write is not.
     if (this._draftIn <= 0) this._draftIn = this._draftDue;
-    this.ui?.syncDirty?.(true);
+    this.ui?.syncDirty?.();
     return this;
   }
 
@@ -1116,7 +1155,7 @@ export class App {
     if (this._draftIn > 0) return this;
     this._draftIn = 0;
     // Nothing has changed since the last one, so there is nothing to keep.
-    if (!this.dirty) return this;
+    if (!this.dirty && !this.partDirty) return this;
     // Never in the middle of a stroke: the one thing worse than a pause is
     // a pause while the brush is down.
     if (this.editor?.painting) { this._draftIn = DRAFT_AFTER; return this; }
@@ -1143,9 +1182,23 @@ export class App {
   }
 
   async _writeDraft() {
-    const packed = await packDoc(this.mainAssembly.toJSON());
-    writeJSON(DRAFT_KEY, { at: Date.now(), doc: packed });
+    const doc = this.dirty ? await packDoc(this.mainAssembly.toJSON()) : undefined;
+    const part = this.partDirty ? await packDoc(this.partAssembly.toJSON()) : undefined;
+    // Asked again: either may have been saved while this was being packed,
+    // and then there is nothing left of it to be lost.
+    const owed = {
+      ...(this.dirty && doc ? { doc } : {}),
+      ...(this.partDirty && part ? { part } : {}),
+    };
+    if (owed.doc || owed.part) writeJSON(DRAFT_KEY, { at: Date.now(), ...owed });
     return this;
+  }
+
+  /** One of the benches is safe now. The net is for whatever is not. */
+  _netWhatIsLeft() {
+    if (this.dirty || this.partDirty) this._writeDraft().catch(() => {});
+    else this.forgetDraft();
+    this.ui?.syncDirty?.();
   }
 
   /** The unsaved draft, if there is one newer than the last real save. */
@@ -1154,7 +1207,10 @@ export class App {
       const raw = readRaw(DRAFT_KEY);
       if (!raw) return null;
       const d = JSON.parse(raw);
-      return d?.json ? d : null;
+      // Either way of writing one. This asked for `json`, which stopped being
+      // written the day drafts were first packed: every one kept since was
+      // kept for nobody, and the offer to restore never came up once.
+      return d?.doc !== undefined || d?.part !== undefined || d?.json ? d : null;
     } catch (e) {
       return null;
     }
@@ -1164,18 +1220,114 @@ export class App {
   async restoreDraft() {
     const d = this.draft();
     if (!d) { this.ui.toastMsg(t('復元できる作業がありません')); return false; }
-    let doc;
-    try {
+    if (d.part !== undefined) {
+      const back = await this._bringPart({
+        read: () => unpackDoc(d.part),
+        asking: t('前回の作業を開きます'),
+        label: t('前回の作業を復元'),
+        kept: false,
+      });
+      if (!back) return false;
+      if (d.doc === undefined && !d.json) {
+        this.ui.toastMsg(t('パーツ編集の続きを復元しました'));
+        this.setMode('part');
+        return true;
+      }
+    }
+    return this._bring({
       // `doc` is what this writes now; `json` is what it wrote before the
       // codec existed. A draft left by the previous build still restores.
-      doc = d.doc !== undefined ? await unpackDoc(d.doc) : d.json;
+      read: () => (d.doc !== undefined ? unpackDoc(d.doc) : d.json),
+      asking: t('前回の作業を開きます'),
+      label: t('前回の作業を復元'),
+      said: t('前回の続きから復元しました'),
+      kept: false,
+    });
+  }
+
+  /**
+   * Put another machine on the bench.
+   *
+   * The one way in, for everything that opens something: the save, a slot, a
+   * file, the draft. Each had its own, and no two did the same: two of them
+   * threw away what was on the bench without asking and emptied the undo
+   * list behind them, and the oldest still read a save as the plain JSON it
+   * had not been for months, so that button threw every time it was pressed.
+   *
+   * @param {object} o
+   * @param {() => object|Promise<object>} o.read the document
+   * @param {string} o.asking what is about to happen, if it has to be asked
+   * @param {string} o.label the row in the undo list that comes back from it
+   * @param {string} o.said said when it is there
+   * @param {boolean} [o.kept] is this machine saved somewhere already
+   * @returns {Promise<boolean>}
+   */
+  async _bring({ read, asking, label, said, kept = true }) {
+    if (!(await this.confirmDiscard(asking))) return false;
+    let next;
+    try {
+      next = this._stoodUp(Assembly.openOwn(await read()));
     } catch (e) {
-      console.warn('draft could not be read', e);
+      console.warn('could not be opened', e);
       this.ui.toastMsg(t('読み込みに失敗しました'));
       return false;
     }
-    this._adopt(Assembly.fromJSON(doc));
-    this.ui.toastMsg(t('前回の続きから復元しました'));
+    this.pushHistory(label);
+    this._adopt(next, { keepHistory: true });
+    if (kept) this._settled(); else this.touch();
+    if (!this._sayTrimmed(next)) this.ui.toastMsg(said);
+    return true;
+  }
+
+  /** @returns {boolean} were there parts it could not be opened with */
+  _sayTrimmed(assembly) {
+    if (!assembly.trimmed) return false;
+    this.ui?.toastMsg?.(t('上限を超えていたパーツを {0} 個外して開きました', [assembly.trimmed]));
+    return true;
+  }
+
+  /** What is on the bench is something that can be got again. */
+  _settled() {
+    this.dirty = false;
+    this.ui?.syncDirty?.();
+  }
+
+  /**
+   * Put another part on the part bench.
+   *
+   * The same promise the machine has: asked about when there is something to
+   * lose, and Ctrl+Z gets back what was there either way.
+   *
+   * @param {string|null} [o.source] which one on the shelf this is
+   */
+  async _bringPart({ read, asking, yes = t('開く'), label, source = null, kept = true }) {
+    if (this.partDirty && !(await this.ui.ask.sure(asking, {
+      note: t('いまのパーツに保存していない変更があります。このあと Ctrl+Z で戻せます。'),
+      yes,
+    }))) return false;
+    let next;
+    try {
+      const doc = await read();
+      next = doc instanceof Assembly ? doc : Assembly.openOwn(doc);
+    } catch (e) {
+      console.warn('part could not be opened', e);
+      this.ui.toastMsg(t('読み込みに失敗しました'));
+      return false;
+    }
+    this.partHistory.push(label, this._partSnapshot());
+    this.partAssembly = next;
+    this.partSourceId = source;
+    this.partDirty = !kept;
+    if (!kept && this._draftIn <= 0) this._draftIn = this._draftDue;
+    this.partEditor.setAssembly(next);
+    this.ui.syncDirty?.();
+    if (this.editing === 'part') {
+      this.ui.syncName(next.name);
+      this.ui.renderPalette();
+      this.ui.renderStats(this.partEditor.stats);
+      this.ui.syncHistory();
+    }
+    this._sayTrimmed(next);
     return true;
   }
 
@@ -1217,20 +1369,13 @@ export class App {
   async openSlot(id) {
     const entry = this.slots().find((x) => x.id === id);
     if (!entry) { this.ui.toastMsg(t('見つかりません')); return false; }
-    if (!this.confirmDiscard(t('「{0}」を開きます', [entry.name]))) return false;
-    let doc;
-    try {
+    return this._bring({
       // `json` is what slots held before the codec; both still open.
-      doc = entry.doc !== undefined ? await unpackDoc(entry.doc) : entry.json;
-    } catch (e) {
-      console.warn('slot could not be read', e);
-      this.ui.toastMsg(t('読み込みに失敗しました'));
-      return false;
-    }
-    this.pushHistory(t('「{0}」を開く', [entry.name]));
-    this._adopt(Assembly.fromJSON(doc), { keepHistory: true });
-    this.ui.toastMsg(t('「{0}」を開きました', [entry.name]));
-    return true;
+      read: () => (entry.doc !== undefined ? unpackDoc(entry.doc) : entry.json),
+      asking: t('「{0}」を開きます', [entry.name]),
+      label: t('「{0}」を開く', [entry.name]),
+      said: t('「{0}」を開きました', [entry.name]),
+    });
   }
 
   /** Forget one of the named saves. */
@@ -1251,20 +1396,26 @@ export class App {
    *
    * Loading a preset used to replace an hour of work with no question asked
    * AND clear the history, so undo could not bring it back either.
+   *
+   * @returns {Promise<boolean>}
    */
-  confirmDiscard(what = '') {
+  async confirmDiscard(what) {
     if (!this.dirty) return true;
-    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
-      ? window.confirm(t('保存していない変更があります。{0}破棄しますか？', [what ? `${what}。` : '']))
-      : true;
-    return ok;
+    return this.ui.ask.sure(what, {
+      note: t('いまの機体に保存していない変更があります。開いたあとも Ctrl+Z で戻せます。'),
+      yes: t('開く'),
+    });
   }
 
-  load() {
+  async load() {
     const raw = readFirst(SAVE_KEY, SAVE_KEY_WAS);
-    if (!raw) { this.ui.toastMsg(t('保存データがありません')); return; }
-    this._adopt(Assembly.fromJSON(JSON.parse(raw)));
-    this.ui.toastMsg(t('読み込みました'));
+    if (!raw) { this.ui.toastMsg(t('保存データがありません')); return false; }
+    return this._bring({
+      read: () => unpackDoc(raw),
+      asking: t('最後に上書き保存した機体を開きます'),
+      label: t('上書き保存から読込'),
+      said: t('読み込みました'),
+    });
   }
 
   exportJson() {
@@ -1283,27 +1434,32 @@ export class App {
     inp.onchange = async () => {
       const file = inp.files?.[0];
       if (!file) return;
-      try {
-        this._adopt(Assembly.fromJSON(JSON.parse(await file.text())));
-        this.ui.toastMsg(t('{0} を読み込みました', [file.name]));
-      } catch (e) {
-        this.ui.toastMsg(t('読み込みに失敗しました'));
-        console.error(e);
-      }
+      await this._bring({
+        read: async () => JSON.parse(await file.text()),
+        asking: t('{0} を読み込みます', [file.name]),
+        label: t('{0} を読み込む', [file.name]),
+        said: t('{0} を読み込みました', [file.name]),
+      });
     };
     inp.click();
   }
 
+  /** @returns {boolean|Promise<boolean>} is it there; a promise only if it asked */
   loadPreset(key, { ask = true } = {}) {
     const p = PRESETS[key];
-    if (!p) return;
-    if (ask && !this.confirmDiscard(t('{0} を読み込みます', [t(p.label)]))) return;
+    if (!p) return false;
+    if (ask && this.dirty) {
+      return this.confirmDiscard(t('{0} を読み込みます', [t(p.label)]))
+        .then((ok) => ok && this.loadPreset(key, { ask: false }));
+    }
     // Recorded first, and the history KEPT. A preset arriving over an hour
     // of work has to be recoverable, and "a deliberate fresh start" is not
     // a good enough reason to make one keystroke unrecoverable.
     this.pushHistory(t('{0} を読み込む', [t(p.label)]));
     this._adopt(p.build(), { keepHistory: true });
+    this._settled();
     this.ui.toastMsg(t('{0} を読み込みました', [t(p.label)]));
+    return true;
   }
 
   /**
@@ -1327,35 +1483,45 @@ export class App {
   // ---------------------------------------------------------- part library
 
   /** Open the part workbench, optionally on an existing library entry. */
-  openPartEditor(libraryId = null) {
-    if (libraryId) {
+  async openPartEditor(libraryId = null) {
+    // The one that is already there, with something done to it since, is not
+    // fetched off the shelf over the top of that.
+    const there = this.partDirty && this.partSourceId === libraryId;
+    if (libraryId && !there) {
       const doc = this.library.open(libraryId);
-      if (!doc) { this.ui.toastMsg(t('パーツが見つかりません')); return; }
-      this.partAssembly = doc;
-      this.partSourceId = libraryId;
-      this.partHistory.clear();
-      this.partEditor.setAssembly(doc);
+      if (!doc) { this.ui.toastMsg(t('パーツが見つかりません')); return false; }
+      const label = t('「{0}」を開く', [doc.name]);
+      const asking = t('「{0}」を開きます', [doc.name]);
+      if (!(await this._bringPart({ read: () => doc, asking, label, source: libraryId }))) return false;
     }
     this.setMode('part');
+    return true;
   }
 
-  newPart() {
-    this.partAssembly = Assembly.createPart('NEW PART', this.editor.colorIndex);
-    this.partSourceId = null;
-    this.partHistory.clear();
-    this.partEditor.setAssembly(this.partAssembly);
-    this.ui.syncName(this.partAssembly.name);
-    this.ui.renderPalette();
-    this.ui.renderStats(this.partEditor.stats);
-    this.ui.syncHistory();
+  async newPart() {
+    // Not the name of one that is on the shelf, which saving would write over.
+    const blank = Assembly.createPart(this.library.free('NEW PART'), this.editor.colorIndex);
+    const asking = t('新しいパーツを始めます');
+    const label = t('新しいパーツ');
+    if (!(await this._bringPart({ read: () => blank, asking, yes: t('始める'), label }))) return false;
     this.ui.toastMsg(t('新しいパーツを作成しました'));
+    return true;
   }
 
-  savePart(name = this.partAssembly.name) {
+  /** @returns {Promise<object|null>} the entry, or null if it was thought better of */
+  async savePart(name = this.partAssembly.name) {
+    const called = String(name || '').trim().toUpperCase() || 'PART';
+    const taken = this.library.find(called);
+    if (taken && taken.id !== this.partSourceId && !(await this.ui.ask.sure(
+      t('「{0}」というパーツが、もう庫にあります', [called]),
+      { note: t('上書きすると、前のパーツは元に戻せません。'), yes: t('上書きする'), danger: true },
+    ))) return null;
     this.partAssembly.prunePalette();
-    this.partAssembly.name = String(name || 'PART').trim().toUpperCase() || 'PART';
-    const entry = this.library.put(this.partAssembly.name, this.partAssembly);
+    this.partAssembly.name = called;
+    const entry = this.library.put(called, this.partAssembly);
     this.partSourceId = entry.id;
+    this.partDirty = !entry.stored;
+    this._netWhatIsLeft();
     this.ui.renderLibrary();
     this.ui.syncName(this.partAssembly.name);
     this.ui.toastMsg(entry.stored === false
@@ -1387,9 +1553,10 @@ export class App {
     const doc = this.mainAssembly.extract(id);
     if (!doc) return null;
     const part = this.mainAssembly.get(id);
-    const label = t(part.label) && t(part.label) !== 'BLOCK' ? t(part.label)
-      : part.kind === 'bone' ? 'BONE' : 'PART';
-    doc.name = `${this.mainAssembly.name}-${label}`.toUpperCase();
+    const label = givenName(part) ?? (part.kind === 'bone' ? 'BONE' : 'PART');
+    // One of its own. The left arm and the right leg were both "STRIDER-BONE",
+    // and the second one saved was the only one there was.
+    doc.name = this.library.free(`${this.mainAssembly.name}-${label}`.toUpperCase());
     const entry = this.library.put(doc.name, doc);
     this.ui.renderLibrary();
     // How much of the selection actually went, because "save these six" and
@@ -1403,6 +1570,7 @@ export class App {
   placePart(libraryId) {
     const doc = this.library.open(libraryId);
     if (!doc) { this.ui.toastMsg(t('パーツが見つかりません')); return; }
+    doc.name = shownAs(this.library.get(libraryId));
     if (this.mode !== 'edit') this.setMode('edit');
     this.editor.armStamp(doc);
     this.setTool(TOOL.STAMP);
@@ -1413,10 +1581,20 @@ export class App {
     if (this.library.rename(libraryId, name)) this.ui.renderLibrary();
   }
 
-  deletePart(libraryId) {
+  async deletePart(libraryId) {
     const entry = this.library.get(libraryId);
+    if (!entry || !(await this.ui.ask.sure(t('「{0}」を削除します', [shownAs(entry)]), {
+      note: t('パーツ庫から消え、元に戻せません。機体に置いたものは残ります。'),
+      yes: t('削除'),
+      danger: true,
+    }))) return;
     if (!this.library.remove(libraryId)) return;
-    if (this.partSourceId === libraryId) this.partSourceId = null;
+    if (this.partSourceId === libraryId) {
+      // Still on the bench, and now that is the only place it is.
+      this.partSourceId = null;
+      this.partDirty = true;
+      this._netWhatIsLeft();
+    }
     if (this.editor.stampSource) this.editor.armStamp(null);
     this.ui.renderLibrary();
     this.ui.toastMsg(t('「{0}」を削除しました', [entry?.name ?? 'パーツ']));
@@ -1480,13 +1658,16 @@ export class App {
    */
   adoptShared(assembly) {
     if (assembly.isPart) {
-      const entry = this.library.put(assembly.name, assembly);
+      // Somebody else's ARM is not a new version of yours.
+      const entry = this.library.put(this.library.free(assembly.name), assembly);
       this.ui.renderLibrary();
       return t('パーツ庫「{0}」', [entry.name]);
     }
     if (this.mode !== 'edit') this.setMode('edit');
     this.pushHistory(t('共有コード読み込み'));
     this._adopt(assembly, { keepHistory: true });
+    // It is nowhere but here, so it is worth not losing.
+    this.touch();
     return t('メイン編集');
   }
 
@@ -1581,7 +1762,9 @@ export class App {
       .filter((p) => p.vox?.isCarved(p.shape)).length;
     if (carved && n < this.assembly.voxRes && !force) {
       this.ui.confirmAction({
-        message: t('加工したブロックが{0}個あります。粗くすると細部が失われます。', [carved]),
+        message: t('加工の細かさを 1/{0} にします', [n]),
+        note: t('加工したブロックが{0}個あります。粗くすると細部が失われます。', [carved]),
+        yes: t('粗くする'),
         accept: () => this.setVoxResolution(n, { force: true }),
         cancel: () => this.ui.syncResolution(this.assembly.voxRes),
       });
@@ -1704,10 +1887,10 @@ export class App {
       if (mode === 'versus' && this.pendingReplay) {
         const { replay, builds } = this.pendingReplay;
         this.pendingReplay = null;
-        this.field.setEnemyFire(true);
         if (replay.arena) this.field.setArena(replay.arena);
-        this.field.restart(replay.seed);
         this.field.setReplay(replay, builds);
+        // Watching a win again is not winning again.
+        this.field.onMatchOver = null;
         this.field.enter();
         this.resumeField();
         this._syncMusic(mode);
@@ -1721,12 +1904,14 @@ export class App {
         // field builds them; nothing else about a fight changes.
         const { session, builds, seat, head } = this.pendingVersus;
         this.pendingVersus = null;
-        this.field.setEnemyFire(true);
         // Where the HOST said, not wherever this player last wandered into
         // on their own. The rules carry it, so both machines build the same
         // arena and the lockstep has the same world under it.
+        //
+        // And nothing between that and the seats. The field was restarted
+        // here first, and somebody coming out of a run restarted the RUN: it
+        // put its own first wave out and moved to its own first arena.
         this.field.setArena(session.rules?.arena ?? this._savedArena());
-        this.field.restart(session.seed);
         this.field.setNetplay(session, builds, seat);
         /*
          * Somebody listening for the end of the match.
@@ -1865,7 +2050,9 @@ export class App {
       this.field.director?.redraw?.(this.soloSeed, this.soloRoad);
       this.field.restart(this.soloSeed);
     }
-    else this.field.respawn();
+    // Between people there is nothing to do over: standing up again is one
+    // computer putting one machine somewhere the others do not have it.
+    else if (!this.field.seated) this.field.respawn();
     this.resumeField();
   }
 
@@ -1964,7 +2151,7 @@ export class App {
         return PRESETS.vesper.build();
       }
     }));
-    this.ui.versus.hide();
+    this.ui.versus.stepAside();
     this.pendingVersus = {
       session,
       builds,
@@ -2102,7 +2289,7 @@ export class App {
    */
   beginSolo(machine = null) {
     this.ui.result.close();
-    this.soloMachine = machine ? Assembly.fromJSON(machine) : null;
+    this.soloMachine = machine ? this._stoodUp(Assembly.fromJSON(machine)) : null;
     this.setMode('solo');
     return this;
   }
@@ -2115,7 +2302,10 @@ export class App {
    * nothing, so every test cost the framing you had set up to work in.
    */
   _keepEditorView() {
-    const ed = this.editor;
+    // By name. `this.editor` is whichever the mode says it is, and by the time
+    // this runs the mode is where we are GOING: a look at the part bench came
+    // back with the part bench's camera, a metre from the machine's ankles.
+    const ed = this.mainEditor;
     this._editorView = {
       pos: ed.camera.position.toArray(),
       target: ed.controls.target.toArray(),
@@ -2172,6 +2362,14 @@ export class App {
     this._onKey = (e) => {
       if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
       const editing = EDIT_MODES.has(this.mode);
+
+      // A question on the glass has the keyboard, whether or not it has the
+      // focus: Delete is not meant for the machine behind it.
+      const asking = [this.ui.ask, this.ui.shelf].find((x) => x.open);
+      if (asking) {
+        if (e.code === 'Escape') { e.preventDefault(); (asking.cancel ?? asking.close).call(asking); }
+        return;
+      }
 
       // F1 anywhere, and "?" where it is not being typed into something.
       // ? and F1 also bring the control legend back, for the times when
@@ -2377,10 +2575,14 @@ export class App {
     }
 
     if (EDIT_MODES.has(this.mode)) {
+      this.studio.tick();
       // The workbench has no simulation to keep honest; it just follows the
       // clock so dragging stays smooth at any refresh rate.
       this.editor.update(Math.min(elapsed, 1 / 20));
-      if (paint) this.editor.render();
+      // Under the shelf it can hold still for the two seconds the pictures
+      // take, and they take one instead.
+      const covered = this.ui.shelf.open && this.studio.waiting.length > 0;
+      if (paint && !covered) this.editor.render();
       else this.editor.scene.updateMatrixWorld(true);
       return;
     }
@@ -2398,7 +2600,9 @@ export class App {
       // everybody's presses for the step have arrived. The clock still runs
       // at a steady sixtieth so the presses go out at a steady rate — it is
       // the FIGHT that waits, not the reading of the keyboard.
-      if (this.field.netplay) this.field.netAdvance(STEP);
+      // A recording of one steps when its next row is played, which nothing
+      // was asking it to do: it stood still, and the keyboard drove seat one.
+      if (this.field.seated) this.field.netAdvance(STEP);
       else this.field.update(STEP);
       this.input.endFrame();
       this.stepBank -= STEP;
@@ -2413,7 +2617,9 @@ export class App {
     // player changes the arena goes stale the first time a stage clears.
     if (FIELD_MODES.has(this.mode) && this.field.world.arenaId !== this._shownArena) {
       this._shownArena = this.field.world.arenaId;
-      this.ui?.syncArena?.(this._shownArena, this.field.enemyFire, !this.field.director);
+      this.ui?.syncArena?.(
+        this._shownArena, this.field.enemyFire, !this.field.director && !this.field.seated,
+      );
       // A run changes arena without changing MODE, so this is the only
       // place a stage advance is noticed — and the fight track is chosen by
       // stage, so it has to be noticed here too.

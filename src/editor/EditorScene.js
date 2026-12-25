@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { Rig, ridesFarHalf } from '../core/Rig.js';
-import { Assembly, computeStats, faceAnchor, alignYToFace } from '../core/Assembly.js';
+import { Assembly, computeStats, boxOf, faceAnchor, alignYToFace } from '../core/Assembly.js';
 import { Animator } from '../anim/Animator.js';
 import { SHAPE_DEFAULT, SHAPES } from '../core/Shapes.js';
 import { makeSky, EDITOR_SKY } from '../game/Sky.js';
-import { VoxelBlock } from '../core/VoxelBlock.js';
+import { sheetFor } from '../core/Armour.js';
 import {
   lineCells, fillRegion, smooth as smoothCells, flatten as flattenCells,
   drill as drillThrough, solidShare, resetToShape,
@@ -17,6 +17,8 @@ import {
 } from '../core/constants.js';
 import { t } from '../ui/i18n.js';
 import { copyParts, pasteParts } from './Clipboard.js';
+import { reflect } from './Mirror.js';
+import { Deck, GUIDE, GUIDE_PALE } from './Deck.js';
 
 // ============================================================
 //  Editor : place parts anywhere, drag them anywhere, carve them.
@@ -35,6 +37,7 @@ const _v = new THREE.Vector3();
 /** The workbench does not tip over. */
 const _level = new THREE.Quaternion();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -78,7 +81,86 @@ export const TOOL = {
   PAINT: 'paint',
 };
 
+const times = (usage, n) => Object.fromEntries(
+  Object.entries(usage).map(([k, v]) => [k, v * n]),
+);
+
+/** One of these, made if it has to be. Dragging a size makes a new one a step. */
+function kept(cache, key, make) {
+  let geo = cache.get(key);
+  if (geo) return geo;
+  geo = make();
+  cache.set(key, geo);
+  if (cache.size > 40) {
+    const [oldest, was] = cache.entries().next().value;
+    was.dispose();
+    cache.delete(oldest);
+  }
+  return geo;
+}
+
+/**
+ * Everything solid under here in one piece, in the centred unit cube a ghost
+ * is drawn in. `mid` and `size` are the box it stands in, and `wanted` is
+ * asked about each part by id, when it is not all of them.
+ */
+function castOf(root, mid, size, wanted = () => true) {
+  const position = [];
+  const normal = [];
+  const box = new THREE.Vector3(...size);
+  const p = new THREE.Vector3();
+  const upright = new THREE.Matrix3();
+  root.updateMatrixWorld(true);
+  root.traverseVisible((o) => {
+    const at = o.isMesh && !o.material.transparent && wanted(o.userData.partId)
+      && o.geometry.getAttribute('position');
+    const facing = at && o.geometry.getAttribute('normal');
+    if (!facing) return;
+    upright.getNormalMatrix(o.matrixWorld);
+    const order = o.geometry.index;
+    for (let k = 0; k < (order ?? at).count; k++) {
+      const i = order ? order.getX(k) : k;
+      p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).sub(mid).divide(box);
+      position.push(p.x, p.y, p.z);
+      // It is stretched back to size when it is drawn, and a normal goes
+      // the other way.
+      p.fromBufferAttribute(facing, i).applyMatrix3(upright).normalize().multiply(box);
+      normal.push(p.x, p.y, p.z);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  return geo;
+}
+
+/**
+ * Bright where a surface turns away and faint where it faces you.
+ *
+ * What is about to be placed was one flat tint, so a ball was a disc and a
+ * cone was a triangle, and it was left to the outline to say which. A curve
+ * has no outline to draw. This is the one it has from where you are standing.
+ */
+function rimmed(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTurned;\nvarying vec3 vToEye;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vTurned = normalMatrix * normal;
+        vToEye = -mvPosition.xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTurned;\nvarying vec3 vToEye;')
+      .replace('#include <opaque_fragment>', `
+        float away = clamp(1.0 - abs(dot(normalize(vTurned), normalize(vToEye))), 0.0, 1.0);
+        diffuseColor.a = min(1.0, diffuseColor.a * (0.45 + 4.0 * away * away * away));
+        #include <opaque_fragment>`);
+  };
+  return material;
+}
+
 const SCULPT_TOOLS = new Set([TOOL.CARVE, TOOL.ADD, TOOL.PAINT]);
+/** The finest grid a stroke is cut out of the plate in, live: 5 ms at 32. */
+const LIVE_MOST = 32;
 const PART_TOOLS = new Set([
   TOOL.BLOCK, TOOL.BONE_LEG, TOOL.BONE_ARM, TOOL.BONE_FACE, TOOL.BONE_CUSTOM,
   TOOL.BONE_WEAPON, TOOL.STAMP, TOOL.EQUIP,
@@ -248,6 +330,9 @@ export class EditorScene {
     this.equipType = EQUIP.BEAM;
     this.newEquipSize = EQUIP_SIZE_DEFAULT;
     this.stampSize = [1, 1, 1];
+    /** What the armed part looks like, for its ghost. See `armStamp`. */
+    this.stampBody = null;
+    this.stampEdges = null;
     /** Where the stamp's own root sits inside those bounds. */
     this.stampOffset = [0, 0, 0];
 
@@ -283,9 +368,9 @@ export class EditorScene {
     this._bindPointer();
     this._syncCameraButtons();
     this._cursor = { x: 0, y: 0 };
-    /** The spot the last part in a drag went, so the next one is elsewhere. */
-    this._lastLaid = null;
-    /** The face a drag is laying along: fixed by its first part. */
+    /** Every spot a drag has put a part in, so the next one is elsewhere. */
+    this._spots = new Set();
+    /** The face, or the bone, a drag is laying along: fixed by its first part. */
     this._lane = null;
     /** Everything this drag has put down, so the row can be selected as one. */
     this._laid = new Set();
@@ -352,54 +437,14 @@ export class EditorScene {
     fill.position.set(-9, 4, 8);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xffe0bd, 0.38);
+    // From behind, and cold: it is what separates a dark machine from a
+    // dark wall.
+    const rim = new THREE.DirectionalLight(0xb8fff2, 0.9);
     rim.position.set(2, 5, -12);
     this.scene.add(rim);
 
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(14, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x141b25, roughness: 0.58, metalness: 0.2, envMapIntensity: 0.55,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.001;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
-
-    // Twenty-four metres across, one metre a square — which is a fact the
-    // grid never stated, so nothing on screen said how big anything was.
-    const GRID_M = 24;
-    const grid = new THREE.GridHelper(GRID_M, GRID_M, 0x4f9fd0, 0x232f3d);
-    /** Metres per square, for anything that wants to say so. */
-    this.gridStep = 1;
-    grid.material.transparent = true;
-    grid.material.opacity = 0.6;
-    this.scene.add(grid);
-    this.grid = grid;
-
-    // A lit ring at the edge of the pad, matching the arena's.
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(13.6, 14, 96),
-      new THREE.MeshBasicMaterial({
-        color: 0x5fc8ff, transparent: true, opacity: 0.5,
-        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.004;
-    this.scene.add(ring);
-
-    // Front marker: the core's +Z is the direction of travel, and the
-    // builder needs to see that at all times.
-    const arrowMat = new THREE.MeshBasicMaterial({ color: 0x4fd2ff, transparent: true, opacity: 0.65 });
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.9, 4), arrowMat);
-    arrow.rotation.x = Math.PI / 2;
-    arrow.position.set(0, 0.02, 3.4);
-    this.scene.add(arrow);
-    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 2.4), arrowMat);
-    stem.position.set(0, 0.02, 1.9);
-    this.scene.add(stem);
+    // The floor, the metres on it, and which way is forward. See Deck.
+    this.deck = new Deck(this.scene);
   }
 
   _buildOverlays() {
@@ -411,7 +456,7 @@ export class EditorScene {
     // The anchor of a multi-selection is what everything else connects TO,
     // so it must be tellable apart at a glance.
     this.anchorMat = new THREE.LineBasicMaterial({
-      color: 0x4fd2ff, transparent: true, opacity: 1, depthTest: false,
+      color: GUIDE, transparent: true, opacity: 1, depthTest: false,
     });
     this.outlineGroup = new THREE.Group();
     this.scene.add(this.outlineGroup);
@@ -438,13 +483,13 @@ export class EditorScene {
     this.boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
     this.ghost = new THREE.Mesh(
       this.ghostBox,
-      new THREE.MeshBasicMaterial({
-        color: 0x4fd2ff, transparent: true, opacity: 0.22, depthWrite: false,
-      }),
+      rimmed(new THREE.MeshBasicMaterial({
+        color: GUIDE, transparent: true, opacity: 0.22, depthWrite: false,
+      })),
     );
     this.ghostWire = new THREE.LineSegments(
       this.boxEdges,
-      new THREE.LineBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.8, depthTest: false }),
+      new THREE.LineBasicMaterial({ color: GUIDE_PALE, transparent: true, opacity: 0.8, depthTest: false }),
     );
     this.ghost.add(this.ghostWire);
     /**
@@ -455,7 +500,7 @@ export class EditorScene {
      * decides where the next one can go. So both, and the footprint faint.
      */
     this.ghostFootprint = new THREE.LineSegments(this.boxEdges, new THREE.LineBasicMaterial({
-      color: 0x9fe8ff, transparent: true, opacity: 0.22, depthTest: false,
+      color: GUIDE_PALE, transparent: true, opacity: 0.22, depthTest: false,
     }));
     this.ghostFootprint.visible = false;
     this.ghost.add(this.ghostFootprint);
@@ -493,7 +538,7 @@ export class EditorScene {
         new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 12, 0),
       ]),
       new THREE.LineDashedMaterial({
-        color: 0x4fd2ff, transparent: true, opacity: 0.3, dashSize: 0.4, gapSize: 0.3,
+        color: GUIDE, transparent: true, opacity: 0.3, dashSize: 0.4, gapSize: 0.3,
       }),
     );
     this.centreLine.computeLineDistances();
@@ -501,8 +546,9 @@ export class EditorScene {
     this.scene.add(this.centreLine);
 
     /** Which part the next click would attach to. */
+    // White: what is in hand is already the colour of the guides.
     this.hostOutline = new THREE.LineSegments(this.outlineGeo, new THREE.LineBasicMaterial({
-      color: 0x8effc9, transparent: true, opacity: 0.55, depthTest: false,
+      color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false,
     }));
     this.hostOutline.visible = false;
     this.hostOutline.renderOrder = 10;
@@ -521,11 +567,11 @@ export class EditorScene {
       )),
     );
     this.planeMark = new THREE.Line(markGeo, new THREE.LineBasicMaterial({
-      color: 0x4fd2ff, transparent: true, opacity: 0.55,
+      color: GUIDE, transparent: true, opacity: 0.55,
     }));
     this.planeDrop = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
-      new THREE.LineBasicMaterial({ color: 0x4fd2ff, transparent: true, opacity: 0.4 }),
+      new THREE.LineBasicMaterial({ color: GUIDE, transparent: true, opacity: 0.4 }),
     );
     this.planeMark.visible = false;
     this.planeDrop.visible = false;
@@ -572,9 +618,9 @@ export class EditorScene {
       return l;
     };
 
-    this.jointArc = line(0x4fd2ff, 33);
+    this.jointArc = line(GUIDE, 33);
     this.jointAxis = line(0xffd166, 2);
-    this.jointFar = line(0x8effc9, 2);
+    this.jointFar = line(0xffffff, 2);
     this.jointGizmo = new THREE.Group();
     this.jointGizmo.add(this.jointArc, this.jointAxis, this.jointFar);
     this.jointGizmo.visible = false;
@@ -647,7 +693,15 @@ export class EditorScene {
     this.gizmo.setSpace('world');
     // three r169+ exposes the visual through getHelper(); older builds are
     // Object3D themselves.
-    this.scene.add(this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo);
+    const handles = this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo;
+    // Pure red, green and blue are the three loudest things a screen can
+    // show, on top of the machine being looked at.
+    const calmer = { 0xff0000: 0xff6a6a, 0x00ff00: 0x9dff7a, 0x0000ff: 0x5a9dff, 0xffff00: 0xfff0b0 };
+    handles.traverse((o) => {
+      const to = calmer[o.material?.color?.getHex?.()];
+      if (to) o.material.color.setHex(to);
+    });
+    this.scene.add(handles);
 
     this.gizmo.addEventListener('dragging-changed', (e) => {
       this.controls.enabled = !e.value;
@@ -672,13 +726,24 @@ export class EditorScene {
   }
 
   _applySnap() {
-    this.gizmo.setTranslationSnap(this.snap ? SIZE_STEP : null);
+    this.gizmo.setTranslationSnap(this.snap ? this.snapStep : null);
     this.gizmo.setRotationSnap(
       this.snap ? THREE.MathUtils.degToRad(this.turnStep ?? 15) : null,
     );
   }
 
   setSnap(on) { this.snap = !!on; this._applySnap(); }
+
+  /**
+   * How coarse the grid is, in metres: for what is being placed AND for what
+   * is being dragged. The box that sets it sits under "snap to the grid", and
+   * the drag went by a quarter of a metre whatever was in it.
+   */
+  setSnapStep(m) {
+    this.snapStep = Number(m) > 0 ? Number(m) : SIZE_STEP;
+    this._applySnap();
+    return this.snapStep;
+  }
 
   /** Show or hide the line mirrored placement folds through. */
   setSymmetry(on) {
@@ -1321,9 +1386,15 @@ export class EditorScene {
      * a confirmation people learn to dismiss without reading, which is
      * worse than not having one.
      */
-    if (ask && n >= DELETE_ASKS_ABOVE && typeof window !== 'undefined'
-      && typeof window.confirm === 'function'
-      && !window.confirm(t('{0}個のパーツを削除します。よろしいですか？', [n]))) {
+    if (ask && n >= DELETE_ASKS_ABOVE) {
+      this.onConfirm('delete', {
+        count: n,
+        message: t('{0}個のパーツを削除します', [n]),
+        note: t('ぶら下がっているパーツも一緒に消えます。Ctrl+Z で戻せます。'),
+        yes: t('削除する'),
+        danger: true,
+        accept: () => this.deleteSelected(),
+      });
       return false;
     }
     this.onBeforeChange(n > doomed.length ? t('削除 ({0})', [n]) : t('削除'));
@@ -1464,10 +1535,13 @@ export class EditorScene {
     // The arithmetic and the bookkeeping live in Clipboard.js, where they
     // can be checked without a scene. What stays here is what the SCENE
     // knows: where a clipping goes when the part it hung off is gone.
-    return pasteParts(this.assembly, entries, {
+    if (!this._room((entries ?? []).map((e) => this._clippingUse(e)))) return [];
+    const made = pasteParts(this.assembly, entries, {
       fallback: this.selected ?? this.assembly.rootId,
       offset,
     });
+    if (!made.length) this.onReject?.(t('貼り付けできませんでした'));
+    return made;
   }
 
   /** Arm the stamp tool with a part document from the library. */
@@ -1484,6 +1558,7 @@ export class EditorScene {
     const hits = _ray.intersectObjects(this.rig.pickables, false);
     const host = hits.length ? this.assembly.get(hits[0].object.userData.partId) : null;
     if (!host) { this.onReject?.(t('貼り付ける面にカーソルを合わせてください')); return []; }
+    if (!this._room(entries.map((e) => this._clippingUse(e)))) return [];
     this._restPose();
     this.onBeforeChange(t('カーソルの面に貼り付け'));
     const made = [];
@@ -1514,6 +1589,10 @@ export class EditorScene {
 
   armStamp(assembly) {
     this.stampSource = assembly;
+    this.stampBody?.dispose();
+    this.stampEdges?.dispose();
+    this.stampBody = null;
+    this.stampEdges = null;
     if (assembly) {
       // Measure once, so hovering does not rebuild a rig every frame.
       const probe = new Rig(assembly);
@@ -1533,6 +1612,16 @@ export class EditorScene {
       } else {
         this.stampOffset = [0, 0, 0];
       }
+      this.stampBody = castOf(probe.root, mid, this.stampSize);
+      // The corners of its blocks, and theirs only: every ball at every joint
+      // is made of flats, and drew as a net. Found before it is squeezed into
+      // the ghost's cube, which changes what counts as one.
+      const blocks = castOf(probe.root, mid, [1, 1, 1], (id) => assembly.get(id)?.kind === 'block');
+      if (blocks.attributes.position.count < 60000) {
+        this.stampEdges = new THREE.EdgesGeometry(blocks, 24)
+          .scale(...this.stampSize.map((v) => 1 / v));
+      }
+      blocks.dispose();
       probe.dispose();
     }
     return this;
@@ -1958,10 +2047,10 @@ export class EditorScene {
   }
 
   resizeSelected(size) {
-    const ids = this._withTwins(this.selection).filter((id) => {
-      const p = this.assembly.get(id);
-      return p && p.kind !== 'bone';
-    });
+    // Blocks. A plate has a size as well, and it is one number: with a gun
+    // among what was selected, the slider for the blocks threw.
+    const ids = this._withTwins(this.selection)
+      .filter((id) => Array.isArray(this.assembly.get(id)?.size));
     if (!ids.length) return false;
     this.onBeforeChange(t('寸法変更'));
     let moved = false;
@@ -1985,12 +2074,12 @@ export class EditorScene {
   setEquipTypeSelected(type) {
     const id = this.selected;
     const part = this.assembly.get(id);
-    if (!part || part.kind !== 'equip') return false;
+    if (!part || part.kind !== 'equip' || !EQUIP_META[type]) return false;
+    if (part.equipType === type) return true;
+    const blocked = this.assembly.blockedBy(type, id);
+    if (blocked) { this._sayBlocked(type, blocked); return false; }
     this.onBeforeChange(t('装備変更'));
-    if (!this.assembly.setEquipType(id, type)) {
-      this.onReject?.(t('{0}は1枚しか付けられません', [EQUIP_META[type]?.label ?? type]));
-      return false;
-    }
+    this.assembly.setEquipType(id, type);
     if (!this.rig.refreshEquip(id)) this.rebuild();
     this.refreshStats();
     this._syncSelectionVisuals();
@@ -2152,6 +2241,7 @@ export class EditorScene {
     const id = this.selected;
     const bone = this.assembly.get(id);
     if (!bone || bone.kind !== 'bone') return false;
+    if (!this._room([{ bone: 1 }])) return false;
     this.onBeforeChange(t('ボーン追加'));
     const made = this.assembly.addBoneOnTip(id, opts.boneType ?? bone.boneType, {
       ...this.boneOpts, ...opts,
@@ -2207,7 +2297,8 @@ export class EditorScene {
     if (carved.length && !force) {
       this.onConfirm('reshape', {
         count: carved.length,
-        message: t('{0}個のブロックの加工が消えます。形を変えますか？', [carved.length]),
+        message: t('{0}個のブロックの加工が消えます', [carved.length]),
+        yes: t('形を変える'),
         accept: () => this.setBlockShapeSelected(shape, { force: true }),
       });
       return false;
@@ -2391,9 +2482,9 @@ export class EditorScene {
     });
     twin.custom = { ...from.custom };
     twin.weapon = { ...from.weapon };
-    // The swing is mirrored, not copied: a left arm that swings forward
-    // when the right one does is a machine marching, not walking.
-    twin.invert = !from.invert;
+    // As it is. The two of a pair are already half a stride apart, and which
+    // way is forward is worked out for the machine. See Mirror.js.
+    twin.invert = from.invert;
     this.refreshStats();
     return true;
   }
@@ -2570,6 +2661,8 @@ export class EditorScene {
       return [];
     }
 
+    if (!this._roomFor(plans.map(([part]) => part.id))) return [];
+
     this.onBeforeChange(t('左右反転コピー'));
     const made = [];
     for (const [part, plan] of plans) {
@@ -2660,6 +2753,7 @@ export class EditorScene {
     // saying, the other is a count no control can produce.
     if (!roots.length) return this._coreOnly();
     if (n < 1) return [];
+    if (!this._roomFor(roots, n)) return [];
     const at = { x: 0, y: 1, z: 2 }[axis] ?? 0;
     this._restPose();
     this.onBeforeChange(t('{0}個ならべる', [n]));
@@ -2744,6 +2838,8 @@ export class EditorScene {
     const parentId = this.selected ?? this.assembly.rootId;
     const parent = this.assembly.get(parentId);
     if (!parent) return [];
+    const limb = { block: foot ? 1 : 0, bone: Math.max(1, segments), voxel: foot ? this.assembly.voxRes ** 3 : 0 };
+    if (!this._room([limb], this.symmetry ? 2 : 1)) return [];
     this._restPose();
     this.onBeforeChange(t('肢を作る'));
 
@@ -2774,9 +2870,10 @@ export class EditorScene {
 
     // The other side comes free, the way a placed part does.
     if (this.symmetry && made.length) {
-      const root = this.assembly.get(made[0]);
-      const twin = this._mirror(root);
-      if (twin) made.push(twin.id);
+      // All of it. The first bone goes where the reflection says and the rest
+      // hang off it exactly as they do on this side.
+      const twin = this._mirror(this.assembly.get(made[0]));
+      if (twin) made.push(...this._within(twin.id));
     }
     this.rebuild();
     this.select(made);
@@ -2821,6 +2918,7 @@ export class EditorScene {
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
     if (!roots.length) return this._coreOnly();
     if (count < 2) return [];
+    if (!this._roomFor(roots, count - 1)) return [];
     const at = { x: 0, y: 1, z: 2 }[axis] ?? 1;
     const spin = new THREE.Vector3(at === 0 ? 1 : 0, at === 1 ? 1 : 0, at === 2 ? 1 : 0);
     this._restPose();
@@ -2859,6 +2957,7 @@ export class EditorScene {
     const roots = this._dragRoots().filter((id) => id !== this.assembly.rootId);
     // Said, rather than nothing happening. See _coreOnly.
     if (!roots.length) return this._coreOnly();
+    if (!this._roomFor(roots)) return [];
     this._restPose();
     this.onBeforeChange(t('複製（数値）'));
     const made = [];
@@ -3055,8 +3154,14 @@ export class EditorScene {
     return ids.length;
   }
 
-  /** Duplicate the selection in place, offset slightly so it is visible. */
   /**
+   * Duplicate the selection in place, offset slightly so it is visible.
+   *
+   * Exactly what is selected, and joined up the way it is. Each part used to
+   * be made again by hand and hung on its original's parent: a whole arm came
+   * out as nine loose parts, every one stuck to the arm it was copied from,
+   * and a joint had only its length and its limit to show for itself.
+   *
    * @param {'x'|'y'|'z'|null} axis which way the copy steps off the original;
    *   null keeps the old diagonal nudge
    */
@@ -3064,9 +3169,26 @@ export class EditorScene {
     this._remember(() => this.duplicateSelected(axis));
     const parts = this.selectedParts().filter((p) => p.id !== this.assembly.rootId);
     if (!parts.length) return false;
+    const wanted = new Set(parts.map((p) => p.id));
+    if (!this._room(parts.map((p) => (
+      { [BUDGET[p.kind] ? p.kind : 'block']: 1, voxel: p.vox?.total ?? 0 }
+    )))) return false;
+
+    const docs = [];
+    for (const p of parts) {
+      if (wanted.has(p.parent)) continue;
+      // Everything on it, less what was not asked for. Something selected
+      // further out, past a part that was not, is a copy of its own.
+      const doc = this.assembly.extract(p.id);
+      const there = [];
+      doc.walk((q) => { there.push(q.id); });
+      this._within(p.id).forEach((id, k) => { if (!wanted.has(id)) doc.remove(there[k]); });
+      docs.push([p, doc]);
+    }
+
     this.onBeforeChange(t('複製'));
     const made = [];
-    for (const p of parts) {
+    for (const [p, doc] of docs) {
       // Clear of the original along the axis asked for, by the original's
       // own width on that axis. A fixed nudge leaves a copy of a big part
       // sitting inside the part it came from, which reads as nothing having
@@ -3076,33 +3198,17 @@ export class EditorScene {
       const step = [0, 0, 0];
       if (at === undefined) { step[0] = SIZE_STEP; step[2] = SIZE_STEP; }
       else step[at] = Math.max(SIZE_STEP, span[at] ?? SIZE_STEP);
-      const mount = {
-        pos: [
-          p.mount.pos[0] + step[0], p.mount.pos[1] + step[1], p.mount.pos[2] + step[2],
-        ],
-        rot: [...p.mount.rot],
-      };
-      let copy;
-      if (p.kind === 'bone') {
-        copy = this.assembly.addBone(p.parent, mount, p.boneType, {
-          length: p.length, radius: p.radius, limit: p.limit, invert: p.invert,
-          custom: { ...p.custom },
-        });
-      } else if (p.kind === 'equip') {
-        copy = this.assembly.addEquip(p.parent, mount, p.equipType, {
-          size: p.size, bulletColor: p.bulletColor,
-        });
-      } else {
-        copy = this.assembly.addBlock(p.parent, mount, this.colorIndex, {
-          size: [...p.size], shape: p.shape,
-        });
-        copy.vox = p.vox.clone();
-      }
-      if (copy) made.push(copy.id);
+      const copy = this.assembly.graft(doc, p.parent, {
+        ...p.mount, pos: p.mount.pos.map((v, k) => v + step[k]), rot: [...p.mount.rot],
+      });
+      if (!copy) continue;
+      made.push(...this._within(copy.id));
+      this._renumber(copy.id);
     }
+    this._sayShort(parts.length - made.length);
     this.rebuild();
     this.select(made);
-    return true;
+    return made.length > 0;
   }
 
   // ---------------------------------------------------------- pointer
@@ -3167,7 +3273,7 @@ export class EditorScene {
       }
       const press = this._press;
       this._press = null;
-      this._lastLaid = null;
+      this._spots.clear();
       this._lane = null;
       this._laid.clear();
       if (!press || !this.active) return;
@@ -3219,11 +3325,11 @@ export class EditorScene {
       const carving = SCULPT_TOOLS.has(this.tool);
       if (e.code === 'BracketLeft') {
         if (carving) this.setBrush(this.brushPercent - 1);
-        else if (this.selection.length) { e.preventDefault(); this.scaleSelected(1 / 1.1); }
+        else if (this.selection.size) { e.preventDefault(); this.scaleSelected(1 / 1.1); }
       }
       if (e.code === 'BracketRight') {
         if (carving) this.setBrush(this.brushPercent + 1);
-        else if (this.selection.length) { e.preventDefault(); this.scaleSelected(1.1); }
+        else if (this.selection.size) { e.preventDefault(); this.scaleSelected(1.1); }
       }
       // The one-off cuts, on the keys nearest the tools they belong with.
       if (carving && !e.ctrlKey && !e.metaKey) {
@@ -3617,12 +3723,13 @@ export class EditorScene {
     const parent = this.assembly.get(lane.parentId);
     if (!node || !parent) return null;
     node.group.updateMatrixWorld(true);
+    if (parent.kind === 'bone') return this._proposeAlong(lane, node, parent, size, alignY);
 
     // The plane of the face, in world space, and where the ray crosses it.
     const n = FACE_NORMAL[lane.face];
     const axis = FACE_AXIS[lane.face];
     _v.set(n[0], n[1], n[2]).applyQuaternion(node.group.getWorldQuaternion(_q)).normalize();
-    const half = (parent.size?.[axis] ?? 1) / 2;
+    const half = boxOf(parent)[axis] / 2;
     _v2.set(n[0] * half, n[1] * half, n[2] * half);
     node.group.localToWorld(_v2);
     _plane.setFromNormalAndCoplanarPoint(_v, _v2);
@@ -3631,6 +3738,35 @@ export class EditorScene {
 
     node.group.worldToLocal(hit);
     return this._planOnFace(lane.parentId, parent, lane.face, size, alignY, hit);
+  }
+
+  /**
+   * The same down a bone, which has no faces: beads on a rod, each clear of
+   * the last. Reading a face off it threw on the second one, so that dragging
+   * a block along an arm put one on and stopped the garage.
+   */
+  _proposeAlong(lane, node, bone, size, alignY) {
+    // The plane the rod lies in that is turned most towards the camera.
+    const along = _v.set(0, 1, 0).applyQuaternion(node.group.getWorldQuaternion(_q)).normalize();
+    node.group.getWorldPosition(_v2);
+    const facing = _v3.copy(this.camera.position).sub(_v2);
+    facing.addScaledVector(along, -facing.dot(along));
+    if (facing.lengthSq() < 1e-6) return null;
+    _plane.setFromNormalAndCoplanarPoint(facing.normalize(), _v2);
+    const hit = _ray.ray.intersectPlane(_plane, new THREE.Vector3());
+    if (!hit) return null;
+    node.group.worldToLocal(hit);
+
+    const { mount } = lane;
+    const bead = alignY ? size[0] : size[1];
+    const from = mount.pos[1];
+    const up = from + Math.round((hit.y - from) / bead) * bead;
+    if (up < -1e-6 || up > bone.length + 1e-6) return null;
+    return {
+      parentId: lane.parentId,
+      mount: { ...mount, pos: [mount.pos[0], up, mount.pos[2]], rot: [...mount.rot] },
+      size,
+    };
   }
 
   /** The marquee rectangle in canvas pixels, or null. */
@@ -3682,7 +3818,7 @@ export class EditorScene {
     // invisible and then the next line turned it straight back on.
     if (this.tool === TOOL.STAMP && !this.stampSource) {
       this.pendingPlacement = null;
-      this._sayHint(null);
+      this._sayHint({ text: t('「パーツ庫」の ＜配置＞ で選びます。'), blocked: true });
       return;
     }
     const plan = this.proposePlacement();
@@ -3711,20 +3847,23 @@ export class EditorScene {
     }
     // The preview shows the SHAPE that is armed, not a stand-in box: picking
     // "球" and being shown a cube is the cursor telling you the wrong thing.
+    // Nor a part off the shelf: that was a crate, whatever was in it.
+    const armed = this.tool === TOOL.STAMP ? this.stampBody : null;
     this.ghost.geometry = this.tool === TOOL.BLOCK
-      ? this._ghostGeometry(this.newBlockShape)
-      : this.ghostBox;
+      ? this._ghostGeometry(this.newBlockShape, plan.size)
+      : armed ?? this.ghostBox;
     // The outline follows the same shape. A box drawn round a sphere is the
     // cursor telling you the wrong thing twice over — once in the fill, and
     // again in the only part of it that shows through the machine.
     this.ghostWire.geometry = this.tool === TOOL.BLOCK
-      ? this._ghostEdges(this.newBlockShape)
-      : this.boxEdges;
-    this.ghostFootprint.visible = this.ghostWire.geometry !== this.boxEdges;
+      ? this._ghostEdges(this.newBlockShape, plan.size)
+      : (armed && this.stampEdges) || this.boxEdges;
+    this.ghostFootprint.visible = this.tool === TOOL.BLOCK
+      ? this.newBlockShape !== SHAPE_DEFAULT : !!(armed && this.stampEdges);
 
     this.placeBlocked = this._overlaps(plan);
-    this.ghost.material.color.setHex(this.placeBlocked ? 0xff6a5c : 0x4fd2ff);
-    this.ghostWire.material.color.setHex(this.placeBlocked ? 0xffb0a8 : 0x9fe8ff);
+    this.ghost.material.color.setHex(this.placeBlocked ? 0xff6a5c : GUIDE);
+    this.ghostWire.material.color.setHex(this.placeBlocked ? 0xffb0a8 : GUIDE_PALE);
 
     this.ghost.visible = true;
 
@@ -3766,10 +3905,11 @@ export class EditorScene {
     const d = plan.size.map((n) => n.toFixed(2)).join('x');
     if (BONE_TOOLS.has(this.tool)) return t('ボーン {0}', [this.boneOpts.length.toFixed(2)]);
     if (this.tool === TOOL.EQUIP) {
-      return `${EQUIP_META[this.equipType]?.label ?? ''} ${this.newEquipSize.toFixed(2)}`;
+      return `${t(EQUIP_META[this.equipType]?.label ?? '')} ${this.newEquipSize.toFixed(2)}`;
     }
-    if (this.tool === TOOL.STAMP) return t('パーツ {0}', [d]);
-    const shape = SHAPES[this.newBlockShape]?.label ?? '';
+    // By name: it is somebody's own, and there may be three of them.
+    if (this.tool === TOOL.STAMP) return `${this.stampSource?.name || t('パーツ')} ${d}`;
+    const shape = t(SHAPES[this.newBlockShape]?.label ?? '');
     const turn = this.placeTurn ? ` ${this.placeTurn * 90}°` : '';
     const high = plan.floating ? t(' 高さ {0}', [this.workPlaneY.toFixed(2)]) : '';
     // And when the face ran out before the cursor did. Pinning the ghost
@@ -3786,23 +3926,18 @@ export class EditorScene {
    * the list reads 立方体 1 / 立方体 2 / 斜面 1 rather than a wall of BLOCK.
    */
   _blockName(shape) {
-    const label = SHAPES[shape]?.label ?? 'BLOCK';
+    const label = t(SHAPES[shape]?.label ?? 'ブロック');
     let n = 0;
     for (const p of this.assembly.parts.values()) {
-      if (p.kind === 'block' && typeof t(p.label) === 'string' && t(p.label).startsWith(label)) n++;
+      if (p.kind === 'block' && p.label?.startsWith(label)) n++;
     }
     return `${label} ${n + 1}`;
   }
 
-  /** Edges of one shape's ghost body, cut once and kept. */
-  _ghostEdges(shape) {
-    if (!shape || shape === SHAPE_DEFAULT) return this.boxEdges;
-    let geo = this.ghostEdgeGeos.get(shape);
-    if (!geo) {
-      geo = new THREE.EdgesGeometry(this._ghostGeometry(shape), 24);
-      this.ghostEdgeGeos.set(shape, geo);
-    }
-    return geo;
+  /** The corners of one shape's ghost body. A curve has none: see `rimmed`. */
+  _ghostEdges(shape, size) {
+    return kept(this.ghostEdgeGeos, `${shape}|${size.join('|')}`, () => (
+      new THREE.EdgesGeometry(this._ghostGeometry(shape, size), 24)));
   }
 
   /**
@@ -3815,9 +3950,22 @@ export class EditorScene {
   _hoverGhostTwin(plan) {
     const twin = this.ghostTwin;
     twin.visible = false;
-    if (!this.symmetry || this.tool === TOOL.STAMP) return;
+    if (!this.symmetry) return;
     const mirrored = this._mirrorPlan(plan);
     if (!mirrored) return;
+    twin.children[0].geometry = this.ghostWire.geometry;
+    if (this.tool === TOOL.STAMP) {
+      // The very ghost there is, in a mirror: a part off the shelf has a left
+      // and a right to it.
+      const { matrixWorld } = this.rig.root;
+      this.ghost.updateMatrix();
+      _m.copy(matrixWorld).multiply(_next.makeScale(-1, 1, 1)).multiply(_delta.copy(matrixWorld).invert())
+        .multiply(this.ghost.matrix)
+        .decompose(twin.position, twin.quaternion, twin.scale);
+      twin.geometry = this.ghost.geometry;
+      twin.visible = true;
+      return;
+    }
     const target = this.rig.nodes.get(mirrored.parentId);
     if (!target) return;
 
@@ -3926,24 +4074,23 @@ export class EditorScene {
 
   /**
    * A ghost body for one shape, in the same centred unit cube the box ghost
-   * uses. Cut through the real VoxelBlock and mesher, so the preview is made
-   * the same way the block will be — but capped at 1/32, because nobody can
-   * see the difference through a translucent overlay and a 1/100 grid is a
-   * million cells to chew through on a mouse move.
+   * uses: the very plate the block will be, whose edges are broken by the
+   * metre, so there is one for every size.
+   *
+   * It was cut out of cells, and the block has not been drawn as cells for a
+   * long time. A ball about to be placed was 5,868 little lines.
    */
-  _ghostGeometry(shape) {
-    if (!shape || shape === SHAPE_DEFAULT) return this.ghostBox;
-    const n = Math.min(32, this.assembly.voxRes);
-    const key = `${shape}:${n}`;
-    let geo = this.ghostShapes.get(key);
-    if (!geo) {
-      const vox = new VoxelBlock(n, 0).fillShape(shape, 0);
-      geo = vox.geometry(this.assembly.palette).clone();
-      geo.translate(-0.5, -0.5, -0.5);   // block meshes are 0..1; the ghost is centred
-      vox.disposeGeometry();
-      this.ghostShapes.set(key, geo);
-    }
-    return geo;
+  _ghostGeometry(shape, size) {
+    return kept(this.ghostShapes, `${shape}|${size.join('|')}`, () => {
+      const sheet = sheetFor(shape, size);
+      if (!sheet) return new THREE.BoxGeometry(1, 1, 1);
+      const geo = new THREE.BufferGeometry();
+      // Its own copy: those numbers are every block's of this shape, and a
+      // block's run 0..1 where the ghost's are centred.
+      geo.setAttribute('position', new THREE.BufferAttribute(sheet.position.map((v) => v - 0.5), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(sheet.normal, 3));
+      return geo;
+    });
   }
 
   // ---------------------------------------------------------- sculpting
@@ -3971,24 +4118,14 @@ export class EditorScene {
     const id = this.selected;
     const node = id ? this.rig.nodes.get(id) : null;
     if (!node || !node.part.vox) return;
-    this.rig.showCells(id);
+    // What is cut is the plate, and it stays one while it is being cut. It
+    // went back to bare cells at the touch of the chisel, all of it.
+    const { vox } = node.part;
+    if (vox.n > LIVE_MOST) this.rig.showCells(id);
+    else this.rig.hideCells();
 
-    const hits = _ray.intersectObject(node.mesh, false);
-    if (!hits.length) return;
-
-    const cell = this._voxelAt(node, hits[0], this.tool === TOOL.ADD);
+    const cell = this._voxelAt(node, this.tool === TOOL.ADD);
     if (!cell) return;
-    // Which way the face you are pointing at looks, in the block's own
-    // frame. A flat cut and a drilled hole both need it, and it is free
-    // here and expensive to work out later.
-    if (hits[0].face) {
-      const nrm = _v.copy(hits[0].face.normal);
-      const ax = [Math.abs(nrm.x), Math.abs(nrm.y), Math.abs(nrm.z)];
-      this._hoverAxis = ax.indexOf(Math.max(...ax));
-      this._hoverDir = [nrm.x, nrm.y, nrm.z][this._hoverAxis] >= 0 ? 1 : -1;
-    }
-
-    const vox = node.part.vox;
     const n = vox.n;
     const [sx, sy, sz] = node.part.size;
     this.hoverVoxel = cell;
@@ -4041,19 +4178,15 @@ export class EditorScene {
       this.hoverVoxel = null;
       return false;
     }
-    const hadChildren = part.children.length > 0;
     if (!this.assembly.growBlock(part.id, grow.axis, grow.dir, SIZE_STEP)) return false;
 
-    // The box, the contents, the mount and every child mount moved. A lone
-    // block can be patched in place; anything with parts hanging off it is
-    // cheaper and safer to rebuild than to fix up node by node.
-    if (hadChildren) {
-      this.rebuild();
-    } else {
-      this.rig.refreshSize(part.id);
-      this.rig.refreshBlock(part.id);
-      this.rig.refreshMount(part.id);
-    }
+    // The box, the contents, the mount and every mount on it moved, and
+    // nothing else did. Putting the whole machine together again for that
+    // was a fifth of a second in the middle of a stroke. It is still what
+    // happens when one of them can only be moved that way.
+    this.rig.refreshSize(part.id);
+    const moved = [part.id, ...part.children];
+    if (this.rig.rings.length || !moved.every((id) => this.rig.refreshMount(id))) this.rebuild();
     this.rig.root.updateMatrixWorld(true);
     this.refreshStats();
     this._hoverVoxel();
@@ -4075,46 +4208,39 @@ export class EditorScene {
     return Math.max(0, Math.round((metres / edge) * vox.n));
   }
 
-  /** How big one sculpting cell is, in metres, on the selected block. */
+  /**
+   * How big one sculpting cell is, in metres, on the selected block, or on a
+   * plain one while something with no cells in it is what is selected.
+   */
   cellSize() {
-    const part = this.assembly.get(this.selected);
-    const edge = Math.max(...(part?.size ?? [1, 1, 1]));
-    return edge / (part?.vox?.n ?? this.assembly.voxRes);
+    const { vox, size } = this.assembly.get(this.selected) ?? {};
+    return vox ? Math.max(...size) / vox.n : 1 / this.assembly.voxRes;
   }
 
   /**
-   * Convert a surface hit into voxel coordinates. Geometry is in unit-cube
-   * space, so the mesh's own local frame is already 0..1 on every axis.
+   * Which cell the pointer is on, for the block it is over.
+   *
+   * For ADD it is the one in FRONT of that, which can be one past the edge of
+   * the block: that is a request to grow it.
+   *
+   * Which way the face looks is kept as well. A flat cut and a drilled hole
+   * both need it, and it is free here and expensive to work out later.
    */
-  /**
-   * Which cell a click lands on. For ADD the probe steps OUT of the surface,
-   * so it can legitimately land one cell past the edge of the block — that is
-   * the case that used to just fail, and is now a request to grow the block.
-   */
-  _voxelAt(node, hit, outside) {
-    const n = node.part.vox.n;
-    const step = 0.5 / n;
-    const worldNormal = hit.face
-      ? _v.copy(hit.face.normal).transformDirection(node.mesh.matrixWorld).normalize()
-      : _v.set(0, 0, 0);
-    const probe = hit.point.clone().addScaledVector(worldNormal, outside ? step * 2 : -step * 2);
-    node.mesh.worldToLocal(probe);
-
-    const cell = {
-      x: Math.floor(probe.x * n),
-      y: Math.floor(probe.y * n),
-      z: Math.floor(probe.z * n),
-    };
-    const over = [cell.x, cell.y, cell.z].findIndex((v) => v < 0 || v >= n);
-    if (over < 0) return cell;
-    if (!outside) return null;
-
-    // Just past a face: say which one. The probe steps a full cell clear of
-    // the surface it hit, so landing one or two cells outside is the normal
-    // case, not a stray click.
-    const v = [cell.x, cell.y, cell.z][over];
-    if (v < -2 || v > n + 1) return null;
-    cell.grow = { axis: over, dir: v < 0 ? -1 : 1 };
+  _voxelAt(node, outside) {
+    const { vox } = node.part;
+    const local = node.mesh.matrixWorld.clone().invert();
+    const from = _ray.ray.origin.clone().applyMatrix4(local);
+    const along = _ray.ray.origin.clone().add(_ray.ray.direction).applyMatrix4(local).sub(from);
+    const hit = vox.firstAlong(from.toArray(), along.toArray());
+    if (!hit) return null;
+    const { x, y, z, axis, dir } = hit;
+    this._hoverAxis = axis;
+    this._hoverDir = dir;
+    const cell = { x, y, z };
+    if (!outside) return cell;
+    const k = ['x', 'y', 'z'][axis];
+    cell[k] += dir;
+    if (cell[k] < 0 || cell[k] >= vox.n) cell.grow = { axis, dir };
     return cell;
   }
 
@@ -4470,8 +4596,10 @@ export class EditorScene {
     const plan = this.pendingPlacement;
     if (!plan) return;
     const key = `${plan.parentId}:${plan.mount.pos.map((n) => n.toFixed(3)).join(',')}`;
-    if (key === this._lastLaid) return;
-    this._lastLaid = key;
+    // Anywhere in this drag, not just the last: a hand that wavered went
+    // back over its own row and laid a second one inside the first.
+    if (this._spots.has(key)) return;
+    this._spots.add(key);
     if (!this._press.laid) this.onGesture(true);
     this._press.laid++;
     const made = this._applyClick(false, { keepLane: true });
@@ -4480,7 +4608,7 @@ export class EditorScene {
     if (!this._lane) {
       this._lane = plan.floating
         ? { floating: true }
-        : { parentId: plan.parentId, face: plan.mount.face };
+        : { parentId: plan.parentId, face: plan.mount.face, mount: plan.mount };
     }
     if (made) for (const id of made) this._laid.add(id);
   }
@@ -4493,9 +4621,9 @@ export class EditorScene {
       // Room on the machine at all, before anything about what it is.
       // Symmetry lays two, and a stamp lays a whole subtree, so what gets
       // asked for is what is actually about to be placed.
-      const twins = (this.symmetry && this.tool !== TOOL.STAMP) ? 2 : 1;
+      const twins = this.symmetry ? 2 : 1;
       const want = this.tool === TOOL.STAMP
-        ? this.assembly.usage(this.stampSource)
+        ? times(this.stampSource.usage(), this._mirrorPlan(plan) ? twins : 1)
         : {
           block: this.tool === TOOL.BLOCK ? twins : 0,
           bone: (this.tool !== TOOL.BLOCK && this.tool !== TOOL.EQUIP) ? twins : 0,
@@ -4505,45 +4633,17 @@ export class EditorScene {
           voxel: this.tool === TOOL.BLOCK ? twins * this.assembly.voxRes ** 3 : 0,
         };
       const full = this._overBudget(want);
-      if (full) {
-        this.onReject?.(
-          t('{0}は{1}個までです。どれかを外してください', [t(BUDGET_LABEL[full]), BUDGET[full]]),
-          [],
-        );
-        return null;
-      }
+      if (full) { this._sayFull(full); return null; }
       if (this.tool === TOOL.EQUIP) {
         const blocked = this.assembly.blockedBy(this.equipType);
-        if (blocked) {
-          const label = t(EQUIP_META[this.equipType].label);
-          const why = {
-            unique: () => t('{0}は1枚しか付けられません', [label]),
-            rack: () => t('武器は{0}枚までです。どれかを外してください', [WEAPON_SLOTS]),
-            same: () => t('同じ武器は{0}枚までです', [WEAPON_SAME_MAX]),
-            budget: () => t('{0}は{1}個までです', [t(BUDGET_LABEL.equip), BUDGET.equip]),
-          }[blocked]?.() ?? t('{0}は{1}と一緒には付けられません', [
-            label, t(EQUIP_META[blocked]?.label ?? blocked),
-          ]);
-          // Which plates it means, so "take one off" has somewhere to point.
-          const blame = blocked === 'rack'
-            ? this.assembly.equips()
-              .filter((e) => EQUIP_META[e.equipType]?.category === 'weapon')
-              .map((e) => e.id)
-            : this.assembly.equips()
-              .filter((e) => e.equipType === (
-                blocked === 'unique' || blocked === 'same' ? this.equipType : blocked))
-              .map((e) => e.id);
-          this.onReject?.(why, blame);
-          return null;
-        }
+        if (blocked) { this._sayBlocked(this.equipType, blocked); return null; }
       }
       // On its feet before anything is measured against the machine as a
       // whole. The walk preview poses the rig, and a rebuild drops the pose
       // anyway, so nothing is lost by putting it back first — and the
       // mirrored twin is worked out in the machine's frame.
       if (this.previewMotion) this._restPose();
-      const twinPlan = (this.symmetry && this.tool !== TOOL.STAMP)
-        ? this._mirrorPlan(plan) : null;
+      const twinPlan = this.symmetry ? this._mirrorPlan(plan) : null;
 
       this.onBeforeChange(this._changeLabel());
 
@@ -4572,7 +4672,7 @@ export class EditorScene {
       // Where "back to the one I just put down" points.
       this._lastPlaced = added.id;
       const made = [added.id];
-      if (this.symmetry && this.tool !== TOOL.STAMP) {
+      if (twinPlan) {
         const twin = this._mirror(added, twinPlan);
         if (twin) made.push(twin.id);
       }
@@ -4616,16 +4716,78 @@ export class EditorScene {
     return null;
   }
 
+  /**
+   * Is there room for this many more of these, and everything on them?
+   *
+   * Only putting a part down asked. Ten rings of twelve torsos went on
+   * without a word, and a machine of 1,075 blocks saves perfectly well: it
+   * is opening it again that is refused, and by then it is the only copy.
+   *
+   * @param {string[]} ids @param {number} [copies]
+   */
+  _roomFor(ids, copies = 1) {
+    const all = ids.map((id) => this.assembly.usage(id));
+    return this._room(all, copies);
+  }
+
+  /** @returns {boolean} and says so when there is not */
+  _room(usages, copies = 1) {
+    const want = { block: 0, bone: 0, equip: 0, voxel: 0 };
+    for (const one of usages) for (const k of Object.keys(want)) want[k] += (one[k] ?? 0) * copies;
+    const full = this._overBudget(want);
+    if (full) this._sayFull(full);
+    return !full;
+  }
+
+  /** What a clipping would add, without putting it together. */
+  _clippingUse({ json }) {
+    const kinds = (json?.parts ?? []).map((p) => (p.kind === 'bone' || p.kind === 'equip' ? p.kind : 'block'));
+    const n = (k) => kinds.filter((x) => x === k).length;
+    return {
+      block: n('block'), bone: n('bone'), equip: n('equip'), voxel: n('block') * this.assembly.voxRes ** 3,
+    };
+  }
+
+  _sayFull(kind) {
+    this.onReject?.(
+      t('{0}は{1}個までです。どれかを外してください', [t(BUDGET_LABEL[kind]), BUDGET[kind]]),
+      [],
+    );
+  }
+
+  /** Why a plate of this kind cannot go on, and which ones are in its way. */
+  _sayBlocked(type, blocked) {
+    const label = t(EQUIP_META[type].label);
+    const why = {
+      unique: () => t('{0}は1枚しか付けられません', [label]),
+      rack: () => t('武器は{0}枚までです。どれかを外してください', [WEAPON_SLOTS]),
+      same: () => t('同じ武器は{0}枚までです', [WEAPON_SAME_MAX]),
+      budget: () => t('{0}は{1}個までです', [t(BUDGET_LABEL.equip), BUDGET.equip]),
+    }[blocked]?.() ?? t('{0}は{1}と一緒には付けられません', [
+      label, t(EQUIP_META[blocked]?.label ?? blocked),
+    ]);
+    // Which plates it means, so "take one off" has somewhere to point.
+    const blame = blocked === 'rack'
+      ? this.assembly.equips()
+        .filter((e) => EQUIP_META[e.equipType]?.category === 'weapon')
+        .map((e) => e.id)
+      : this.assembly.equips()
+        .filter((e) => e.equipType === (
+          blocked === 'unique' || blocked === 'same' ? type : blocked))
+        .map((e) => e.id);
+    this.onReject?.(why, blame);
+  }
+
   _changeLabel() {
     if (this.tool === TOOL.STAMP) return t('パーツ配置');
-    if (this.tool === TOOL.EQUIP) return t('配置 {0}', [EQUIP_META[this.equipType]?.label ?? '']);
+    if (this.tool === TOOL.EQUIP) return t('配置 {0}', [t(EQUIP_META[this.equipType]?.label ?? '')]);
     if (BONE_TOOLS.has(this.tool)) return t('ボーン配置');
     // With where, not just what. Twenty rows reading "配置 立方体" say
     // nothing about which of the twenty a press of Ctrl+Z is about to take
     // back; the parent it went on is the part somebody remembers.
     const host = this.assembly.get(this.pendingPlacement?.parentId);
     const where = host?.label ? ` @${t(host.label)}` : '';
-    return t('配置 {0}{1}', [SHAPES[this.newBlockShape]?.label ?? '', where]);
+    return t('配置 {0}{1}', [t(SHAPES[this.newBlockShape]?.label ?? ''), where]);
   }
 
   /**
@@ -4689,7 +4851,7 @@ export class EditorScene {
   }
 
   /**
-   * Mirror a newly added part across the MACHINE's centre line.
+   * Mirror a part, and what is on it, across the MACHINE's centre line.
    *
    * `plan` is the mirrored mount worked out by `_mirrorPlan` before the
    * original went down, so the twin lands exactly where the preview said it
@@ -4703,27 +4865,37 @@ export class EditorScene {
     const { mount } = mirrored;
     const parentId = this.assembly.get(mirrored.parentId) ? mirrored.parentId : part.parent;
 
-    if (part.kind === 'bone') {
-      const twin = this.assembly.addBone(parentId, mount, part.boneType, {
-        ...this.boneOpts, invert: !this.boneOpts.invert,
-      });
-      if (twin) twin.custom = { ...part.custom };
-      return twin;
-    }
-    if (part.kind === 'equip') {
-      // A unique plate simply has no twin, which is the rule doing its job.
-      // A mirrored roller turns the other way, like a mirrored propeller.
-      return this.assembly.addEquip(parentId, mount, part.equipType, {
-        size: part.size,
-        bulletColor: part.bulletColor,
-        spin: part.spin ? { dir: -part.spin.dir, rpm: part.spin.rpm } : null,
-      });
-    }
-    const twin = this.assembly.addBlock(parentId, mount, this.colorIndex, {
-      size: [...part.size], shape: part.shape,
-    });
-    if (twin) twin.vox = part.vox.clone();
+    // All of it: an arm is a shoulder with twenty things on it.
+    const doc = reflect(this.assembly.extract(part.id));
+    const twin = this.assembly.graft(doc, parentId, mount);
+    if (!twin) return null;
+    this._renumber(twin.id);
+    this._sayShort(this._within(part.id).length - this._within(twin.id).length);
     return twin;
+  }
+
+  /** A copy of something that was only ever numbered is numbered again. */
+  _renumber(root) {
+    for (const id of this._within(root)) {
+      const p = this.assembly.get(id);
+      const kind = t(SHAPES[p.shape]?.label ?? '');
+      if (p.vox && kind && p.label?.startsWith(`${kind} `)) p.label = this._blockName(p.shape);
+    }
+  }
+
+  /**
+   * A plate there may only be one of is not copied, and neither is one more
+   * gun than a machine may carry.
+   */
+  _sayShort(n) {
+    if (n > 0) this.onReject?.(t('これ以上は付けられない装備プレートが {0} 枚あり、写しには付いていません', [n]));
+  }
+
+  /** A part and everything hanging off it, by id. */
+  _within(id) {
+    const out = [];
+    this.assembly.walk((p) => { out.push(p.id); }, id);
+    return out;
   }
 
   // ---------------------------------------------------------- frame
@@ -4841,8 +5013,12 @@ export class EditorScene {
   }
 
   dispose() {
-    for (const geo of this.ghostShapes.values()) geo.dispose();
-    this.ghostShapes.clear();
+    this.deck?.dispose();
+    this.armStamp(null);
+    for (const cache of [this.ghostShapes, this.ghostEdgeGeos]) {
+      for (const geo of cache.values()) geo.dispose();
+      cache.clear();
+    }
     this.ghostBox.dispose();
     for (const l of [this.jointArc, this.jointAxis, this.jointFar]) {
       l.geometry.dispose();

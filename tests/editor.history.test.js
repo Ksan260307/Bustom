@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { History } from '../src/editor/History.js';
 import { PartLibrary } from '../src/editor/PartLibrary.js';
 import { starterParts } from '../src/core/Assembly.js';
 import { Assembly, PRESETS, _resetIds } from '../src/core/Assembly.js';
+import { setLocale } from '../src/ui/i18n.js';
 
 // ============================================================
 //  Undo / redo
@@ -180,6 +181,32 @@ describe('PartLibrary', () => {
     expect(lib.list()[0].name).toBe('ARM POD');
   });
 
+  it('has a name to give that nothing on it has', () => {
+    expect(lib.free('ARM')).toBe('ARM');
+    lib.put('ARM', part());
+    expect(lib.free('ARM')).toBe('ARM 2');
+    lib.put('ARM 2', part());
+    expect(lib.free(' ARM ')).toBe('ARM 3');
+    expect(lib.free('')).toBe('PART');
+  });
+
+  it('says whether it reached the disk, the second time as well', () => {
+    expect(lib.put('POD', part()).stored).toBe(true);
+    expect(lib.put('POD', part()).stored).toBe(true);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.setItem = () => { throw new Error('QuotaExceededError'); };
+    expect(lib.put('POD', part()).stored).toBe(false);
+    warned.mockRestore();
+  });
+
+  it('is yours once you have written over it', () => {
+    lib.seed(1, starterParts());
+    const { name } = lib.list()[0];
+    lib.put(name, part());
+    expect(lib.list()[0]).toMatchObject({ name, builtin: false });
+    expect(new PartLibrary(store).list()[0].builtin).toBe(false);
+  });
+
   it('saving under the same name overwrites rather than duplicating', () => {
     lib.put('POD', part());
     const bigger = part();
@@ -248,5 +275,20 @@ describe('PartLibrary', () => {
     const l = new PartLibrary(full);
     l.items.push({ id: 'x', name: 'X', json: {}, updatedAt: 0 });
     expect(l.save()).toBe(false);
+  });
+});
+
+describe('the parts a shelf comes with', () => {
+  it('are named in the language on the screen, and yours are left alone', () => {
+    const shelf = new PartLibrary(null);
+    shelf.seed(1, [{ name: '腕 ARM', json: PRESETS.pip.build().toJSON() }]);
+    shelf.put('脚 LEG', PRESETS.pip.build());
+    const names = () => shelf.list().map((i) => i.name).sort();
+    expect(names()).toEqual(['脚 LEG', '腕 ARM'].sort());
+    try {
+      setLocale('en');
+      // Somebody who called theirs that meant it.
+      expect(names()).toEqual(['脚 LEG', 'ARM'].sort());
+    } finally { setLocale('ja'); }
   });
 });

@@ -11,12 +11,7 @@ import {
   BONE_GAIN_MAX, BONE_LAG_MAX, LIMIT_MODES, CHAIN_FALLOFF_DEFAULT,
   BUDGET, BUDGET_LABEL,
 } from '../core/constants.js';
-import { PRESET_LIST, SIZE_CLASSES } from '../core/Assembly.js';
-
-/** What each size class is called where a player will read it. */
-const SIZE_LABEL = {
-  tiny: '極小', small: '小型', medium: '中型', large: '大型', huge: '超大型',
-};
+import { PRESET_LIST, givenName } from '../core/Assembly.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { SHAPES, SHAPE_GROUPS, SHAPE_DEFAULT } from '../core/Shapes.js';
 import { STANDARD_COLORS, hexToCss } from '../core/Palette.js';
@@ -27,6 +22,9 @@ import { KeyConfig } from './KeyConfig.js';
 import { ShareDialog } from './ShareDialog.js';
 import { Help } from './Help.js';
 import { partSketch } from './PartSketch.js';
+import { shapeIcon } from './ShapeIcon.js';
+import { Ask } from './Ask.js';
+import { Shelf } from './Shelf.js';
 import { TitleScreen, ResultScreen } from './Title.js';
 import { SortieScreen } from './Sortie.js';
 import { VersusScreen } from './Versus.js';
@@ -47,26 +45,54 @@ export { h, slider, vectorField };
  * face -> arm -> leg -> custom because that is the order they sit on a robot.
  */
 export const ASSEMBLE_TOOLS = [
-  { group: '選ぶ' },
-  { tool: TOOL.SELECT, label: '選択 / 移動', key: 'V', color: '#ffd166' },
+  { tool: TOOL.SELECT, label: '選択 / 移動', key: 'V', color: '#ffd166', wide: true },
   { group: '組む' },
   { tool: TOOL.BLOCK, label: 'ブロック', key: 'B', color: '#c9d2dc' },
   { tool: TOOL.EQUIP, label: '装備プレート', key: 'G', color: '#8fd9ff' },
+  { tool: TOOL.STAMP, label: 'パーツ配置', key: '—', color: '#8effc9', wide: true },
+  // `short` is what the button says. Five buttons under the word "bone" do
+  // not each have to say it again, and without it they go two to a row.
   { group: 'ボーン' },
-  { tool: TOOL.BONE_FACE, label: t(BONE_META.face.label), key: 'F', color: '#ff7ba6' },
-  { tool: TOOL.BONE_ARM, label: t(BONE_META.arm.label), key: 'A', color: '#ffc861' },
-  { tool: TOOL.BONE_LEG, label: t(BONE_META.leg.label), key: 'L', color: '#6fe3ff' },
-  { tool: TOOL.BONE_WEAPON, label: t(BONE_META.weapon.label), key: 'W', color: '#8effc9' },
-  { tool: TOOL.BONE_CUSTOM, label: t(BONE_META.custom.label), key: 'C', color: '#b98cff' },
-  { group: '呼び出す' },
-  { tool: TOOL.STAMP, label: 'パーツ配置', key: '—', color: '#8effc9' },
+  { tool: TOOL.BONE_FACE, label: t(BONE_META.face.label), short: 'フェイス', key: 'F', color: '#ff7ba6' },
+  { tool: TOOL.BONE_ARM, label: t(BONE_META.arm.label), short: 'アーム', key: 'A', color: '#ffc861' },
+  { tool: TOOL.BONE_LEG, label: t(BONE_META.leg.label), short: 'レッグ', key: 'L', color: '#6fe3ff' },
+  { tool: TOOL.BONE_WEAPON, label: t(BONE_META.weapon.label), short: 'ウェポン', key: 'W', color: '#8effc9' },
+  { tool: TOOL.BONE_CUSTOM, label: t(BONE_META.custom.label), short: 'カスタム', key: 'C', color: '#b98cff', wide: true },
 ];
 
 export const SCULPT_LIST = [
   { tool: TOOL.CARVE, label: '削る', key: 'X', color: '#ff6a5c' },
   { tool: TOOL.ADD, label: '盛る', key: 'Z', color: '#8effc9' },
-  { tool: TOOL.PAINT, label: '塗る', key: 'P', color: '#4fd2ff' },
+  { tool: TOOL.PAINT, label: '塗る', key: 'P', color: '#b98cff' },
 ];
+
+/**
+ * What the mouse and the keys do at this moment, for the strip along the
+ * bottom.
+ *
+ * It was one list of eleven for every tool: three lines, over the machine's
+ * feet. And it was wrong. With a part or a brush in hand the camera moves to
+ * the right button, and the strip went on saying that the left one turned
+ * the view. Now each says only what is so while it is up.
+ */
+const HINTS = {
+  look: [
+    ['左ドラッグ', '回転'], ['右ドラッグ', '平行移動'], ['クリック', '選択'],
+    ['Ctrl+click', '複数選択'], ['Shift+ドラッグ', '囲んで選択'], ['Home', '全体'],
+  ],
+  picked: [
+    ['T / R', '移動 / 回転'], ['矢印', '少しずつ動かす'], ['[ ]', '大きさ'],
+    ['同じ所を再クリック', '奥のパーツ'], ['Ctrl+D', '複製'], ['J', '連結'], ['Del', '削除'],
+  ],
+  place: [
+    ['クリック', '設置'], ['ドラッグ', '連続配置'], ['R', '向き'],
+    ['Shift+ホイール', '高さ'], ['Alt+クリック', '写す'], ['右クリック', '削除'], ['右ドラッグ', '回転'],
+  ],
+  carve: [
+    ['ドラッグ', '加工'], ['[ ]', 'ブラシ'], ['K', 'ならす'], ['O', '穴をあける'],
+    ['I', 'スポイト'], ['右ドラッグ', '回転'], ['Ctrl+Z', '元に戻す'],
+  ],
+};
 
 /**
  * The three machines a first-time player is pointed at.
@@ -84,14 +110,22 @@ const BULLET_COLORS = [
   0xff5c7a, 0xb98cff, 0xffffff, 0x6bff6b, 0xff2fb0,
 ];
 
-/** How a part reads in a list: its attribute if it has one, else its label. */
+/**
+ * How a part reads in a list: what it was called, or else what it is.
+ *
+ * The name first, whatever kind of part it is on. A bone somebody had named
+ * went on being listed as 「レッグボーン」 with the other five.
+ */
 function partName(p) {
+  const named = givenName(p);
+  if (named) return t(named);
   if (p.kind === 'bone') return t(BONE_META[p.boneType].label);
   // Through the translator like everything else beside it. The two lines
   // around this one had it and this one did not, so an English editor
   // listed every plate by its Japanese name.
-  if (p.kind === 'equip') return t(EQUIP_META[p.equipType]?.label ?? p.label);
-  return t(p.label);
+  if (p.kind === 'equip') return t(EQUIP_META[p.equipType]?.label ?? 'プレート');
+  if (p.kind === 'core') return t('コア');
+  return t(SHAPES[p.shape ?? SHAPE_DEFAULT]?.label ?? 'ブロック');
 }
 
 /**
@@ -166,10 +200,10 @@ export class EditorUI {
       h('button', { title: t('いまの形・寸法・色を覚えます'), onClick: () => app.editor.keepRecipe() }, '＋'),
       ...(list ?? []).map((r, i) => h('button', {
         class: 'recipe',
-        title: `${SHAPES[r.shape]?.label ?? ''} ${r.size.map((n) => n.toFixed(2)).join('x')}`,
+        title: `${t(SHAPES[r.shape]?.label ?? '')} ${r.size.map((n) => n.toFixed(2)).join('x')}`,
         style: `border-color:${hexToCss(app.assembly.palette.get(r.color))}`,
         onClick: () => app.editor.useRecipe(i),
-      }, SHAPES[r.shape]?.label?.slice(0, 2) ?? '？')),
+      }, shapeIcon(r.shape))),
     );
     return this;
   }
@@ -180,10 +214,8 @@ export class EditorUI {
    * Undo can put it back, but a carve is the slowest thing anybody does
    * here and losing one silently is not a thing to find out about later.
    */
-  confirmAction({ message, accept, cancel }) {
-    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
-      ? window.confirm(message)
-      : true;
+  async confirmAction({ message, note, yes, danger, accept, cancel }) {
+    const ok = await this.ask.sure(message, { note, yes, danger });
     if (ok) accept?.(); else cancel?.();
     return ok;
   }
@@ -246,8 +278,9 @@ export class EditorUI {
     return this;
   }
 
-  syncDirty(dirty) {
-    this.dirtyDot?.classList.toggle('hidden', !dirty);
+  syncDirty() {
+    this.dirtyDot?.classList.toggle('hidden', !this.app.dirty);
+    this.partDirtyDot?.classList.toggle('hidden', !this.app.partDirty);
     return this;
   }
 
@@ -292,7 +325,18 @@ export class EditorUI {
       }, entry.name || 'NO NAME'),
       h('button', {
         class: 'danger', title: t('この保存を削除'),
-        onClick: (e) => { e.stopPropagation(); this.app.deleteSlot(entry.id); },
+        // It went on the first press, and it is the one thing in here that
+        // Ctrl+Z does not bring back.
+        onClick: (e) => {
+          e.stopPropagation();
+          this.confirmAction({
+            message: t('「{0}」を削除します', [entry.name || 'NO NAME']),
+            note: t('この保存は元に戻せません。いま編集中の機体は変わりません。'),
+            yes: t('削除する'),
+            danger: true,
+            accept: () => this.app.deleteSlot(entry.id),
+          });
+        },
       }, '×'),
     )));
     return this;
@@ -355,6 +399,11 @@ export class EditorUI {
     }
     if (this.draftOpen) return this;
     this.firstRun.classList.remove('hidden');
+    for (const picture of this.firstRun.querySelectorAll('canvas')) {
+      const id = picture.getAttribute('data-of');
+      const { build } = PRESET_LIST.find((p) => p.id === id);
+      this.app.studio?.request(() => build(), picture, `preset:${id}`);
+    }
     return this;
   }
 
@@ -418,10 +467,12 @@ export class EditorUI {
 
     const mkTool = (spec) => {
       if (t(spec.group)) return h('div', { class: 'toolgroup' }, t(spec.group));
-      const btn = h('button', { class: 'toolbtn', onClick: () => app.setTool(spec.tool) },
-        h('span', { class: 'dot', style: `background:${spec.color};color:${spec.color}` }),
-        h('span', {}, t(spec.label)),
-        h('span', { class: 'key' }, spec.key),
+      const btn = h('button', {
+        class: `toolbtn${spec.wide ? ' wide' : ''}`, style: `--tint:${spec.color}`, title: t(spec.label),
+        onClick: () => app.setTool(spec.tool),
+      },
+        h('span', { class: 'toolname' }, t(spec.short ?? spec.label)),
+        spec.key === '—' ? null : h('span', { class: 'key' }, spec.key),
       );
       this.toolButtons.set(spec.tool, btn);
       return btn;
@@ -443,7 +494,7 @@ export class EditorUI {
      * fine for a big frame, and the same person wants both within a minute.
      */
     this.snapStep = h('select', {
-      onChange: (e) => { app.editor.snapStep = Number(e.target.value); },
+      onChange: (e) => app.editor.setSnapStep(Number(e.target.value)),
     }, ...[0.05, 0.125, 0.25, 0.5].map((n) => h('option', {
       value: n, ...(n === SIZE_STEP ? { selected: 'selected' } : {}),
     }, `${n} m`)));
@@ -514,31 +565,14 @@ export class EditorUI {
     this.planeReadout = h('span', { class: 'val', style: 'min-width:52px;text-align:center' }, '0.00');
 
     this.newShapeButtons = new Map();
+    this.shapeName = h('span', { class: 'shapename' });
     this.blockBox = h('div', {},
-      h('h3', { class: 'inline' }, t('形')),
+      h('div', { class: 'shapehead' }, h('span', { class: 'k' }, t('形')), this.shapeName),
       ...this._shapeGrid(
         () => app.editor.newBlockShape,
         (id) => app.setNewBlockShape(id),
         this.newShapeButtons,
       ),
-      h('div', { class: 'note' },
-        h('b', {}, 'R'), t(' 向き　'), h('b', {}, t('Shift+ホイール')), t(' 高さ　'),
-        h('b', {}, t('ドラッグ')), t(' 連続配置'),
-        h('br'), h('b', {}, t('Alt+クリック')), t(' 写す　'), h('b', {}, t('右クリック')), t(' 削除')),
-      h('h3', { class: 'inline' }, t('空中の高さ')),
-      // Reachable by tapping.
-      //
-      // The height of the free-placement plane was on Shift+wheel, the
-      // eyedropper on Alt+click and deleting on the right button — three
-      // things a touch screen simply cannot do, which left a tablet unable
-      // to place anything above the floor or take anything back off.
-      h('div', { class: 'row tight' },
-        h('button', { onClick: () => app.editor.liftWorkPlane(-1) }, '−'),
-        this.planeReadout,
-        h('button', { onClick: () => app.editor.liftWorkPlane(1) }, '＋'),
-      ),
-      h('h3', { class: 'inline' }, t('よく使う組み合わせ')),
-      this.recipeRow,
       h('h3', { class: 'inline' }, t('寸法')),
       h('label', { class: 'checkline' }, this.sizeLinked, t('縦横高さを揃える')),
       h('div', { class: 'row tight' },
@@ -547,6 +581,20 @@ export class EditorUI {
         }, String(n))),
       ),
       ...this.newSizeSliders,
+      h('h3', { class: 'inline' }, t('空中の高さ')),
+      // Reachable by tapping.
+      //
+      // The height of the free-placement plane was on Shift+wheel, the
+      // eyedropper on Alt+click and deleting on the right button — three
+      // things a touch screen simply cannot do, which left a tablet unable
+      // to place anything above the floor or take anything back off.
+      h('div', { class: 'row tight stepper' },
+        h('button', { onClick: () => app.editor.liftWorkPlane(-1) }, '−'),
+        this.planeReadout,
+        h('button', { onClick: () => app.editor.liftWorkPlane(1) }, '＋'),
+      ),
+      h('h3', { class: 'inline' }, t('よく使う組み合わせ')),
+      this.recipeRow,
     );
 
     // --- equipment: pick a plate, then click the machine to stick it on
@@ -719,14 +767,13 @@ export class EditorUI {
      * and hiding them behind one tool was most of why they were hard to
      * find. This says so, rather than leaving an empty gap.
      */
-    this.selectSection = toolSection(t('選択ツール'),
-      h('div', { class: 'note' }, t('クリックで選択、ドラッグで移動。')));
+    this.selectSection = toolSection(t('選択ツール'), null);
     this.toolSections.unshift(this.selectSection);
 
     // The sculpting tools start folded: they are the advanced half, and
     // three more buttons is three more rows between you and everything else.
     this.sculptTools = collapsible(t('加工 (上級)'),
-      h('div', { class: 'body' }, ...SCULPT_LIST.map(mkTool)), { open: false });
+      h('div', { class: 'body toolgrid three' }, ...SCULPT_LIST.map(mkTool)), { open: false });
 
     // Rides over the viewport, next to the cursor, out of the way of the
     // pointer itself.
@@ -741,12 +788,13 @@ export class EditorUI {
     this.leftScroll = h('div', { class: 'panelscroll' });
     this.leftPanel = resizable(
       h('div', { class: 'panel', id: 'leftpanel' },
+        // The tools do not scroll. What does is the settings of the one in
+        // hand, which start at the top each time another is picked up.
+        h('div', { class: 'toolrack' },
+          h('div', { class: 'body toolgrid' }, ...ASSEMBLE_TOOLS.map(mkTool)),
+          this.sculptTools),
         append(this.leftScroll,
-          h('h3', {}, t('組み立て')),
-          h('div', { class: 'body' }, ...ASSEMBLE_TOOLS.map(mkTool)),
-          this.sculptTools,
-          h('h3', {}, t('ツール設定')),
-          h('div', { class: 'body' },
+          h('div', { class: 'body tooloptions' },
             ...this.toolSections,
             h('label', { class: 'checkline' }, this.symmetryToggle, t('左右対称でつける')),
             h('label', { class: 'checkline' }, this.previewToggle, t('歩行プレビュー')),
@@ -778,6 +826,7 @@ export class EditorUI {
     }, t('カラーサークル ▾'));
 
     this.inspectorEl = h('div', { class: 'body' });
+    this.inspectorSection = collapsible(t('選んだパーツ'), this.inspectorEl);
     this.statsEl = h('div', { class: 'body' });
     /**
      * The three numbers that decide how the machine will PLAY, on screen at
@@ -790,68 +839,56 @@ export class EditorUI {
      */
     this.specStrip = h('div', { class: 'specstrip' });
     this.libraryEl = h('div', { class: 'body' });
-    this.librarySection = collapsible(t('パーツ庫'), this.libraryEl, { open: false });
+    this.librarySection = collapsible(t('パーツ庫'), this.libraryEl, {
+      open: false, onOpen: () => this._photographLibrary(),
+    });
 
     // Anchored to the right, so its width grip is on the LEFT edge: that is
     // the side that actually moves when the panel gets wider.
     this.treeEl = h('div', { class: 'tree' });
-    this.treeCount = h('span', { class: 'note', style: 'margin:0' }, '0');
+    this.treeCount = h('span', { class: 'count' }, '0');
     this.treeSection = collapsible(
       t('パーツ一覧'),
       h('div', { class: 'body' },
-        h('div', { class: 'row tight' },
-          h('span', { class: 'note', style: 'margin:0' }, t('見えない所のパーツもここから')),
-          this.treeFilter,
-          h('div', { class: 'spacer' }),
-          this.treeCount,
-        ),
-        this.treeSearch,
+        h('div', { class: 'treetools' }, this.treeSearch, this.treeFilter),
         this.treeEl,
       ),
       // Open: this is the only way to reach a part that something else is
       // covering, which is most of them on a finished machine.
-      { open: true },
+      { open: true, aside: this.treeCount },
     );
+    this.treeSection.title = t('見えない所のパーツもここから');
 
     this.rightScroll = h('div', { class: 'panelscroll' });
     this.rightPanel = resizable(
       h('div', { class: 'panel', id: 'rightpanel' },
+        // Numbers at the top and colours at the bottom, neither of which
+        // scrolls: one is watched while the other is being used. Between
+        // them, what the machine is made of and then the piece in hand.
+        //
+        // The piece in hand was last of six, under the list, the shelf and
+        // the colours. Pick something on a 720-line screen and its settings
+        // came up a hundred pixels below the bottom of the panel.
+        this.specStrip,
         append(this.rightScroll,
-          this.specStrip,
           this.treeSection,
+          this.inspectorSection,
           this.librarySection,
-          // Open. Colour is picked as often as anything on this panel, and
-          // folded away it is four actions from "I want that one red".
-          collapsible(t('色'), h('div', { class: 'body' },
-            this.paletteEl,
-            h('h3', { class: 'inline' }, t('最近使った色')),
-            this.recentEl,
-            h('h3', { class: 'inline' }, t('カスタム色')),
-            this.customEl,
-            this.wheelToggle,
-            this.wheelWrap,
-          )),
-          collapsible(t('インスペクタ'), this.inspectorEl),
           collapsible(t('スペック'), this.statsEl, { open: false }),
+        ),
+        h('div', { class: 'colourdock' },
+          this.paletteEl,
+          this.customEl,
+          this.recentEl,
+          this.wheelToggle,
+          this.wheelWrap,
         ),
       ),
       { key: 'rightpanel', edges: 'ws', minW: 186 },
     );
 
     // ---------------------------------------------------- hints
-    this.hint = h('div', { id: 'hint' },
-      h('span', {}, h('b', {}, t('左ドラッグ')), t('回転')),
-      h('span', {}, h('b', {}, t('右ドラッグ')), t('平行移動')),
-      h('span', {}, h('b', {}, t('クリック')), t('設置 / 選択')),
-      h('span', {}, h('b', {}, 'Ctrl+click'), t('複数選択')),
-      h('span', {}, h('b', {}, t('同じ所を再クリック')), t('奥のパーツ')),
-      h('span', {}, h('b', {}, '. / Home'), t('選択に寄る / 全体')),
-      h('span', {}, h('b', {}, 'T / R'), t('ギズモ')),
-      h('span', {}, h('b', {}, 'J'), t('連結')),
-      h('span', {}, h('b', {}, 'Ctrl+Z'), t('元に戻す')),
-      h('span', {}, h('b', {}, 'Ctrl+C/V'), t('コピー')),
-      h('span', {}, h('b', {}, 'Del'), t('削除')),
-    );
+    this.hint = h('div', { id: 'hint' });
 
     // ---------------------------------------------------- field mode
     // Built from the live bindings, so it stays true after a rebind — and
@@ -943,6 +980,8 @@ export class EditorUI {
       onChange: () => { app.saveBindings(); this.syncFieldHint(); },
     });
     this.share = new ShareDialog(app);
+    this.ask = new Ask();
+    this.shelf = new Shelf(app);
     this.help = new Help(app);
     this.title = new TitleScreen(app);
     this.sortie = new SortieScreen(app);
@@ -956,11 +995,12 @@ export class EditorUI {
       this.fieldBar, this.pauseMenu, this.keyConfig.el, this.share.el,
       this.firstRun,
       this.help.el, this.title.el, this.sortie.el, this.versus.el, this.replays.el,
-      this.result.el, this.toast,
+      this.result.el, this.shelf.el, this.ask.el, this.toast,
     );
 
     this._bindGestures();
     this.renderPalette();
+    this.syncBlockShape(app.editor.newBlockShape);
     this.syncTool(app.editor.tool);
     this.syncResolution(app.assembly.voxRes);
     this.syncFieldHint();
@@ -1065,7 +1105,7 @@ export class EditorUI {
         h('p', {}, t('① 上の「プリセット」から機体を選ぶ。まずはそれで十分です')),
         h('p', {}, t('② 左のツールでブロックを足し、ボーンで関節を作る')),
         h('p', {}, t('③ 「装備プレート」で武器とブーストを貼る')),
-        h('p', {}, t('④ 右上の「テスト」で動かしてみる')),
+        h('p', {}, t('④ 右上の「TEST FIELD」で動かしてみる')),
       ),
       /*
        * And an actual answer to the hard part.
@@ -1088,7 +1128,7 @@ export class EditorUI {
             class: 'firstpick',
             title: t(p.blurb),
             onClick: () => { this.app.loadPreset(id); this.foldFirstRun(); },
-          }, h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
+          }, h('canvas', { width: 1, height: 1, 'data-of': id }), h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
         }),
       ),
       h('div', { class: 'row draftrow' },
@@ -1144,18 +1184,10 @@ export class EditorUI {
     onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.historyMenu); this.renderHistory(); },
   }, '⋮');
 
-  this.presetSelect = h('select', {
-    onChange: (e) => { if (e.target.value) { app.loadPreset(e.target.value); e.target.value = ''; } },
-  },
-    h('option', { value: '' }, t('プリセット…')),
-    // Grouped by size, because twenty names in a flat list is a list you
-    // scroll rather than read — and size is the first thing anybody wants
-    // to choose by.
-    ...SIZE_CLASSES.map((size) => h('optgroup', { label: SIZE_LABEL[size] },
-      ...PRESET_LIST.filter((p) => p.size === size)
-        .map((p) => h('option', { value: p.id }, t(p.label))))),
-    h('optgroup', { label: t('まっさら') }, h('option', { value: 'core' }, t('コアのみ'))),
-  );
+  this.presetBtn = h('button', {
+    title: t('はじめから用意されている機体と、保存した機体を、写真で選ぶ'),
+    onClick: () => this.shelf.show(),
+  }, t('プリセット'));
 
   /*
    * The way back to the front page.
@@ -1167,7 +1199,7 @@ export class EditorUI {
   this.titleBtn = h('button', {
     class: 'ghost', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
   }, t('⌂ タイトル'));
-  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active', onClick: () => app.setMode('edit') }, 'EDIT');
+  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here', onClick: () => app.setMode('edit') }, 'EDIT');
   this.partBtn = h('button', { title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
   this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
 
@@ -1179,10 +1211,12 @@ export class EditorUI {
       onClick: async () => { await app.save(); this._closeMenus(); },
     }, t('保存（上書き）')),
     h('button', { title: t('名前を付けて別枠に保存する。8枠まで'),
-      onClick: () => {
-        const name = window.prompt(t('名前を付けて保存'), app.assembly.name);
-        if (name !== null) app.saveAs(name);
+      onClick: async () => {
         this._closeMenus();
+        const name = await this.ask.text(t('名前を付けて保存'), {
+          value: app.assembly.name, note: t('いまの機体を別枠に残します。8枠まで'),
+        });
+        if (name !== null) app.saveAs(name);
       },
     }, t('名前を付けて保存…')),
     h('button', { title: t('最後に上書き保存した機体を開く'), onClick: () => { app.load(); this._closeMenus(); } }, t('上書き保存から読込')),
@@ -1208,7 +1242,7 @@ export class EditorUI {
     h('div', { class: 'sep' }),
     this.nameInput,
     this.dirtyDot,
-    this.presetSelect,
+    this.presetBtn,
     h('div', { class: 'sep' }),
     this.undoBtn,
     this.redoBtn,
@@ -1222,7 +1256,7 @@ export class EditorUI {
       class: 'icon', title: t('使い方 (F1)'), onClick: () => this.help.toggle(),
     }, '？'),
     h('button', { class: 'icon', title: t('設定'), onClick: () => app.openOptions() }, '⚙'),
-    h('button', { class: 'icon', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
+    h('button', { class: 'icon lesser', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
     h('div', { class: 'spacer' }),
     this.titleBtn,
     this.editBtn,
@@ -1236,6 +1270,7 @@ export class EditorUI {
     onInput: (e) => { app.partAssembly.name = e.target.value.toUpperCase(); },
   });
 
+  this.partDirtyDot = h('span', { class: 'dirtydot hidden', title: t('保存していない変更があります') });
   this.partUndoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
   this.partRedoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
 
@@ -1243,11 +1278,12 @@ export class EditorUI {
     h('div', { class: 'brand' }, 'PART', h('small', {}, 'WORKBENCH')),
     h('div', { class: 'sep' }),
     this.partNameInput,
+    this.partDirtyDot,
     h('div', { class: 'sep' }),
     this.partUndoBtn,
     this.partRedoBtn,
     h('div', { class: 'sep' }),
-    h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
+    h('button', { title: t('いま作っているパーツをパーツ庫に入れて、どの機体にも置けるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
     h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
     h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
     h('div', { class: 'spacer' }),
@@ -1370,19 +1406,28 @@ export class EditorUI {
   ), { open: false });
 
   // ---- そろえる : two or more parts, made to agree with each other
+  //
+  // Which way, and then what. It was the five buttons three times over, once
+  // for each axis, and fifteen of them did not fit across the panel.
+  let axis = 'x';
+  const along = (how) => () => app.editor.arrangeSelected(axis, how);
+  const ways = [['x', t('左右 X')], ['y', t('上下 Y')], ['z', t('前後 Z')]].map(([id, label]) => btn(label, null, () => {
+    axis = id;
+    ways.forEach((b, i) => b.classList.toggle('active', 'xyz'[i] === id));
+  }));
+  ways[0].classList.add('active');
   this.alignGroup = collapsible(t('そろえる'), h('div', { class: 'body' },
-    ...['x', 'y', 'z'].map((axis) => row(
-      h('span', { class: 'k', style: 'width:14px' }, axis.toUpperCase()),
-      btn(t('揃える'), t('平均の位置へ。いちばん動かす距離が短くなります'),
-        () => app.editor.arrangeSelected(axis, 'align')),
-      btn(t('手前で'), t('いちばん手前のものに合わせます'),
-        () => app.editor.arrangeSelected(axis, 'min')),
-      btn(t('奥で'), t('いちばん奥のものに合わせます'),
-        () => app.editor.arrangeSelected(axis, 'max')),
-      btn(t('均等'), null, () => app.editor.arrangeSelected(axis, 'spread')),
+    row(...ways),
+    row(
+      btn(t('手前で'), t('いちばん手前のものに合わせます'), along('min')),
+      btn(t('揃える'), t('平均の位置へ。いちばん動かす距離が短くなります'), along('align')),
+      btn(t('奥で'), t('いちばん奥のものに合わせます'), along('max')),
+    ),
+    row(
+      btn(t('均等'), null, along('spread')),
       btn('×4', t('この向きに、自分の幅ぶんずつ繰り返します'),
         () => app.editor.repeatSelected(axis, 3)),
-    )),
+    ),
     h('h3', { class: 'inline' }, t('基準に合わせる')),
     h('div', { class: 'note' }, t('基準は最後に選んだパーツ（水色の枠）。')),
     row(
@@ -1514,36 +1559,46 @@ export class EditorUI {
 
     this.syncEquipType(this.app.editor.equipType);
     this._revealToolSettings();
+    this.syncHint();
+  }
+
+  /** Say what the hands can do now: with this tool, and with that selected. */
+  syncHint() {
+    const { tool } = this.app.editor;
+    const which = [TOOL.CARVE, TOOL.ADD, TOOL.PAINT].includes(tool) ? 'carve'
+      : tool !== TOOL.SELECT ? 'place'
+        : this.app.editor.selection?.size ? 'picked' : 'look';
+    if (which !== this._hinted) {
+      this._hinted = which;
+      this.hint.replaceChildren(...HINTS[which].map(([key, what]) => h('span', {},
+        h('b', {}, t(key)), t(what))));
+    }
+    // Messages come up over the strip and not through it. Measured here,
+    // where it changes, and never in a frame.
+    const up = this.hint.offsetHeight || 0;
+    this.toast.style.bottom = `${up ? up + 26 : 56}px`;
+    return this;
   }
 
   /**
    * Bring the armed tool's own settings into view.
    *
-   * The tool list above them is a fixed 312 pixels and never folds, so on a
-   * 720-high window the settings for whatever you just picked start below
-   * the fold — the plate-size slider sat a hundred pixels past the bottom of
-   * the panel. Arming a tool and not being shown its settings is the panel
-   * hiding the one thing you just asked for.
+   * They are the first thing in the part that scrolls, so the way to them is
+   * the top. It used to be a matter of scrolling down past the tools, which
+   * put the settings on screen and took the tools off it.
    */
   _revealToolSettings() {
-    const section = this.toolSections.find((sec) => !sec.classList.contains('hidden'));
-    const scroll = this.leftScroll;
-    if (!section || !scroll?.isConnected) return;
-    const box = section.getBoundingClientRect();
-    const view = scroll.getBoundingClientRect();
-    if (!view.height) return;
-    // Rects come back in screen pixels and scrollTop is in layout pixels.
-    // They are the same number until something up the tree is scaled, and
-    // then scrolling by a measured rect moves a fraction of the distance it
-    // was asked for.
-    const scale = view.height / (scroll.offsetHeight || view.height) || 1;
-    const over = (box.bottom - view.bottom) / scale;
-    // Only ever scrolls DOWN to reveal, and never past the section's own top:
-    // yanking the panel about when nothing was hidden is its own annoyance.
-    if (over > 1) {
-      const room = Math.max(0, (box.top - view.top) / scale);
-      scroll.scrollTop += Math.min(over, room);
-    }
+    const { tool } = this.app.editor;
+    // The same tool again is not a request to be taken back to the top.
+    if (tool === this._shownTool) return;
+    this._shownTool = tool;
+    this.leftScroll.scrollTop = 0;
+    if (tool !== TOOL.STAMP) return;
+    // What this one places is picked on the other panel, in a section that
+    // was folded away under the settings of whatever was selected last.
+    this.librarySection.setOpen(true);
+    this.rightScroll.scrollTop += this.librarySection.getBoundingClientRect().top
+      - this.rightScroll.getBoundingClientRect().top;
   }
 
   /**
@@ -1558,6 +1613,7 @@ export class EditorUI {
     // The legend wraps to more lines in a narrower window, so its height is
     // one of the things a resize changes.
     this._forgetFieldHintHeight();
+    this.syncHint();
     const narrow = window.innerWidth < PANEL_FOLD_BELOW;
     if (narrow === this._wasNarrow) return this;
     this._wasNarrow = narrow;
@@ -1662,31 +1718,47 @@ export class EditorUI {
 
     this.libraryEl.replaceChildren(
       ...items.map((item) => h('div', { class: 'libitem' },
-        partSketch(item.json, 40),
-        h('div', { class: 'libname', title: item.name },
-          item.name,
+        partSketch(item.json, 56),
+        h('div', { class: 'libbody' },
+          h('div', { class: 'libname', title: item.name }, item.name),
           // Which of these you made and which came with the game. Deleting
           // your own work and deleting a starter part are not the same act,
           // and the row said nothing either way.
-          item.builtin ? h('div', { class: 'libtag' }, t('最初から入っているパーツ')) : null),
-        h('div', { class: 'row tight' },
-          h('button', { title: t('メイン編集に置く'), onClick: () => app.placePart(item.id) }, t('配置')),
-          h('button', { title: t('パーツ編集で開く'), onClick: () => app.openPartEditor(item.id) }, t('編集')),
-          h('button', {
-            class: 'danger', title: t('パーツ庫から削除'), onClick: () => app.deletePart(item.id),
-          }, '×'),
+          item.builtin ? h('div', { class: 'libtag' }, t('最初から入っているパーツ')) : null,
+          h('div', { class: 'row tight' },
+            h('button', { title: t('メイン編集に置く'), onClick: () => app.placePart(item.id) }, t('配置')),
+            h('button', { title: t('パーツ編集で開く'), onClick: () => app.openPartEditor(item.id) }, t('編集')),
+            h('button', {
+              class: 'danger', title: t('パーツ庫から削除'), onClick: () => app.deletePart(item.id),
+            }, '×'),
+          ),
         ),
       )),
       h('button', {
         class: 'ghost wide', onClick: () => app.saveSelectionAsPart(),
       }, t('選択パーツを登録')),
     );
+    this._photographLibrary();
+  }
+
+  /**
+   * The same pictures the machines have, in place of a plan of the parts.
+   *
+   * Not until the section is open: each is a part stood up and photographed,
+   * and most visits to the bench never look in here.
+   */
+  _photographLibrary() {
+    if (this.librarySection.classList.contains('folded')) return;
+    const pictures = this.libraryEl.querySelectorAll('.libsketch');
+    this.app.library.list().forEach(({ id, updatedAt, json }, i) => {
+      if (pictures[i]) this.app.studio?.request(json, pictures[i], `part:${id}:${updatedAt}`);
+    });
   }
 
   /** Highlight the armed plate, and say what it does. */
   syncEquipType(type) {
     for (const [id, b] of this.equipButtons) b.classList.toggle('active', id === type);
-    this.equipHint.textContent = EQUIP_META[type]?.blurb ?? '';
+    this.equipHint.textContent = t(EQUIP_META[type]?.blurb ?? '');
   }
 
   /**
@@ -1695,9 +1767,9 @@ export class EditorUI {
    * Picking out "the eight thruster housings" is a minute of careful
    * clicking that the next click throws away.
    */
-  keepSelectionSet() {
+  async keepSelectionSet() {
     if (!this.app.editor.selection.size) { this.toastMsg(t('残す選択がありません')); return; }
-    const name = window.prompt(t('このまとまりの名前'), '');
+    const name = await this.ask.text(t('このまとまりの名前'));
     if (name === null) return;
     if (this.app.editor.keepSelection(name)) this.toastMsg(t('「{0}」として残しました', [name]));
   }
@@ -1754,11 +1826,11 @@ export class EditorUI {
    * A machine of forty parts is forty rows called 「ブロック」, and the one
    * you want is the one you would have named if naming had been possible.
    */
-  askName() {
+  async askName() {
     const parts = this.app.editor.selectedParts();
     if (!parts.length) { this.toastMsg(t('名前を付けるパーツを選んでください')); return; }
-    const now = parts.length === 1 ? (t(parts[0].label) ?? '') : '';
-    const next = window.prompt(t('パーツの名前'), now);
+    const now = parts.length === 1 ? partName(parts[0]) : '';
+    const next = await this.ask.text(t('パーツの名前'), { value: now });
     if (next === null) return;
     const n = this.app.editor.renameSelected(next);
     if (n) { this.renderTree(); this.toastMsg(t('{0} 個に名前を付けました', [n])); }
@@ -1818,8 +1890,8 @@ export class EditorUI {
     const custom = pal.customEntries();
     this.customEl.replaceChildren(
       ...custom.map((e) => mk(e.hex, e.index, hexToCss(e.hex))),
-      ...(custom.length ? [] : [h('div', { class: 'note', style: 'grid-column:1/-1' }, t('まだありません'))]),
     );
+    this.customEl.classList.toggle('hidden', !custom.length);
 
     // The last few colours actually used, in the order they were used.
     //
@@ -1853,6 +1925,7 @@ export class EditorUI {
     for (const el of [this.leftPanel, this.rightPanel, this.leftTab, this.rightTab, this.hint]) {
       el.classList.toggle('hidden', !editing);
     }
+    if (!editing) { this.ask.cancel(); this.shelf.close(); }
     this.topbar.classList.toggle('hidden', mode !== 'edit');
     this.partBar.classList.toggle('hidden', !isPart);
     // The control legend is a greeting, not furniture.
@@ -1887,14 +1960,19 @@ export class EditorUI {
     // In a run, restarting means starting the run over, not just standing
     // back up — those are different enough to be worth different words.
     this.pauseRestartBtn.textContent = isSolo ? t('⟲ 最初からやり直す') : t('⟲ リスポーン');
+    // Between people there is neither: the round decides who stands up when.
+    this.pauseRestartBtn.classList.toggle('hidden', mode === 'versus');
     // The read-out owns the top of the screen in a run, so nothing else may
     // reserve space up there.
     if (isSolo) this._fieldHintH = 0;
 
     // The library is a machine-editor concern; on the workbench you ARE the part.
     this.librarySection.classList.toggle('hidden', isPart);
+    // And with no library to pick from, the tool that places from it is a
+    // button that does nothing.
+    this.toolButtons.get(TOOL.STAMP)?.classList.toggle('hidden', isPart);
     if (isPart) this.partNameInput.value = this.app.partAssembly.name;
-    if (editing) this.setPaused(false);
+    if (editing) { this.setPaused(false); this.syncHint(); }
   }
 
   setPaused(on) { this.pauseMenu.classList.toggle('hidden', !on); }
@@ -1949,6 +2027,18 @@ export class EditorUI {
       equip: { icon: '⬢', label: t('プレート') },
     };
 
+    // Only when something is being looked for. Which colour a part mostly is
+    // takes counting every cell in it, and doing that for seventy parts to
+    // light up one row was 37 of the 49 ms a click on the machine cost.
+    const haystack = (part, name) => {
+      const shapeName = t(SHAPES[part.shape ?? SHAPE_DEFAULT]?.label ?? '');
+      // The colour is in it too: "the red ones" is how people describe a
+      // part far more often than by the shape it was cut from.
+      const main = part.vox?.dominantColor?.() ?? -1;
+      const hex = main >= 0 ? hexToCss(asm.palette.get(main) ?? 0) : '';
+      return `${name} ${shapeName} ${part.kind} ${hex}`.toLowerCase();
+    };
+
     const walk = (id, depth) => {
       const part = asm.get(id);
       if (!part) return;
@@ -1956,29 +2046,14 @@ export class EditorUI {
       // "every plate on this machine" meant reading forty rows looking for
       // an icon. The shape of the tree is kept — a hidden row's children
       // still hang off where it was.
-      const shapeName = SHAPES[part.shape ?? SHAPE_DEFAULT]?.label ?? '';
-      // The colour is in the haystack too: "the red ones" is how people
-      // describe a part far more often than by the shape it was cut from.
-      const hex = part.vox?.dominantColor?.() >= 0
-        ? hexToCss(asm.palette.get(part.vox.dominantColor()) ?? 0)
-        : '';
-      const hay = `${t(part.label) ?? ''} ${shapeName} ${part.kind} ${hex}`.toLowerCase();
+      const name = partName(part);
       const kindOk = !this.treeKind
         || (this.treeKind === 'picked' ? selected.has(id)
           : this.treeKind === 'color' ? (wantColor !== null
             && part.vox?.dominantColor?.() === wantColor)
           : part.kind === this.treeKind);
-      const wanted = kindOk && (!this.treeQuery || hay.includes(this.treeQuery));
+      const wanted = kindOk && (!this.treeQuery || haystack(part, name).includes(this.treeQuery));
       const kind = KIND[part.kind] ?? KIND.block;
-      // A name the builder gave it beats the shape it happens to be cut
-      // from: "PELVIS" says more about a row than "面取り" ever will.
-      const named = t(part.label) && t(part.label) !== 'BLOCK' ? t(part.label) : null;
-      const name = part.kind === 'bone'
-        ? (BONE_META[part.boneType]?.label ?? t('ボーン'))
-        : part.kind === 'equip'
-          ? (EQUIP_META[part.equipType]?.label ?? t('プレート'))
-          : part.kind === 'core' ? t('コア')
-            : named ?? (SHAPES[part.shape ?? SHAPE_DEFAULT]?.label ?? t('ブロック'));
 
       const row = h('button', {
         class: `treerow${selected.has(id) ? ' active' : ''}`,
@@ -2002,8 +2077,25 @@ export class EditorUI {
 
     if (asm.rootId) walk(asm.rootId, 0);
     this.treeEl.replaceChildren(...rows);
+    this._showRow(rows.find((r) => r.className.includes('active')));
     this.treeCount.textContent = this.treeKind ? `${rows.length} / ${asm.size}` : `${asm.size}`;
     return this;
+  }
+
+  /**
+   * Bring a row of the list into the list's own window.
+   *
+   * Picked on the machine, a part lit up its row, and on a machine of
+   * seventy the row was somewhere in the fifty that were not showing. Only
+   * the list moves: `scrollIntoView` moves everything it is inside as well.
+   */
+  _showRow(row) {
+    const list = this.treeEl;
+    if (!row || !list.clientHeight) return;
+    const top = row.offsetTop - list.offsetTop;
+    const over = top + row.offsetHeight - (list.scrollTop + list.clientHeight);
+    if (top < list.scrollTop) list.scrollTop = Math.max(0, top - 24);
+    else if (over > 0) list.scrollTop += over + 24;
   }
 
   renderInspector(parts) {
@@ -2011,12 +2103,11 @@ export class EditorUI {
     this.inspectorEl.replaceChildren();
 
     this.renderTree();
+    this.syncHint();
 
     if (!list.length) {
       this.inspectorEl.append(h('div', { class: 'inspector-empty' },
-        t('パーツをクリックで選択、Ctrl+クリックで複数選択。'),
-        h('br'), t('ギズモを掴めば任意の位置に動かせます（空中に浮かせてもOK）。'),
-        h('br'), t('設置は、面をクリックでぴったり／何もない所をクリックで浮遊配置。')));
+        t('パーツをクリックすると、ここで設定できます。')));
       return;
     }
 
@@ -2027,7 +2118,7 @@ export class EditorUI {
         : '—';
 
       this.inspectorEl.append(
-        h('div', { class: 'tag' }, t('{0} パーツ選択中', [list.length])),
+        h('div', { class: 'partname' }, t('{0} パーツ選択中', [list.length])),
         h('div', { class: 'stat' },
           h('span', { class: 'k' }, t('連結先')),
           h('span', { class: 'v', style: 'color:var(--accent)' }, anchorName)),
@@ -2167,12 +2258,34 @@ export class EditorUI {
   _singleInspector(part) {
     const app = this.app;
     const isCore = part.kind === 'core';
+    // What it is, and the two things done to a part more than any other.
     const rows = [
-      h('div', { class: 'tag' },
-        part.kind.toUpperCase()
-        + (part.kind === 'bone' ? ` / ${t(BONE_META[part.boneType].label)}` : '')
-        + (part.kind === 'equip' ? ` / ${EQUIP_META[part.equipType]?.label ?? part.equipType}` : '')),
+      h('div', { class: 'parthead' },
+        h('button', {
+          class: 'partname', title: t('名前を付ける'), onClick: () => this.askName(),
+        }, partName(part)),
+        h('span', { class: 'tag' }, part.kind.toUpperCase())),
     ];
+    if (!isCore) {
+      rows.push(h('div', { class: 'row tight' },
+        h('button', { onClick: () => app.editor.duplicateSelected() }, t('複製')),
+        h('button', {
+          class: 'danger',
+          onClick: () => app.editor.deleteSelected(),
+        }, (() => {
+          // Say what goes WITH it. Deleting one block takes everything
+          // standing on it, and the outline only ever drew the one.
+          const n = app.editor.doomedCount();
+          return n > 1 ? t('削除 {0}個 (Del)', [n]) : t('削除 (Del)');
+        })()),
+      ));
+    }
+
+    // The part itself, and then where it is. It was the other way about, and
+    // the size of a block was under eleven rows of coordinates and parents.
+    if (part.kind === 'bone') this._inspectBone(part, rows);
+    else if (part.kind === 'equip') this._inspectPlate(part, rows);
+    else this._inspectBlock(part, rows);
 
     if (part.mount) {
       rows.push(h('h3', { class: 'inline' }, t('位置')));
@@ -2256,24 +2369,7 @@ export class EditorUI {
       }, t('連結を解除 (⇧J)')));
     }
 
-    if (part.kind === 'bone') this._inspectBone(part, rows);
-    else if (part.kind === 'equip') this._inspectPlate(part, rows);
-    else this._inspectBlock(part, rows);
-
-    if (!isCore) {
-      rows.push(h('div', { class: 'row tight', style: 'margin-top:8px' },
-        h('button', { onClick: () => app.editor.duplicateSelected() }, t('複製')),
-        h('button', {
-          class: 'danger',
-          onClick: () => app.editor.deleteSelected(),
-        }, (() => {
-          // Say what goes WITH it. Deleting one block takes everything
-          // standing on it, and the outline only ever drew the one.
-          const n = app.editor.doomedCount();
-          return n > 1 ? t('削除 {0}個 (Del)', [n]) : t('削除 (Del)');
-        })()),
-      ));
-    } else {
+    if (isCore) {
       rows.push(h('div', { class: 'inspector-empty', style: 'margin-top:6px' },
         t('コアブロックは削除できません。前面 (+Z) が進行方向です。')));
     }
@@ -2496,20 +2592,24 @@ export class EditorUI {
     // settled long before its size is. Say what it IS, and open the rack
     // on request.
     const now = part.shape ?? SHAPE_DEFAULT;
-    const label = (open) => t('形: {0} {1}', [SHAPES[now]?.label ?? now, open ? '▴' : '▾']);
-    const shapeGrid = h('div', { class: 'collapsed' },
-      ...this._shapeGrid(
-        () => now,
-        (id) => {
-          app.editor.setBlockShapeSelected(id);
-          this.renderInspector(app.editor.selectedParts());
-        },
-      ),
-
-    );
-    const shapeBtn = h('button', { class: 'ghost wide' }, label(false));
+    const shapeGrid = h('div', { class: 'collapsed' });
+    const caret = h('span', { class: 'caret' }, '▾');
+    const shapeBtn = h('button', { class: 'shapepick' },
+      shapeIcon(now), h('span', {}, t(SHAPES[now]?.label ?? now)), caret);
     shapeBtn.addEventListener('click', () => {
-      shapeBtn.textContent = label(!shapeGrid.classList.toggle('collapsed'));
+      const shut = shapeGrid.classList.toggle('collapsed');
+      caret.textContent = shut ? '▾' : '▴';
+      // Made when it is asked for: this panel is built again at every step
+      // of a drag, and twenty pictures nobody has opened are twenty too many.
+      if (!shut && !shapeGrid.children.length) {
+        shapeGrid.append(...this._shapeGrid(
+          () => now,
+          (id) => {
+            app.editor.setBlockShapeSelected(id);
+            this.renderInspector(app.editor.selectedParts());
+          },
+        ));
+      }
     });
     rows.push(h('h3', { class: 'inline' }, t('形')), shapeBtn, shapeGrid);
 
@@ -2549,6 +2649,7 @@ export class EditorUI {
   /** Light up the shape the block tool is armed with. */
   syncBlockShape(shape) {
     for (const [id, btn] of this.newShapeButtons) btn.classList.toggle('active', id === shape);
+    this.shapeName.textContent = t(SHAPES[shape]?.label ?? shape);
   }
 
   _shapeGrid(current, onPick, registry = null) {
@@ -2557,9 +2658,10 @@ export class EditorUI {
       ...row.ids.map((id) => {
         const btn = h('button', {
           class: id === now ? 'active' : '',
-          title: `${t(SHAPES[id].group)} / ${t(SHAPES[id].label)}`,
+          title: t(SHAPES[id].label),
+          'aria-label': t(SHAPES[id].label),
           onClick: () => onPick(id),
-        }, t(SHAPES[id].label));
+        }, shapeIcon(id));
         registry?.set(id, btn);
         return btn;
       }),
@@ -2931,7 +3033,13 @@ export class EditorUI {
     // The numbers changed as you built and never said which way, so whether
     // the last five minutes made the machine better or worse was something
     // you had to have written down beforehand.
-    const was = this._lastStats;
+    //
+    // Of THIS machine. The part bench reports through here as well, and a
+    // trip to it and back had the machine's weight in green for having gone
+    // up by nineteen tonnes.
+    const bench = this.app.mode;
+    const was = this._lastBench === bench ? this._lastStats : null;
+    this._lastBench = bench;
     const delta = (key, now) => {
       const before = was?.[key];
       if (before === undefined || Math.abs(now - before) < 0.05) return '';
@@ -2939,13 +3047,16 @@ export class EditorUI {
     };
     const cell = (k, v, cls = '') => h('div', { class: 'speccell' },
       h('span', { class: 'k' }, k), h('span', { class: `v ${cls}` }, v));
-    this.specStrip.replaceChildren(
+    // Three to play by, and the rest to know. Seven in one row had thirty
+    // pixels each, and 20.7 and 50.8 ran together into one number.
+    this.specStrip.replaceChildren(h('div', { class: 'specrow lead' },
       cell(t('質量'), stats.mass.toFixed(1), delta('mass', stats.mass)),
       cell(t('機動'), stats.thrustToMass.toFixed(1),
         delta('thrustToMass', stats.thrustToMass)
         || (stats.agility > 0.55 ? 'good' : stats.agility < 0.22 ? 'warn' : '')),
       cell(t('耐久'), String(Math.round(stats.durability * (1 + (stats.hpBonus ?? 0)))),
         delta('durability', stats.durability)),
+    ), h('div', { class: 'specrow' },
       cell(t('脚'), String(stats.legs)),
       // How big the thing is. A builder of robots never said.
       cell(t('全高'), `${(this.app.editor.measure().whole.y).toFixed(1)}m`),
@@ -2972,7 +3083,7 @@ export class EditorUI {
       ...(stats.meshCount
         ? [cell(t('描画'), String(stats.meshCount), stats.meshCount > 200 ? 'warn' : '')]
         : []),
-    );
+    ));
     this._lastStats = {
       mass: stats.mass, thrustToMass: stats.thrustToMass, durability: stats.durability,
     };

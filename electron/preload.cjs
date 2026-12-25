@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('desktop', {
     host: (port) => ipcRenderer.invoke('net:host', port),
     join: (host, port) => ipcRenderer.invoke('net:join', host, port),
     send: (msg) => ipcRenderer.send('net:send', msg),
+    // One guest the host is hanging up on, by the name the shell gave them.
+    drop: (id) => ipcRenderer.send('net:drop', id),
     leave: () => ipcRenderer.send('net:leave'),
     onMessage: (fn) => {
       const h = (_e, from, msg) => fn(from, msg);

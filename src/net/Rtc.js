@@ -113,17 +113,49 @@ function gathered(pc) {
  * knows or cares which kind of connection it got.
  */
 export class RtcTransport extends Transport {
-  constructor(id) {
+  constructor(id, peer = id === 'h' ? 'g' : 'h') {
     super(id);
+    /**
+     * Who is on the other end: the host, or the one guest of it that this is.
+     *
+     * By the name they go by themselves. It said 'peer', so the host wrote
+     * down 'h' and 'peer', the guest looked for 'g' in that and was in no
+     * seat at all, and both of them waited on it: a match over a swapped
+     * code or a queue began and got three steps in.
+     */
+    this.peer = peer;
+    this.gone = false;
     this.pc = new RTCPeerConnection({ iceServers: STUN });
     this.channel = null;
     this.onState = () => {};
     this.pc.addEventListener('connectionstatechange', () => {
       this.onState(this.pc.connectionState);
       if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'disconnected') {
-        this._deliver('peer', { t: 'bye' });
+        this._hungUp();
       }
     });
+  }
+
+  /** A guest hears the others through its host, as `RtcRoom` has it. */
+  get star() { return true; }
+
+  /** The other end is not there any more, however we found out. Said once. */
+  _hungUp() {
+    if (this.gone) return;
+    this.gone = true;
+    this._deliver(this.peer, { t: 'bye' });
+  }
+
+  hangUp() {
+    this._hungUp();
+    return this.close();
+  }
+
+  _heard(msg) {
+    // Only a host passes anything on, so only a guest is told whose it was.
+    if (this.id !== 'h' && msg?.__from) this._deliver(msg.__from, msg.m);
+    else if (msg?.t === 'bye') this._hungUp();
+    else this._deliver(this.peer, msg);
   }
 
   _wire(channel) {
@@ -132,9 +164,13 @@ export class RtcTransport extends Transport {
     // frame and needs to know which step each is for; a lost one stops the
     // fight for everybody, so it is worth the retransmit.
     channel.addEventListener('message', (e) => {
-      try { this._deliver('peer', JSON.parse(e.data)); } catch { /* not ours */ }
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; /* not ours */ }
+      this._heard(msg);
     });
     channel.addEventListener('open', () => this.onState('open'));
+    // Hung up without a word: the game was shut, or they gave up on us.
+    channel.addEventListener('close', () => this._hungUp());
     return channel;
   }
 
@@ -143,8 +179,8 @@ export class RtcTransport extends Transport {
    *
    * @returns {{code: string, accept: (theirs: string) => Promise<void>}}
    */
-  static async offer(id = 'h') {
-    const t = new RtcTransport(id);
+  static async offer(id = 'h', peer = undefined) {
+    const t = new RtcTransport(id, peer);
     t._wire(t.pc.createDataChannel('fight', { ordered: true }));
     await t.pc.setLocalDescription(await t.pc.createOffer());
     await gathered(t.pc);
@@ -176,6 +212,8 @@ export class RtcTransport extends Transport {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timeout')), ms);
       const check = () => {
+        // Given up on while we waited. No reason to wait out the clock.
+        if (this.closed) { clearTimeout(timer); reject(new Error('closed')); return; }
         if (this.channel?.readyState !== 'open') return;
         clearTimeout(timer);
         resolve(this);
@@ -209,6 +247,73 @@ export class RtcTransport extends Transport {
   close() {
     try { this.channel?.close(); } catch { /* already gone */ }
     try { this.pc.close(); } catch { /* already gone */ }
+    super.close();
+    this.onState('closed');
+    return this;
+  }
+}
+
+/**
+ * The host's end of a room with more than one guest in it.
+ *
+ * A star, as a LAN game is and for the same reasons (`electron/lan.js`):
+ * three connections for four people instead of six, only the host has to be
+ * reachable by everybody, and everything reaches everybody in one order. The
+ * matchmaker used to make one connection however many it had introduced, both
+ * of the others answered it, and nobody got in at all.
+ */
+export class RtcRoom extends Transport {
+  constructor() {
+    super('h');
+    /** What a guest is called, and the connection to it. */
+    this.links = new Map();
+  }
+
+  get others() { return this.links.size; }
+
+  /** An offer for one guest, who answers to `guest`. */
+  async offer(guest) {
+    const made = await RtcTransport.offer('h', guest);
+    if (this.closed) { made.transport.close(); return made; }
+    this.links.set(guest, made.transport);
+    made.transport.onMessage((from, msg) => {
+      // Off the list before anybody hears of it: they count who is on it.
+      if (msg?.t === 'bye') this.drop(guest);
+      // Passed on first, so it is behind nothing that it makes us say.
+      for (const [id, link] of this.links) {
+        if (id !== guest) link.send({ __from: guest, m: msg });
+      }
+      this._deliver(guest, msg);
+    });
+    return made;
+  }
+
+  /** As if they had, so that the rest of them are told. */
+  hangUp(guest) { this.links.get(guest)?.hangUp(); return this; }
+
+  /** Without this one. */
+  drop(guest) {
+    const link = this.links.get(guest);
+    this.links.delete(guest);
+    link?.close();
+    return this;
+  }
+
+  /** Wait for all of them, and go on with whoever there is. */
+  async ready(ms = 15000) {
+    await Promise.all([...this.links].map(([id, link]) => link.ready(ms)
+      .catch(() => { this.drop(id); })));
+    if (!this.links.size) throw new Error('nobody');
+    return this;
+  }
+
+  send(msg) {
+    for (const link of this.links.values()) link.send(msg);
+    return this;
+  }
+
+  close() {
+    for (const id of [...this.links.keys()]) this.drop(id);
     return super.close();
   }
 }

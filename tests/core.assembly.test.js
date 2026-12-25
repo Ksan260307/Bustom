@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   Assembly, computeStats, gaitFor, countLimbs, PRESETS,
   PRESET_LIST, SIZE_CLASSES, presetsOfSize,
-  defaultMount, faceAnchor, boneAnchor, alignYToFace, _resetIds,
+  defaultMount, faceAnchor, boneAnchor, alignYToFace, _resetIds, PLAIN_LABEL, withinBudget,
 } from '../src/core/Assembly.js';
 import {
   BONE, SIZE_MIN, SIZE_MAX, BONE_LENGTH_MAX, BONE_RADIUS_MAX,
@@ -294,6 +294,38 @@ describe('graft', () => {
     expect(root.parent).toBe(a.rootId);
     expect(root.mount.pos).toEqual([0, 2, 0]);
     expect(root.children).toHaveLength(1);
+  });
+
+  it('makes a copy that is the same as what was copied', () => {
+    // Every setting a part has, set to something it does not start at. The
+    // list in `graft` was written by hand and had fallen six settings behind:
+    // a knee that bent one way was copied as a knee that bent both.
+    const a = Assembly.createDefault();
+    const hip = a.addBone(a.rootId, { pos: [0, -1, 0] }, 'leg', {
+      length: 2, radius: 0.2, limit: 40, limitBack: 5, limitMode: 'bounce', hinge: true,
+      invert: true, gain: 1.4, lag: 0.3, chain: 0.25,
+      follow: { ease: 0.31 }, custom: { freq: 2.5 }, weapon: { deployed: 12 },
+    });
+    const flap = a.addBone(hip.id, { pos: [0, 1, 0] }, 'custom', { link: { to: hip.id, ratio: -0.5 } });
+    const plate = a.addBlock(flap.id, { pos: [0, 1, 0] }, 3, { size: [0.5, 1, 0.25], label: 'GREAVE' });
+    const ring = a.addEquip(plate.id, { pos: [0, 0, 1] }, EQUIP.CIRCLE, { ringRadius: 3, ringPlane: 'pitch' });
+    hip.label = 'HIP';
+
+    const root = a.graft(a.extract(hip.id), a.rootId, { pos: [2, -1, 0] });
+    const from = [];
+    const to = [];
+    a.walk((p) => from.push(p), hip.id);
+    a.walk((p) => to.push(p), root.id);
+    expect(to.length).toBe(from.length);
+    expect(ring.ringPlane, 'the test sets it to something else').not.toBe('face');
+    from.forEach((p, i) => {
+      for (const k of Object.keys(p)) {
+        if (['id', 'parent', 'children', 'mount', 'vox', 'link'].includes(k)) continue;
+        expect(to[i][k], `${p.kind} ${k}`).toEqual(p[k]);
+      }
+    });
+    // And the linkage goes to the copied hip, not back to the first one.
+    expect(to[1].link).toEqual({ to: root.id, ratio: -0.5 });
   });
 
   it('regenerates ids so the same part can be grafted twice', () => {
@@ -1373,5 +1405,130 @@ describe('the parts budget', () => {
       expect(part.bone).toBeGreaterThan(0);
       expect(part.bone).toBeLessThanOrEqual(whole.bone);
     }
+  });
+});
+
+describe('a machine that got past the limits', () => {
+  /** The biped with `n` more blocks on its core, and a horn on each. */
+  const swollen = (n) => {
+    const a = PRESETS.biped.build();
+    const own = new Set(a.parts.keys());
+    for (let i = 0; i < n; i++) {
+      const b = a.addBlock(a.core.id, at(0, i, 0), 0, { size: [0.5, 0.5, 0.5] });
+      a.addBlock(b.id, at(0, 0, 0.5), 0, { size: [0.2, 0.2, 0.5] });
+    }
+    return { a, own };
+  };
+
+  it('opens with the last of the copies left off, and all of the machine', () => {
+    const { a, own } = swollen(300);
+    const doc = a.toJSON();
+    const before = doc.parts.length;
+    expect(() => Assembly.fromJSON(doc), 'a stranger is still refused').toThrow();
+
+    const back = Assembly.openOwn(doc);
+    expect(back.usage().block).toBe(BUDGET.block);
+    expect(back.trimmed).toBe(before - back.parts.size);
+    for (const id of own) expect(back.get(id), 'its own part').toBeTruthy();
+    for (const q of back.parts.values()) {
+      if (q.parent) expect(back.get(q.parent), 'nothing is left in the air').toBeTruthy();
+    }
+    expect(doc.parts.length, 'and the file is as it was').toBe(before);
+    // It can be saved now, and opened by anybody.
+    expect(Assembly.fromJSON(back.toJSON()).parts.size).toBe(back.parts.size);
+  });
+
+  it('is not touched if it did not', () => {
+    for (const name of Object.keys(PRESETS)) {
+      const doc = PRESETS[name].build().toJSON();
+      const back = Assembly.openOwn(doc);
+      expect(back.trimmed, name).toBe(0);
+      expect(back.toJSON()).toEqual(Assembly.fromJSON(doc).toJSON());
+    }
+  });
+
+  it('gives up cells as well as blocks, and joints, and plates', () => {
+    const a = PRESETS.biped.build();
+    const arm = a.bonesByType('arm')[0];
+    for (let i = 0; i < 40; i++) a.addBone(arm.id, at(0, 0, 0), BONE.CUSTOM);
+    for (let i = 0; i < 30; i++) a.addEquip(a.core.id, at(0, 0, 0), EQUIP.TANK, { size: 0.5 });
+    const doc = a.toJSON();
+    const used = (d) => Assembly.fromJSON(d).usage();
+    const { data, left } = withinBudget(doc);
+    expect(used(data)).toMatchObject({ bone: BUDGET.bone, equip: BUDGET.equip });
+    expect(left).toBe(doc.parts.length - data.parts.length);
+
+    // A hundred to the side is a million cells, and four is all there are.
+    const fine = PRESETS.core.build().toJSON();
+    const root = fine.parts.find((o) => o.id === fine.root);
+    fine.parts = [{ ...root, vox: { n: 100 } }];
+    for (let i = 0; i < 9; i++) {
+      fine.parts.push({ id: `p${i}`, kind: 'block', parent: fine.root, vox: { n: 100 } });
+    }
+    expect(withinBudget(fine).data.parts.map((o) => o.id))
+      .toEqual([fine.root, 'p0', 'p1', 'p2'].slice(0, Math.floor(BUDGET.voxel / 1e6)));
+  });
+
+  it('takes a branch with it when only the branch is too many, and never the core', () => {
+    // Every block has a plate on it, so there is not one to take by itself.
+    const parts = [{ id: 'c', kind: 'core' }];
+    for (let i = 0; i < BUDGET.block + 4; i++) {
+      parts.push({ id: `b${i}`, kind: 'block', parent: 'c' });
+      if (i < BUDGET.equip) parts.push({ id: `e${i}`, kind: 'equip', parent: `b${i}` });
+    }
+    const { data, left } = withinBudget({ root: 'c', parts });
+    expect(left).toBe(5);
+    expect(data.parts.filter((o) => o.kind === 'equip').length).toBe(BUDGET.equip);
+
+    const chain = [{ id: 'c', kind: 'core' }];
+    for (let i = 0; i < 200; i++) chain.push({ id: `b${i}`, kind: 'block', parent: i ? `b${i - 1}` : 'c' });
+    // Written down back to front, so the last of the list is what holds it all.
+    const cut = withinBudget({ root: 'c', parts: chain.reverse() });
+    expect(cut.data.parts.length).toBe(BUDGET.block);
+    expect(cut.data.parts.some((o) => o.id === 'c')).toBe(true);
+  });
+
+  it('comes to an end whatever it is given', () => {
+    for (const bad of [null, undefined, {}, { parts: 3 }, { parts: [null] }, { parts: [] }]) {
+      expect(withinBudget(bad)).toEqual({ data: bad, left: 0 });
+      expect(() => Assembly.openOwn(bad)).toThrow();
+    }
+    const ring = Array.from({ length: 100 }, (_, i) => ({ id: `x${i}`, kind: 'block', parent: `x${(i + 1) % 100}` }));
+    expect(() => Assembly.openOwn({ root: 'x0', parts: ring })).toThrow();
+    const many = Array.from({ length: 6000 }, (_, i) => ({ id: `x${i}`, kind: 'block', parent: 'x0' }));
+    expect(() => Assembly.openOwn({ root: 'x0', parts: many }), 'and that is no accident').toThrow();
+  });
+});
+
+describe('the names of things', () => {
+  it('are still there after a save and a load', () => {
+    // Undo is a save and a load. One press of Ctrl+Z turned PELVIS, CHEST
+    // and everything the player had named back into the shapes they are cut
+    // from, and so did closing the game.
+    const a = PRESETS.biped.build();
+    const names = a.list().map((p) => p.label);
+    expect(names).toContain('CHEST');
+    expect(a.clone().list().map((p) => p.label).sort()).toEqual([...names].sort());
+    const bone = a.list().find((p) => p.kind === 'bone');
+    bone.label = 'みぎあし';
+    expect(a.clone().get(bone.id).label).toBe('みぎあし');
+  });
+
+  it('are not written where nobody has given one', () => {
+    const a = Assembly.createDefault();
+    a.addBlock(a.rootId, { pos: [0, 1, 0] });
+    expect(a.toJSON().parts.some((p) => 'label' in p)).toBe(false);
+    for (const p of a.clone().list()) expect(p.label, p.kind).toBe(PLAIN_LABEL[p.kind]);
+  });
+
+  it('are taken from a stranger only if they are names', () => {
+    const doc = JSON.parse(JSON.stringify(PRESETS.biped.build().toJSON()));
+    doc.parts[1].label = { toString: 'no' };
+    doc.parts[2].label = 'あ'.repeat(5000);
+    doc.parts[3].label = '';
+    const a = Assembly.fromJSON(doc);
+    expect(a.get(doc.parts[1].id).label).toBe(PLAIN_LABEL[doc.parts[1].kind]);
+    expect(a.get(doc.parts[2].id).label.length).toBeLessThanOrEqual(40);
+    expect(a.get(doc.parts[3].id).label).toBe(PLAIN_LABEL[doc.parts[3].kind]);
   });
 });

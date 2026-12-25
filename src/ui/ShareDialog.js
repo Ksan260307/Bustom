@@ -86,7 +86,7 @@ export class ShareDialog {
     this.noteEl = h('div', { class: 'keynote' }, '');
 
     this.importEl = h('textarea', {
-      class: 'sharecode', rows: 3, placeholder: t('BRO1: で始まる共有コードを貼り付け'),
+      class: 'sharecode', rows: 3, placeholder: t('BLO1: で始まる共有コードを貼り付け'),
     });
 
     this.fileInput = h('input', {

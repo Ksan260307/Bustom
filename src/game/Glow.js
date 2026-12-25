@@ -38,6 +38,41 @@ export function softEdges(mat, power = 2) {
 }
 
 /**
+ * A cone that burns: solid where it leaves the nozzle, gone by its point,
+ * with no outline, and white in knots down the middle the way a jet running
+ * faster than sound is.
+ *
+ * In one flat colour to a hard edge it is a plastic cone. There was a
+ * photograph of a flame crossed over it to hide that, and from the side,
+ * against a bright sky, it did not.
+ *
+ * The cone's own `uv.y` runs from its open end to its tip.
+ */
+export function burning(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSoftN;\nvarying vec3 vSoftE;\nvarying float vDown;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vSoftN = normalMatrix * normal;
+        vSoftE = -mvPosition.xyz;
+        vDown = uv.y;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSoftN;\nvarying vec3 vSoftE;\nvarying float vDown;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float mid = abs(dot(normalize(vSoftN), normalize(vSoftE)));
+        // Held to 0..1. A hair past the tip this was a hair below nothing, and
+        // a negative number to a power is not a number: the blur that makes
+        // things glow then spread it into a black square the size of a machine.
+        float left = clamp(1.0 - vDown, 0.0, 1.0);
+        float knots = 0.5 + 0.5 * cos(vDown * 26.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), mid * mid * left * (0.35 + 0.65 * knots));
+        diffuseColor.a *= pow(mid, 1.8) * pow(left, 1.25) * (0.75 + 0.5 * knots) * 1.6;`);
+  };
+  mat.customProgramCacheKey = () => 'burning';
+  return mat;
+}
+
+/**
  * A ring of pressure, seen from above: sharp on the outside, where it is
  * going, and trailing off behind.
  *
@@ -136,8 +171,28 @@ export class Ribbon {
       fragmentShader: /* glsl */`
         uniform vec3 uColor;
         uniform float uOpacity;
+        uniform float uSheet;
         varying vec2 vEdge;
         void main() {
+          if (uSheet > 0.5) {
+            /*
+             * What a blade leaves: a bright line where its point went, and
+             * under it the grain of the swing, thinning toward the hand.
+             *
+             * It was lit like a trail, brightest down the middle and soft at
+             * both sides, and a trail as wide as a sword is long is a sheet
+             * of frosted glass.
+             */
+            float out_ = clamp(vEdge.x * 0.5 + 0.5, 0.0, 1.0);
+            float fresh = clamp(1.0 - vEdge.y, 0.0, 1.0);
+            float line = smoothstep(0.90, 0.965, out_) * (1.0 - smoothstep(0.985, 1.0, out_));
+            float grain = 0.55 + 0.45 * sin(out_ * 41.0) * sin(out_ * 97.0 + 1.0);
+            float body = pow(out_, 3.0) * grain * 0.38 * pow(fresh, 2.2);
+            float cut = line * pow(fresh, 1.1);
+            gl_FragColor = vec4(
+              uColor * (body + cut * 0.8) + vec3(cut * pow(fresh, 2.0) * 1.1), uOpacity);
+            return;
+          }
           // Held to what the vertices said. On a sliver thinner than a pixel
           // these are worked out for a point off the triangle altogether, and
           // a big negative number squared is a big bright one: a sword leaving
@@ -199,9 +254,56 @@ export class Ribbon {
     return this;
   }
 
+  /**
+   * A sheet, laid along the curve the edge took and not from each place it
+   * was seen to the next.
+   *
+   * A blade turns through thirty degrees and more between two pictures, and
+   * straight from one to the other the swing came out as a fan with corners.
+   */
+  sweep(at, half, opacity, steps = 3) {
+    const n = this.at.array.length;
+    // The last two places it was laid: `steps` points apart, once it is going.
+    _p1.fromArray(this.at.array, n - 3);
+    _p2.fromArray(this.at.array, Math.max(0, n - 3 - steps * 6));
+    _h1.fromArray(this.along.array, n - 3);
+    _h2.fromArray(this.along.array, Math.max(0, n - 3 - steps * 6));
+    const start = _from.copy(_p1);
+    const was = _was.copy(_h1);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      bend(_at, start, at, _p2, t);
+      bend(_half, was, half, _h2, t);
+      this.push(_at, _half, opacity);
+    }
+    return this;
+  }
+
   dispose() {
     this.geo.dispose();
     this.mat.dispose();
     this.mesh.removeFromParent();
   }
+}
+
+const _p1 = new THREE.Vector3();
+const _p2 = new THREE.Vector3();
+const _h1 = new THREE.Vector3();
+const _h2 = new THREE.Vector3();
+const _from = new THREE.Vector3();
+const _was = new THREE.Vector3();
+const _at = new THREE.Vector3();
+const _half = new THREE.Vector3();
+
+/** From `a` to `b`, leaving `a` the way it was going when it came from `z`. */
+function bend(out, a, b, z, t) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  for (const k of ['x', 'y', 'z']) {
+    const leave = (b[k] - z[k]) / 2;
+    const arrive = 2 * (b[k] - a[k]) - leave;
+    out[k] = (2 * t3 - 3 * t2 + 1) * a[k] + (t3 - 2 * t2 + t) * leave
+      + (3 * t2 - 2 * t3) * b[k] + (t3 - t2) * arrive;
+  }
+  return out;
 }

@@ -114,12 +114,42 @@ describe('poses', () => {
     }
   });
 
-  it('and never holds one of them still', () => {
-    const m = run(machine('vesper'), going(0, 0, 24, FLYING), 120);
-    const from = m.rig.joints.map((n) => n.joint.quaternion.clone());
-    run(m, going(0, 0, 24, FLYING), 45);
-    const moved = m.rig.joints.filter((n, i) => n.joint.quaternion.angleTo(from[i]) * DEG > 1);
-    expect(moved.length).toBeGreaterThan(m.rig.joints.length / 2);
+  it('never holds still hovering, and holds still going somewhere', () => {
+    // Alive standing in the air, and one clean shape flat out. It shivered
+    // in every joint at any speed, which at a fight's speed read as loose.
+    const moved = (v) => {
+      const m = run(machine('vesper'), going(0, 0, v, FLYING), 120);
+      const limbs = [...m.rig.armBones, ...m.rig.limbs.flatMap((l) => l.chain)];
+      const from = limbs.map((n) => n.joint.quaternion.clone());
+      run(m, going(0, 0, v, FLYING), 45);
+      return limbs.map((n, i) => n.joint.quaternion.angleTo(from[i]) * DEG);
+    };
+    expect(moved(0).filter((a) => a > 1).length).toBeGreaterThan(moved(0).length / 2);
+    expect(Math.max(...moved(24))).toBeLessThan(1.5);
+  });
+
+  it('is in the next one inside a fifth of a second', () => {
+    const m = run(machine('vesper'), going(0, 0, 30, FLYING), 90);
+    run(m, going(30, 0, 0, FLYING), 12);
+    const joints = [...m.rig.armBones, ...m.rig.limbs.flatMap((l) => l.chain)];
+    const then = joints.map((n) => n.joint.quaternion.clone());
+    run(m, going(30, 0, 0, FLYING), 60);
+    const left = Math.max(...joints.map((n, i) => n.joint.quaternion.angleTo(then[i]) * DEG));
+    expect(left, 'degrees still to go').toBeLessThan(13);
+  });
+
+  it('stays carried from one dash to the next', () => {
+    // Skating, a few strides of a sprint with the arms going, and skating
+    // again, for as long as somebody kept dashing.
+    const m = run(machine('biped'), going(0, 0, 40), 30);
+    let least = 1;
+    for (let v = 40; v > 15; v -= 0.8) {
+      m.animator.update(going(0, 0, v));
+      least = Math.min(least, m.animator.loose);
+    }
+    expect(least).toBeGreaterThan(0.9);
+    run(m, going(0, 0, 9), 90);
+    expect(m.animator.loose, 'and then it walks').toBeLessThan(0.05);
   });
 });
 
@@ -143,6 +173,40 @@ describe('a stride', () => {
       }
       expect(Animator.liftAt(0.45, duty)).toBeGreaterThan(0.6);
     }
+  });
+
+  it('brings each hand forward with the foot on the other side', () => {
+    /*
+     * It was the same side, on every machine that walks on two legs and has
+     * two arms. The arms went by which side they were on and the legs by
+     * which was fitted first, and nobody had asked the two to agree.
+     */
+    const together = (m, v) => {
+      const z = (n, at) => n.joint.localToWorld(at.clone()).z;
+      const hand = (side) => m.rig.armBones.filter((n) => n.side === side)
+        .reduce((a, b) => (b.chainDepth > a.chainDepth ? b : a));
+      const foot = (side) => m.rig.limbs.find((l) => l.root.side === side);
+      run(m, going(0, 0, v), 120);
+      const hands = [];
+      const feet = [];
+      for (let i = 0; i < 180; i++) {
+        run(m, going(0, 0, v), 1);
+        hands.push(z(hand(1), new THREE.Vector3(0, 1, 0)) - z(hand(-1), new THREE.Vector3(0, 1, 0)));
+        const [r, l] = [foot(1), foot(-1)];
+        feet.push(z(r.chain[r.chain.length - 1], r.sole) - z(l.chain[l.chain.length - 1], l.sole));
+      }
+      let [both, a, b] = [0, 0, 0];
+      hands.forEach((h, i) => { both += h * feet[i]; a += h * h; b += feet[i] ** 2; });
+      return both / Math.sqrt(a * b);
+    };
+    for (const id of ['tick', 'biped', 'lance', 'titan', 'colossus']) {
+      expect(together(machine(id), 5), id).toBeLessThan(-0.6);
+    }
+    // And with the legs fitted the other way round.
+    const m = machine('biped');
+    m.rig.limbs.reverse();
+    m.animator._assignPhases();
+    expect(together(m, 5), 'right leg first').toBeLessThan(-0.6);
   });
 
   it('puts both feet down when it stops', () => {
@@ -215,6 +279,28 @@ describe('what the top half does about it', () => {
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(head.boneWorldQ.clone().invert())
       .applyQuaternion(head.joint.getWorldQuaternion(new THREE.Quaternion()));
     expect(up.y, 'the top of its head is still on top').toBeGreaterThan(0.9);
+  });
+
+  it('bends an elbow the way an elbow bends, however hard it is thrown', () => {
+    // Up to ninety degrees out to the side of it, before: every push and
+    // every turn was put through every joint of the arm.
+    for (const id of ['biped', 'vesper', 'lance', 'titan']) {
+      const m = run(machine(id), { ...IDLE, ...FLYING }, 30);
+      let off = 0;
+      for (const v of [[0, 0, 38], [34, 0, 0], [-34, 8, 0], [0, -9, 30], [12, 0, -20]]) {
+        for (let i = 0; i < 24; i++) {
+          run(m, going(...v, FLYING), 1);
+          for (const n of m.rig.armBones) {
+            if (!n.elbow) continue;
+            const q = n.poseQ;
+            const along = Math.min(1, Math.hypot(q.w, new THREE.Vector3(q.x, q.y, q.z).dot(n.axisStride)));
+            off = Math.max(off, 2 * Math.acos(along) * DEG);
+          }
+        }
+      }
+      expect(m.rig.armBones.some((n) => n.elbow), id).toBe(true);
+      expect(off, id).toBeLessThan(1);
+    }
   });
 
   it('is thrown about by being thrown about', () => {

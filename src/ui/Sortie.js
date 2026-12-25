@@ -7,6 +7,7 @@ import {
 import { ARENAS } from '../game/Arenas.js';
 import { EQUIP_META } from '../core/constants.js';
 import { t, num } from './i18n.js';
+import { SIZE_LABEL } from './Shelf.js';
 
 // ============================================================
 //  The last screen before a run.
@@ -23,11 +24,6 @@ import { t, num } from './i18n.js';
 //  and how hard you asked for it to be. All three on one screen, and no
 //  step between here and the fight.
 // ============================================================
-
-/** What each size class is called where a player will read it. */
-const SIZE_LABEL = {
-  tiny: '極小', small: '小型', medium: '中型', large: '大型', huge: '超大型',
-};
 
 /** A row of the machine's own numbers. */
 function stat(label, value, tone = '') {
@@ -209,7 +205,7 @@ export class SortieScreen {
       h('div', { class: 'sortiekit' },
         ...(s.weapons.length
           ? s.weapons.map((w) => h('span', { class: 'chip' },
-            EQUIP_META[w.equipType]?.label ?? w.equipType))
+            t(EQUIP_META[w.equipType]?.label ?? w.equipType)))
           : [h('span', { class: 'chip warn' }, t('武器なし'))]),
       ),
     );
@@ -351,7 +347,7 @@ export class SortieScreen {
         // and this screen redraws on every click.
         if (!this._presetDocs.has(p.id)) this._presetDocs.set(p.id, PRESETS[p.id].build().toJSON());
         const json = this._presetDocs.get(p.id);
-        return entry(t(p.label), SIZE_LABEL[p.size] ?? '', json, 'preset',
+        return entry(t(p.label), t(SIZE_LABEL[p.size] ?? ''), json, 'preset',
           this.pickedFrom === 'preset' && this.picked?.name === json.name);
       }),
     );

@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { packCode, unpackCode, rtcAvailable, STUN } from '../src/net/Rtc.js';
+import {
+  packCode, unpackCode, rtcAvailable, STUN, RtcTransport,
+} from '../src/net/Rtc.js';
+import { Session, PHASE } from '../src/net/Session.js';
+import { InputFrame } from '../src/net/InputFrame.js';
+import { balanceStamp } from '../src/core/constants.js';
 import { Matchmaker, QUEUE_PATIENCE, DEFAULT_MATCHMAKER } from '../src/net/Matchmaker.js';
 
 // ============================================================
@@ -84,6 +89,66 @@ describe('a connection offer somebody has to paste', () => {
   });
 });
 
+describe('two people over a direct connection', () => {
+  /** Half of a data channel. What is sent waits until it is carried over. */
+  class Channel extends EventTarget {
+    readyState = 'open';
+
+    queue = [];
+
+    send(text) { this.other.queue.push(text); }
+
+    close() { this.readyState = 'closed'; }
+
+    carry() {
+      for (const data of this.queue.splice(0)) {
+        this.dispatchEvent(Object.assign(new Event('message'), { data }));
+      }
+    }
+  }
+
+  /** The two ends, named as an offer and an answer name them. */
+  function wired(...versions) {
+    const real = globalThis.RTCPeerConnection;
+    globalThis.RTCPeerConnection = class extends EventTarget { close() {} };
+    const ends = [new Channel(), new Channel()];
+    [ends[0].other, ends[1].other] = [ends[1], ends[0]];
+    const [host, guest] = ['h', 'g'].map((id, i) => {
+      const transport = new RtcTransport(id);
+      transport._wire(ends[i]);
+      return new Session({
+        transport, isHost: i === 0, name: id.toUpperCase(), version: versions[i],
+      });
+    });
+    globalThis.RTCPeerConnection = real;
+    const carry = () => { for (let i = 0; i < 4; i++) for (const e of ends) e.carry(); };
+    carry();
+    return { host, guest, carry };
+  }
+
+  it('are the same two people at both ends, and the fight goes on', () => {
+    const { host, guest, carry } = wired();
+    host.setReady(true);
+    guest.setReady(true);
+    carry();
+    expect([host.slotOf(host.id), guest.slotOf(guest.id)]).toEqual([0, 1]);
+    let steps = [0, 0];
+    for (let i = 0; i < 120; i++) {
+      steps = [host, guest].map((s, k) => steps[k] + s.pump(InputFrame.idle(), () => {}));
+      carry();
+    }
+    expect(Math.min(...steps), 'it stopped').toBeGreaterThan(100);
+  });
+
+  it('and one of them with another version is told so', () => {
+    const { host, guest } = wired('one', 'two');
+    expect(guest.phase).toBe(PHASE.OVER);
+    expect(guest.notice).toContain('バージョン');
+    expect(host.notice).toContain('バージョン');
+    expect(host.roster).toHaveLength(1);
+  });
+});
+
 describe('the queue, with nothing on the other end', () => {
   let seen;
   let mm;
@@ -112,6 +177,17 @@ describe('the queue, with nothing on the other end', () => {
   it('leaving when it never joined is not an error', () => {
     expect(() => mm.leave?.()).not.toThrow();
     expect(mm.state).toBe('idle');
+  });
+
+  it('queues with which version it is, so it is only introduced to its own', async () => {
+    const sent = [];
+    const there = new Matchmaker();
+    there.bridge = {
+      onMessage: () => () => {}, connect: async () => {}, send: (m) => sent.push(m), close() {},
+    };
+    await there.queue('somewhere:1', { players: 2, rules: { wins: 3 } });
+    there.cancel();
+    expect(sent[0]).toMatchObject({ t: 'queue', want: { players: 2, v: balanceStamp() } });
   });
 
   it('waits a bounded time', () => {
