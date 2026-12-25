@@ -319,6 +319,25 @@ describe('the corners of the read-out', () => {
       .toBe(true);
   });
 
+  it('draws a blade as the cuts there are, and how the rest are coming back', () => {
+    /** How full each of the four is drawn, as a share of a whole one. */
+    const drawn = (w) => {
+      const { hud, marks } = drafting();
+      hud.draw({
+        ...scene(telemetry()),
+        weapons: [{ label: 'BLADE', color: 0xff5c7a, active: true, melee: true, max: 4, ...w }],
+      }, 1 / 60);
+      const bars = marks.filter((m) => m.rect && m.fill === '#ff5c7a').map((m) => m.w);
+      const whole = 62 / 4 - 3;
+      return bars.map((n) => Number((n / whole).toFixed(3)));
+    };
+    expect(drawn({ ammo: 4, reloading: false, reloadFrac: 1 })).toEqual([1, 1, 1, 1]);
+    // Put away with two left: the third is on its way, and only that one.
+    expect(drawn({ ammo: 2, reloading: true, reloadFrac: 0.5 })).toEqual([1, 1, 0.5, 0]);
+    // Emptied: all four of them are, as one bar.
+    expect(drawn({ ammo: 0, reloading: true, reloadFrac: 0.5 })).toEqual([1, 1, 0, 0]);
+  });
+
   it('a banner is in the middle at every size, and grows with the rest', () => {
     for (const scale of [0.8, 1, 1.5]) {
       const { hud, find } = drafting();

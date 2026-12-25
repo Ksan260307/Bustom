@@ -9,6 +9,7 @@ import { Effects } from './Effects.js';
 import { Wake } from './Wake.js';
 import { Barriers } from './Barrier.js';
 import { FOOTFALL } from '../anim/Animator.js';
+import { CUTS } from '../anim/Poses.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
 import { PostFX } from './PostFX.js';
@@ -1842,7 +1843,7 @@ export class FieldScene {
     for (const robot of this._machines()) {
       const swing = robot.weapons?.swing;
       if (!swing) continue;
-      if (swing.began && robot === this.player) this.feedback.swing?.(Math.floor(swing.t) % 4);
+      if (swing.began && robot === this.player) this.feedback.swing?.(swing.step, swing.step === CUTS.length - 1);
       for (const c of swing.landed) {
         // One flash across the whole of whatever it went through, and the
         // one that ends it twice over and with a ring.
@@ -2083,8 +2084,13 @@ export class FieldScene {
      */
     const act = p.weapons?.active;
     const reloading = (act?.reloadT ?? 0) > 0;
-    if (this._wasReloading && !reloading && p.alive) this.feedback.reload?.();
+    // One cut coming back to a blade is heard as well, though the wait for the
+    // next has started on the same step and it never stops reloading.
+    const back = !!act?.meta.combo && act === this._wasHeld && act.ammo > this._wasLeft;
+    if (((this._wasReloading && !reloading) || back) && p.alive) this.feedback.reload?.();
     this._wasReloading = reloading;
+    this._wasHeld = act;
+    this._wasLeft = act?.ammo ?? 0;
     const armed = p.weapons?.activeIndex ?? 0;
     if (this._wasArmed !== undefined && armed !== this._wasArmed) this.feedback.swap?.();
     this._wasArmed = armed;

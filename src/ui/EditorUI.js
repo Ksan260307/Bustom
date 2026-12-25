@@ -2445,10 +2445,10 @@ export class EditorUI {
         h('span', { class: 'k' }, t('装弾 / リロード')),
         h('span', { class: 'v' }, t('{0} 発 / {1}s', [meta.ammo, meta.reload.toFixed(1)]))));
     }
-    if (meta.dps) {
+    if (meta.combo) {
       rows.push(h('div', { class: 'stat' },
-        h('span', { class: 'k' }, t('接触ダメージ')),
-        h('span', { class: 'v' }, `${meta.dps}/s`)));
+        h('span', { class: 'k' }, t('4連撃の合計')),
+        h('span', { class: 'v' }, `${meta.combo}`)));
     }
 
     if (part.spin) {

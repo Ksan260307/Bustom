@@ -525,9 +525,8 @@ export class KineticFeedback {
   }
 
   /** A blade on its way round, and the one that ends it lower and longer. */
-  swing(k = 0) {
+  swing(k = 0, last = false) {
     if (!this.audible) return;
-    const last = k === 3;
     this._burst({
       gain: last ? 0.2 : 0.13, from: last ? 1500 : 2600 + k * 300, to: last ? 380 : 900,
       life: last ? 0.22 : 0.13, q: 2.4,
