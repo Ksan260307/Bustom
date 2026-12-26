@@ -233,15 +233,21 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r tools/requirements.txt
       # What was baked, not what was downloaded: 32MB instead of 450. It is
-      # kept only when everything after it works, and fetch-assets.py fails
-      # if a single file did not arrive, so half a kit is never kept.
+      # put away as soon as it is whole, whatever happens after, and
+      # fetch-assets.py fails if a single file did not arrive, so half a kit
+      # is never kept.
       - id: kit
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: public/kit
           key: kit-${{ hashFiles('tools/*.py', 'tools/requirements.txt') }}
       - if: steps.kit.outputs.cache-hit != 'true'
-        run: python tools/fetch-assets.py
+        run: python -u tools/fetch-assets.py
+      - if: steps.kit.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: public/kit
+          key: ${{ steps.kit.outputs.cache-primary-key }}
       # The Japanese face is cut to the characters in `src`, so a kept one
       # is missing whatever has been written since. It takes seconds.
       - if: steps.kit.outputs.cache-hit == 'true'

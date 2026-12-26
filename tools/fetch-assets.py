@@ -86,9 +86,11 @@ DIRECT = {
     # ESO's Milky Way panorama. CC BY 4.0 — the game credits it on the help
     # screen, and that credit is not optional.
     'eso0932a.jpg': 'https://cdn.eso.org/images/large/eso0932a.jpg',
-    # NASA. Public domain.
+    # NASA. Public domain. The same bytes as were at eoimages.gsfc.nasa.gov,
+    # which has stopped answering.
     'world.topo.bathy.200412.3x5400x2700.jpg':
-        'https://eoimages.gsfc.nasa.gov/images/imagerecords/73000/73909/'
+        'https://assets.science.nasa.gov/content/dam/science/esd/eo/images/'
+        'bmng/bmng-topography-bathymetry/december/'
         'world.topo.bathy.200412.3x5400x2700.jpg',
     'lroc_color_poles_2k.tif':
         'https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_2k.tif',
