@@ -151,9 +151,9 @@ arm('bomb', 'barrage', 'バラージ', 'BARRAGE', 0xf0d050,
   voice(0.7, 'fire-heavy', 0.4, boom(0.5, 130, 40, 0.3), hiss(0.24, 1200, 300, 0.2), click(0.24, 700, 0.05, 0.1)));
 
 arm('bomb', 'napalm', 'ナパーム', 'NAPALM', 0xe02800,
-  '落ちた場所を4.5秒燃やし続ける。踏んだ敵には火がつき、出てもしばらく燃える',
-  { ammo: 2, reload: 3.2, interval: 1, speed: 42, damage: 20, life: 4, radius: 0.36, mass: 0.95, gravity: 32, lead: 0.88,
-    shape: 'grenade', napalm: { seconds: 4.5, wide: 6.5, burns: 0.6, lasts: 1.2 } },
+  'はじけて炎をまき、落ちた場所を4.5秒燃やし続ける。踏んだ敵は、出てもしばらく燃える',
+  { ammo: 2, reload: 3, interval: 1, speed: 50, damage: 32, life: 4, radius: 0.36, mass: 0.95, gravity: 40, lead: 0.88,
+    shape: 'grenade', napalm: { seconds: 4.5, wide: 8, burns: 0.42, lasts: 2.4, fuse: 5 } },
   voice(0.5, 'fire-heavy', 0.2, boom(0.34, 200, 70, 0.14), wind(0.26, 500, 200, 0.5, 0.5)),
   { wide: 2, long: 1, hot: 1 });
 
@@ -164,15 +164,15 @@ arm('bomb', 'remote', 'リモートボム', 'REMOTE-BOMB', 0xb0d090,
   voice(0.35, 'fire-light', 0.2, boom(0.3, 260, 100, 0.09), click(0.3, 2400, 0.03, 0.05), click(0.26, 3000, 0.03, 0.1)));
 
 arm('bomb', 'timebomb', '時限爆弾', 'TIME-BOMB', 0xff70ff,
-  '敵に貼りつき、2.4秒後に大爆発する。貼られた側はダッシュすれば振り落とせる',
-  { ammo: 2, reload: 3.2, interval: 0.8, speed: 70, damage: 76, life: 1.4, radius: 0.36, mass: 0.85, heft: 1.7, lead: 0.95,
-    shape: 'bomb', blast: { radius: 8, damage: 76 }, timebomb: { seconds: 2.4 } },
+  '敵に貼りつき、2.4秒後に大爆発する。ダッシュで振り落とせるが、その場ですぐ爆発する',
+  { ammo: 2, reload: 3.2, interval: 0.8, speed: 70, damage: 66, life: 1.4, radius: 0.36, mass: 0.85, heft: 1.7, lead: 0.95,
+    shape: 'bomb', blast: { radius: 8, damage: 66 }, timebomb: { seconds: 2.4, shaken: 0.18 } },
   voice(0.4, 'fire-light', 0.25, boom(0.28, 220, 90, 0.1), click(0.3, 1800, 0.03, 0.06), click(0.3, 1800, 0.03, 0.18)));
 
 arm('bomb', 'roller', 'ローラーボム', 'ROLLER-BOMB', 0x18b050,
-  '地面を転がって進む爆弾。壁では跳ね返り、触れると爆発する',
-  { ammo: 3, reload: 3, interval: 0.8, speed: 34, damage: 50, life: 4.5, radius: 0.8, mass: 0.9, heft: 1.5, gravity: 40, lead: 0.92,
-    shape: 'bomb', blast: { radius: 7.5, damage: 50 }, roller: { times: 4 } },
+  '地面を転がって進む爆弾。壁では跳ね返り、敵のそばを通ると爆発する',
+  { ammo: 3, reload: 3, interval: 0.8, speed: 46, damage: 50, life: 3.4, radius: 0.8, mass: 0.9, heft: 1.5, gravity: 40, lead: 0.92,
+    shape: 'bomb', blast: { radius: 7.5, damage: 50, fuse: 4.5 }, roller: { times: 4 } },
   voice(0.5, 'fire-heavy', 0.25, boom(0.4, 170, 60, 0.18), ring(0.16, 260, 0.4, [1, 1.9, 3.3])));
 
 // ---------------------------------------------------------------- 広い範囲

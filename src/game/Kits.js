@@ -43,7 +43,7 @@ export const KITS = {
   gnat: { gun: E.BURST, fits: [E.AIRSTEP, E.STREAMER] },
   mite: { gun: E.BUBBLE, taps: 2, fits: [E.SKATE, E.CREST], range: CONTACT },
   spark: { gun: E.CHAIN, taps: 2, fits: [E.AIRCHARGE, E.BEACON] },
-  tick: { gun: E.TIMEBOMB, fits: [E.QUICKDASH, E.BEACON], habit: 'steady' },
+  tick: { gun: E.TIMEBOMB, fits: [E.QUICKDASH, E.BEACON], range: CLOSE, habit: 'steady' },
   quill: { gun: E.NEEDLE, fits: [E.GIANTKILLER, E.STREAMER] },
   pico: { gun: E.MAGNUM, fits: [E.QUICKDRAW, E.CREST] },
   sprite: { gun: E.BITS, fits: [E.AIRSTEP, E.AURA] },
@@ -62,12 +62,12 @@ export const KITS = {
   grunt: { gun: E.NAPALM, taps: 2, fits: [E.STARTER, E.SMOKER] },
   rook: { gun: E.MAGNUM, lead: E.WALL, fits: [E.EDGEGUARD, E.LAMP] },
   sabre: { gun: E.BLADE, lead: E.PARRY, fits: [E.STREAK, E.CREST] },
-  kage: { gun: E.TIMEBOMB, lead: E.WARP, fits: [E.BACKSTAB, E.SMOKER], habit: 'steady' },
+  kage: { gun: E.TIMEBOMB, lead: E.WARP, fits: [E.BACKSTAB, E.SMOKER], range: CLOSE, habit: 'steady' },
   kite: { gun: E.SPLITTER, taps: 2, fits: [E.AIRCHARGE, E.STREAMER], range: CLOSE },
   swift: { gun: E.CHAKRAM, fits: [E.SPRINT, E.CREST] },
   ranger: { gun: E.SNIPER, fits: [E.LONGBARREL, E.BEACON] },
   warden: { gun: E.CHAIN, taps: 2, lead: E.REPULSE, fits: [E.PAYBACK, E.BEACON] },
-  mason: { gun: E.ROLLER, taps: 2, fits: [E.STOMP, E.LAMP], habit: 'steady' },
+  mason: { gun: E.ROLLER, fits: [E.STOMP, E.LAMP], range: CLOSE, habit: 'steady' },
   mercy: { gun: E.ORBITAL, fits: [E.SIPHON, E.AURA], range: CLOSE },
   jolt: { gun: E.DRAIN, fits: [E.CONVERTER, E.AURA] },
   hoplite: { gun: E.SPREAD, fits: [E.FRONTGUARD, E.CREST], range: CLOSE },
@@ -77,7 +77,7 @@ export const KITS = {
 
   // ---- medium
   biped: { gun: E.BURST, lead: E.EMP, fits: [E.JUSTDODGE, E.QUICKDRAW, E.HATCH, E.AURA] },
-  multileg: { gun: E.ROLLER, taps: 2, fits: [E.ABSORBER, E.EDGEGUARD, E.LAMP], habit: 'steady' },
+  multileg: { gun: E.ROLLER, fits: [E.ABSORBER, E.EDGEGUARD, E.LAMP], range: CLOSE, habit: 'steady' },
   bits: { gun: E.BITS, fits: [E.OVERCLOCK, E.QUICKCHARGE, E.SHIVER, E.AURA] },
   lance: {
     gun: E.LANCE, fits: [E.LONGDASH, E.OVERBOOST, E.STREAMER], style: 'rusher', range: CONTACT, habit: 'steady',
@@ -112,9 +112,9 @@ export const KITS = {
   boxer: { gun: E.HAMMER, fits: [E.COUNTERSTEP, E.CREST], range: CONTACT, habit: 'closer' },
   oracle: { gun: E.ORBITAL, fits: [E.SOLAR, E.BEACON], range: MID, habit: 'steady' },
   trident: { gun: E.WHIP, fits: [E.DIVER, E.STREAMER], style: 'rusher', range: CONTACT },
-  panzer: { gun: E.ROLLER, taps: 2, fits: [E.BALLAST, E.SMOKER] },
+  panzer: { gun: E.ROLLER, fits: [E.BALLAST, E.SMOKER] },
   falcon: { gun: E.CHAIN, taps: 2, fits: [E.CRUISER, E.STREAMER], range: CLOSE },
-  helix: { gun: E.TIMEBOMB, taps: 2, fits: [E.HIEXPLOSIVE, E.LAMP] },
+  helix: { gun: E.TIMEBOMB, fits: [E.HIEXPLOSIVE, E.LAMP] },
 
   // ---- large
   anvil: {
@@ -139,12 +139,12 @@ export const KITS = {
   arsenal: { gun: E.BARRAGE, taps: 2, fits: [E.EXTRAMAG, E.HIEXPLOSIVE, E.STABILIZER, E.BEACON], range: CLOSE },
   shogun: { gun: E.SPLITTER, lead: E.PARRY, fits: [E.PHOENIX, E.STREAK, E.FLANKGUARD, E.STREAMER] },
   sentinel: { gun: E.CHARGE, fits: [E.FLANKGUARD, E.AUTOBARRIER, E.QUICKCHARGE, E.AURA], range: MID },
-  atlas: { gun: E.GRENADE, fits: [E.STABILIZER, E.HEAVYROUND, E.BRACER, E.SMOKER], range: MID },
-  archon: { gun: E.TIMEBOMB, taps: 2, fits: [E.SOLAR, E.CONVERTER, E.AIRBRAKE, E.AURA] },
+  atlas: { gun: E.GRENADE, fits: [E.STABILIZER, E.HEAVYROUND, E.BRACER, E.SMOKER], range: CLOSE },
+  archon: { gun: E.TIMEBOMB, fits: [E.SOLAR, E.CONVERTER, E.AIRBRAKE, E.AURA] },
   juggernaut: {
     gun: E.RAILCANNON, fits: [E.BULKHEAD, E.EXTRAMAG, E.LONGBARREL, E.LAMP], range: MID, habit: 'planted',
   },
-  condor: { gun: E.TIMEBOMB, taps: 2, fits: [E.GLIDER, E.AIRBRAKE, E.BLASTGUARD, E.SMOKER] },
+  condor: { gun: E.TIMEBOMB, fits: [E.GLIDER, E.AIRBRAKE, E.BLASTGUARD, E.SMOKER] },
 
   // ---- huge
   colossus: {

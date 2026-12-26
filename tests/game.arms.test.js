@@ -239,6 +239,49 @@ describe('what each of them is for', () => {
     expect(when[0] / 60).toBeLessThan(3.2);
   });
 
+  /** One time bomb at somebody, who gets out from under it at step `dash`. */
+  const ticking = (dash = null) => {
+    const world = testWorld();
+    const foe = foeAt(20, world);
+    const { on } = fight('timebomb', [foe], {
+      world,
+      secs: 4,
+      each: ({ i }) => {
+        if (dash === null || i < dash) return;
+        if (i === dash) foe.body.dashFlash = 1;
+        foe.position.x = Math.min(14, (i - dash) * 0.7);
+      },
+    });
+    return { foe, on: on(foe) };
+  };
+
+  it('a time bomb that is shaken off goes off there and then, for less', () => {
+    const stood = ticking();
+    const left = ticking(90);
+    expect(lost(stood.foe)).toBeGreaterThan(55);
+    // It has got away from most of it, and not from all of it.
+    expect(lost(left.foe)).toBeGreaterThan(8);
+    expect(lost(left.foe)).toBeLessThan(lost(stood.foe) * 0.75);
+    expect(left.on[0].i, 'well before its time').toBeLessThan(90 + 15);
+  });
+
+  it('a rolling one and a napalm go off beside somebody they would have gone past', () => {
+    for (const type of ['roller', 'napalm']) {
+      const world = testWorld();
+      const foe = foeAt(20, world, { x: 4.5 });
+      const me = armed(type, world);
+      const p = new Projectiles(new THREE.Scene(), world, { max: 32 });
+      const at = V(0, me.position.y, 40);
+      for (let i = 0; i < 90; i++) {
+        // Thrown straight on, at nobody, and they are standing off to one side.
+        me.weapons.update({ firing: i === 0, fired: i === 0, projectiles: p, targets: [foe], lockTarget: null, aimPoint: at }, DT);
+        p.update(DT, [me, foe]);
+        if (lost(foe) > 0) break;
+      }
+      expect(lost(foe), type).toBeGreaterThan(8);
+    }
+  });
+
   it('a wall stops theirs and lets ours by', () => {
     const world = testWorld();
     const me = armed(['wall', 'beam'], world);

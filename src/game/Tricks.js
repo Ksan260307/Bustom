@@ -695,10 +695,22 @@ export const TRICKS = {
 
   napalm: {
     struck: (pool, s, t, at) => { alight(pool, s, at); return true; },
-    landed: (pool, s, at, from) => { alight(pool, s, from); return true; },
+    // It bursts as it lands, or beside somebody it would have gone past, and
+    // then it burns. Without the burst, somebody who went straight through had
+    // been singed.
+    landed(pool, s, at, from, what, targets) {
+      around(pool, s, from, s.spec.wide, s.damage, targets);
+      alight(pool, s, from);
+      return true;
+    },
     step(pool, s, dt, targets) {
-      if (s.stage === 0) return false;
       const at = s.mesh.position;
+      if (s.stage === 0) {
+        if (!pool._passing(s, at, targets, s.spec.fuse)) return false;
+        around(pool, s, at, s.spec.wide, s.damage, targets);
+        alight(pool, s, at);
+        return true;
+      }
       s.after -= dt;
       if (s.after > 0) return true;
       s.after += 0.25;
@@ -772,12 +784,15 @@ export const TRICKS = {
       s.after -= dt;
       if (s.stage === 1) {
         if (s.target?.alive) stuckAt(s);
-        // Shaken off, and left where they were.
+        // Shaken off, and it goes off there and then. It used to lie where it
+        // was left until its time was up, by when nobody was near it: anybody
+        // with a dash in hand took nothing at all, and an opponent always has.
+        // Getting away from it is worth more than half of it, and not all.
         if (!s.target?.alive || (s.target.body?.dashFlash ?? 0) > 0.9) {
+          s.after = Math.min(s.after, s.spec.shaken);
           s.stage = 2;
           s.on.copy(UP);
           s.target = null;
-          s.mesh.position.y = pool.floorAt(s.mesh.position) + 0.3;
           pool.mark('puff', s.mesh.position, { scale: 1 });
         }
       }
@@ -809,8 +824,11 @@ export const TRICKS = {
       }
       return false;
     },
-    landed(pool, s, at, from, what) {
+    landed(pool, s, at, from, what, targets) {
       if (what === 'floor') {
+        // Going by somebody is near enough. It had to run into them, and
+        // nothing that rolls runs into anybody who is walking.
+        if (pool._passing(s, at, targets)) { s.stage = 9; return true; }
         s.velocity.y = 0;
         // Going at what it was thrown at, along the floor.
         const pace = Math.hypot(s.velocity.x, s.velocity.z);

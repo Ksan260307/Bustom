@@ -1038,13 +1038,13 @@ export class Projectiles {
    * enough to be worth it. On the way past and not on the way in: going off
    * as soon as they were in reach would make a direct hit impossible.
    */
-  _passing(s, p, targets) {
+  _passing(s, p, targets, fuse = s.blast.fuse) {
     let near = Infinity;
     for (const t of targets) {
       if (!t || t === s.owner || !t.alive || sameSide(s.owner, t)) continue;
       near = Math.min(near, p.distanceTo(t.position) - t.radius);
     }
-    const past = near > s.closest && s.closest < s.blast.fuse;
+    const past = near > s.closest && s.closest < fuse;
     s.closest = Math.min(s.closest, near);
     return past;
   }
