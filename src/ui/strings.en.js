@@ -14,11 +14,14 @@
 import { CORE } from './strings/en.core.js';
 import { EDITOR } from './strings/en.editor.js';
 import { EDITOR2 } from './strings/en.editor2.js';
+import { GEAR } from './strings/en.gear.js';
 import { HELP } from './strings/en.help.js';
 import { OPTIONS } from './strings/en.options.js';
+import { PARTS } from './strings/en.parts.js';
 import { SCREENS } from './strings/en.screens.js';
 import { TABLES } from './strings/en.tables.js';
 
 export const EN = {
   ...TABLES, ...CORE, ...EDITOR, ...EDITOR2, ...SCREENS, ...HELP, ...OPTIONS,
+  ...GEAR, ...PARTS,
 };

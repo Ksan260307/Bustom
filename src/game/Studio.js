@@ -54,8 +54,8 @@ export class Studio {
    * Put this machine's portrait on this canvas, now or in its turn.
    *
    * @param {object|(() => object|Promise<object>)} json the machine or its
-   *   document, or how to get either: a list of twenty-four does not have to
-   *   build twenty-four first
+   *   document, or how to get either: a list of forty-four does not have to
+   *   build forty-four first
    * @param {string} [key] what to remember it as; needed if it is not here yet
    */
   request(json, canvas, key = JSON.stringify(json)) {
@@ -91,7 +91,9 @@ export class Studio {
   }
 
   _keep(key, shot) {
-    if (this.kept.size > 80) this.kept.delete(this.kept.keys().next().value);
+    // Every machine and every part there is to choose from: a hundred and
+    // fifty kilobytes each, and scrolled past more often than once.
+    if (this.kept.size > 280) this.kept.delete(this.kept.keys().next().value);
     this.kept.set(key, shot);
   }
 
@@ -125,9 +127,10 @@ export class Studio {
 
   /**
    * @param {object|Assembly} json
+   * @param {THREE.Vector3} [from] which side to stand, for more than one of it
    * @returns {ImageData}
    */
-  shoot(json) {
+  shoot(json, from = FROM) {
     this._set();
     const { renderer, scene, camera, key } = this;
     const rig = new Rig(json instanceof Assembly ? json : Assembly.fromJSON(json));
@@ -140,7 +143,7 @@ export class Studio {
     for (const mesh of rig.baked.meshes) box.expandByObject(mesh);
     const mid = box.getCenter(new THREE.Vector3());
     const reach = Math.max(1, box.getSize(_v).length() / 2);
-    camera.position.copy(mid).addScaledVector(FROM, reach * 3);
+    camera.position.copy(mid).addScaledVector(from, reach * 3);
     camera.lookAt(mid);
     camera.updateMatrixWorld(true);
     // As big as it will go: what the corners of it come to, seen from here.
@@ -181,11 +184,11 @@ export class Studio {
     const half2 = THREE.DataUtils.fromHalfFloat;
     for (let y = 0; y < SIZE; y++) {
       for (let x = 0; x < SIZE; x++) {
-        const from = ((SIZE - 1 - y) * SIZE + x) * 4;         // GL counts up from the floor
+        const at = ((SIZE - 1 - y) * SIZE + x) * 4;           // GL counts up from the floor
         const to = (y * SIZE + x) * 4;
-        const a = Math.min(1, half2(raw[from + 3]));
+        const a = Math.min(1, half2(raw[at + 3]));
         if (a <= 0) continue;
-        for (let c = 0; c < 3; c++) shot.data[to + c] = develop(half2(raw[from + c]) / a);
+        for (let c = 0; c < 3; c++) shot.data[to + c] = develop(half2(raw[at + c]) / a);
         shot.data[to + 3] = Math.round(a * 255);
       }
     }

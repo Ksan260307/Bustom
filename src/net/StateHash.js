@@ -88,8 +88,12 @@ export function hashRobot(r, into = new Hasher()) {
   const w = r.weapons;
   if (w) {
     into.u32(w.activeIndex ?? 0);
-    for (const s of w.slots ?? []) into.num(s.ammo).num(s.reloadT).num(s.heat ?? 0).num(s.cool ?? 0);
+    for (const s of w.slots ?? []) {
+      into.num(s.ammo).num(s.reloadT).num(s.heat ?? 0).num(s.wind ?? 0).num(s.pull ?? 0).u32(s.left ?? 0);
+    }
   }
+  // What its plates remember, and what has been done to it. See Gear.js.
+  for (const n of r.gear?.numbers() ?? []) into.num(n);
   return into;
 }
 
@@ -103,7 +107,10 @@ export function hashRobot(r, into = new Hasher()) {
 export function hashProjectiles(pool, into = new Hasher()) {
   for (const s of pool?.pool ?? []) {
     if (!(s.life > 0)) { into.u32(0); continue; }
-    into.num(s.life).vec3(s.mesh?.position).vec3(s.velocity);
+    into.num(s.life).vec3(s.mesh?.position).vec3(s.velocity).num(s.damage ?? 0);
+    // How far through what it does it is: a mine lying there waiting to be live
+    // has neither moved nor changed. See Rounds.js.
+    if (s.act) into.u32(s.stage).num(s.after).u32(s.met.length).num(s.held ?? 0);
   }
   return into;
 }

@@ -192,16 +192,22 @@ export const HELP = {
     'A thigh and a shin chained together still count as one leg.',
   '横にダッシュ以上の速さで流れているときは、': 'Moving sideways faster than a dash, ',
   '歩かずに脚を寝かせて滑ります': 'it stops walking, lays the legs down and slides',
-  '肩・股関節・腰は「効き」と「ずらし」で作る':
-    'Shoulders, hips and waists are made from “Gain” and “Lag”',
+  'まず「動きの型」を選ぶ': 'Pick a way of moving first',
+  '腕と脚の関節は、置いた場所（付け根か、その先か）と「動きの型」から自動で決まります。':
+    'The joints of an arm or a leg are set for you, from where in the limb they are and the way of moving picked. ',
+  '収録機体も同じ表を使っているので、同じ組み方なら同じ動きになります。':
+    'The machines that come with the game read the same table, so the same build moves the same way.',
+  'コアを選ぶと機体全体を、腕や脚を選ぶとその1本（と反対側）をまとめて変えられます。':
+    'With the core selected it changes the whole machine; with a limb selected, that limb and its opposite.',
+  '細かく変えるときは「効き」と「ずらし」': 'And “Gain” and “Lag” for the detail',
   'ボーンの種類は増やさず、どのボーンにも2つの数値を持たせてあります。':
     'Rather than more kinds of bone, every bone carries these two numbers.',
   'その属性の動きをどれだけ取るか。0で固定、1で標準、{0}で大振り':
     'How much of that motion it takes. 0 is locked, 1 is normal, {0} is a full swing',
   '歩調1周のうちいつ動くか。先端側ほど遅らせるとしなります':
     'When in the stride it moves. Delay it further out and the limb whips',
-  'アームボーンを腕の付け根に置き、効きを0.4程度に落とす':
-    'An arm bone at the root of the arm, gain down around 0.4',
+  'アームボーンを腕の付け根に置く。効きを下げると、振りの小さい重い腕になる':
+    'An arm bone at the root of the arm. Turn the gain down for a heavy arm that hardly swings',
   肘: 'Elbow',
   'その先にアームボーンを繋ぐだけ（自動で減衰します）':
     'Just chain another arm bone past it — it falls off on its own',
@@ -209,8 +215,8 @@ export const HELP = {
   膝: 'Knee',
   'その先のレッグボーン。ずらしを少し入れると脛が振れます':
     'The leg bone past it. A little lag and the shin swings',
-  'カスタムボーンで軸「ひねり」、駆動ソース「歩調」':
-    'A custom bone, axis “Twist”, driven by “Stride”',
+  '脚より上に、腕や頭を載せたカスタムボーン。載せるだけで腰として動く':
+    'A custom bone above the legs with the arms or the head on it. That is all it takes',
   '「選んだパーツ」に ': '“Selected part” has one-click ',
   '肩 / 股関節 / しなり / 固定': 'Shoulder / Hip / Whip / Fixed',
   ' のワンクリック設定があります。': ' settings.',
@@ -233,6 +239,10 @@ export const HELP = {
   '何で動かすか': 'What drives it',
   '歩き方だけでなく、戦っている最中の状態でも動かせます。':
     'Not only the walk — anything about the state of a fight can drive a bone.',
+  '床から離れている間だけ動きます。開く傘や翼に':
+    'Only while it is off the floor. For a canopy, or a wing that opens',
+  '進んだ分だけ回ります。大きい車輪ほどゆっくり。波形は「回転」に':
+    'Turns by as much as it has gone, and slower the bigger it is. Set the waveform to spin',
   '歩調 / 速さ': 'Stride / speed',
   '足の運び、地上での速度': 'The step itself, and how fast it is going on the ground',
   'ブースト / 噴射': 'Boost / thrust',
@@ -270,8 +280,6 @@ export const HELP = {
   // ---- equipment
   '装弾{0} / リロード{1}秒': '{0} rounds / {1}s reload',
   '4連撃の合計{0}': '{0} for all four cuts',
-  '1枚': 'one only',
-  '1枚のみ': 'One only',
   '武器（丸いプレート）': 'Weapons — the round plates',
   '複数積んで、テスト中に切り替えて使います。': 'Carry several and switch between them as you fight.',
   'システム（四角いプレート）': 'Systems — the square plates',
@@ -421,4 +429,31 @@ export const HELP = {
   '強さ・数・出てくる機体': 'how strong, how many, and which machines',
   ' ・ 同時{0}機': ' · {0} at once',
   ' ・ {0}ウェーブごとに強化個体': ' · an elite every {0} waves',
+
+  '何枚でも': 'any number',
+  '同じプレートは1機に1枚です。「何枚でも」とあるものだけは、続けて付けられます。':
+    'One of each plate to a machine. The ones marked "any number" are the exception.',
+
+  // ---- ready-made parts
+  'カスタムパーツ {0}種': '{0} custom parts',
+  '頭・腕・翼・武器など、組み上がったパーツを一覧から選んで置けます。「パーツ配置」から開きます。':
+    'Heads, arms, wings, weapons: already built, and chosen from a list. The part tool opens it.',
+  '機体に合わせて自動で決まる。手で選ぶこともできる': 'Set to fit the machine. You can choose it yourself',
+  '色': 'Colour',
+  '機体の色に塗り変わる。もとの色のまま置くこともできる': 'Repainted to match the machine, or left as it came',
+  '頭と武器は前を向き、腕や翼は左右の向きが自動で合う': 'Heads and weapons face forward. Arms and wings turn to suit their side',
+  'パーツ編集で開き、自分用のパーツとして保存できる': 'Open it on the part bench and save one of your own',
+  '置いたあとは普通のブロックやボーンです。ばらばらにして使っても構いません。':
+    'Once on, it is ordinary blocks and bones. Take it apart if you like.',
+  '編集画面の「武器一覧」「装備一覧」からも、種類や言葉で探せます。':
+    'The Weapons and Plates lists on the bench can be searched by kind or by word.',
+
+  // ---- what an opponent has on
+  '敵の装備': 'What they carry',
+  '敵は機体ごとに2通りの装備を持っています。{0}ウェーブ目から、いつもと違う武器とプレートを付けた機体が混ざり始め、後半ほど増えます。':
+    'Each of them has two sets of kit. From wave {0} some turn up with their other weapon and other plates, and more do as the run goes on.',
+  '違う装備の機体は、': 'You can tell those by the ',
+  '光や煙の飾り': 'light or smoke',
+  'を付けているので見分けられます。強化個体は必ずこちらで来ます。': ' on them. An elite always has its other set.',
+  'ロックオンすると、円の右に持っている武器の名前が出ます。': 'Lock on, and the name of the weapon it is holding is to the right of the ring.',
 };

@@ -22,6 +22,8 @@ import { hashFight } from '../net/StateHash.js';
 import { Recorder } from './Replay.js';
 import { ARENA_AIR } from './Kit.js';
 import { Match, ROUND } from './Match.js';
+import { KITS, buildKey, outfit, readKey } from './Kits.js';
+import { OPPONENTS } from './SoloRun.js';
 
 // ============================================================
 //  Debug field : flat plane, one player machine, three opponents.
@@ -92,6 +94,14 @@ const LOCK_GRACE = 0.4;
 
 /** Seconds of the fight between one machine built ahead of time and the next. */
 const BUILD_GAP = 0.2;
+/**
+ * How many machines are kept standing by once they are off the field.
+ *
+ * One a kind was forty-three by the end of an evening. With two sets each it
+ * was eighty-five and still going up, at a megabyte and a half of shapes
+ * apiece, most of them for a wave that was over an hour ago.
+ */
+const SHELF = 40;
 
 /**
  * The actions that take the three offers between waves.
@@ -114,7 +124,7 @@ const POSE_NEAR = 26;
 const POSE_FAR = 55;
 
 /** Damage in one go that is as hard as a hit is made to feel. */
-const HEAVY_BLOW = 55;
+const HEAVY_BLOW = 42;
 
 /** The colour of what comes off a machine when it is hit. Asked for once. */
 function armourOf(robot) {
@@ -833,18 +843,30 @@ export class FieldScene {
    * Counted against every machine there already is. The wave being cleared
    * away will be on the shelf by the time this one is wanted.
    *
-   * @param {string[]} presets one entry per machine, repeats included
+   * @param {string[]} keys one entry per machine, repeats included. See
+   *   `buildKey` in Kits.js: which machine, and which of its two sets.
    */
-  prepare(presets) {
+  prepare(keys) {
     const have = [...this.retired, ...this.enemies].map((e) => e.presetKey);
-    this._toBuild = presets.filter((preset) => {
-      const at = have.indexOf(preset);
+    this._toBuild = keys.filter((key) => {
+      const at = have.indexOf(key);
       if (at < 0) return true;
       have.splice(at, 1);
       return false;
     });
     this._buildAt = this.time + BUILD_GAP;
+    this._clearShelf(keys);
     return this;
+  }
+
+  /** Whatever has been on the shelf longest and is not wanted goes. */
+  _clearShelf(wanted = []) {
+    const over = this.retired.length - SHELF;
+    if (over <= 0) return;
+    const gone = new Set(this.retired.filter((e) => !wanted.includes(e.presetKey)).slice(0, over));
+    this.retired = this.retired.filter((e) => !gone.has(e));
+    this.ais = this.ais.filter((a) => !gone.has(a.robot));
+    for (const e of gone) e.dispose();
   }
 
   /**
@@ -865,13 +887,15 @@ export class FieldScene {
   }
 
   /** Put one together. Where it stands and how hard it is comes later. */
-  _makeEnemy(preset) {
+  _makeEnemy(key) {
+    const { preset, kit } = readKey(key);
     const asm = PRESETS[preset].build();
+    if (kit) outfit(asm, OPPONENTS.find((o) => o.preset === preset).gun, KITS[preset]);
     asm.name = `EN-${preset.toUpperCase()}`;
     const bot = new Robot(asm, this.world, { name: asm.name, random: this.random });
     // Tagged with what it was built from, so the next wave can reuse it
     // rather than build a second machine of exactly the same kind.
-    bot.presetKey = preset;
+    bot.presetKey = key;
     this.scene.add(bot.object3D);
     this.ais.push(new SimpleAI(bot));
     return bot;
@@ -888,23 +912,25 @@ export class FieldScene {
   spawnEnemy({
     preset = 'biped', style = 'orbit', range = 24, toughness = 1,
     aggression = 1, habit = 'steady', ace = false, at = null, hitting = 1,
-    gun = null,
+    gun = null, lead = null, taps = 1, kit = false,
   } = {}) {
-    const shelved = this.retired.findIndex((e) => e.presetKey === preset);
+    const key = buildKey({ preset, kit });
+    const shelved = this.retired.findIndex((e) => e.presetKey === key);
     let bot = shelved >= 0 ? this.retired.splice(shelved, 1)[0] : null;
     if (!bot) {
-      bot = this._makeEnemy(preset);
+      bot = this._makeEnemy(key);
       // Wanted before its turn came. Not twice.
-      const queued = this._toBuild.indexOf(preset);
+      const queued = this._toBuild.indexOf(key);
       if (queued >= 0) this._toBuild.splice(queued, 1);
     }
     this.enemies.push(bot);
-    // Asked for by name. Nothing in `SimpleAI` ever changes weapon, so this is
-    // what it fights the whole wave with, and "whichever plate comes first"
-    // moves every time somebody rebuilds the preset. See OPPONENTS.
-    bot.weapons.select(Math.max(0, bot.weapons.slots.findIndex((s) => s.type === gun)));
     const ai = this.ais.find((a) => a.robot === bot);
     if (ai) {
+      // Asked for by name. This is what it fights the whole wave with, and
+      // "whichever plate comes first" moves every time somebody rebuilds the
+      // preset. See OPPONENTS, and Kits.js for the few that have two.
+      const rack = (type) => bot.weapons.slots.findIndex((s) => s.type === type);
+      ai.arm(rack(gun), lead ? rack(lead) : -1, taps);
       ai.style = style;
       ai.preferredRange = range;
       ai.aggression = clamp01(aggression);
@@ -1447,6 +1473,8 @@ export class FieldScene {
     // Planted while a beam is lit — see Robot.syncBrace. Done before the
     // weapons run, so the brace and the beam belong to the same step.
     p.syncBrace?.(dt);
+    p.gear?.act({ projectiles: this.projectiles, targets, lockTarget: hold.lock?.robot ?? null }, dt);
+    if (!p.alive) return;
     p.weapons.update({
       firing: input.isDown('fire'),
       aimPoint: hold.lock && p.body.assist.hasTarget ? p.body.assist.aimPoint : null,
@@ -1456,6 +1484,10 @@ export class FieldScene {
       effects: this.effects,
       feedback: this.feedback,
     }, dt);
+    if (p.weapons.kick > 0) {
+      if (p === this.player) this.cameraRig.recoil(p.weapons.kickDir, 0.05 + p.weapons.kick * 0.5);
+      p.weapons.kick = 0;
+    }
 
     if (!p.weapons.hasWeapons) this._fireDefault(p, hold, input, dt);
   }
@@ -1944,7 +1976,10 @@ export class FieldScene {
       const body = robot.body;
       _v.copy(robot.velocity); _v.y = 0;
       const speed = _v.length();
-      if (body.env.grounded < 0.6 || speed < DUST_MIN_SPEED) {
+      // It is feet that do it. A fighter going by at head height was dragging
+      // a cloud along the floor underneath it, the whole way.
+      const walks = (robot.rig.limbs.length > 0 || robot.animator?.wheels) && !body.floating;
+      if (!walks || body.env.grounded < 0.6 || speed < DUST_MIN_SPEED) {
         this._dustBank.set(robot, 0);
         continue;
       }
@@ -1998,12 +2033,15 @@ export class FieldScene {
       if (power <= 0) continue;
       _v.copy(robot.position);
       _v.y -= robot.body.rideHeight ?? 0;
-      this.effects.landing(_v, {
-        // Wide as the machine's stance, not as its body: the ring is the
-        // floor answering the feet, and the feet are not under the chest.
-        scale: Math.max(1.2, (robot.hitRadius ?? 1) * 2.2),
-        power,
-      });
+      // Caught by what is holding it up, and a long way off the floor.
+      if (!robot.body.floating) {
+        this.effects.landing(_v, {
+          // Wide as the machine's stance, not as its body: the ring is the
+          // floor answering the feet, and the feet are not under the chest.
+          scale: Math.max(1.2, (robot.hitRadius ?? 1) * 2.2),
+          power,
+        });
+      }
       // A landing you can feel is a landing that shook something.
       if (robot === this.player) {
         this.hitPulse = Math.max(this.hitPulse, power * 0.45);
@@ -2171,7 +2209,7 @@ export class FieldScene {
       // that carried it.
       if (hit.blast) {
         this.debris.blast?.(hit.position, hit.blast * 0.45);
-        this.effects.fireball(hit.position, { scale: hit.blast * 0.42 });
+        this.effects.fireball(hit.position, { scale: hit.blast * 0.42, color: hit.tint ?? undefined });
         this.hitPulse = Math.max(this.hitPulse, 0.5);
         this.feedback.boom?.(0.45);
       } else {
@@ -2182,8 +2220,8 @@ export class FieldScene {
         const weight = clamp01(hit.damage / 40);
         this.effects.impact(hit.position, hit.dir, {
           color: hit.color ?? 0xffffff,
-          scale: (hit.robot ? 0.8 : 0.55) + weight * 1.2,
-          life: hit.robot ? 0.26 : 0.18,
+          scale: (hit.robot ? 1.15 : 0.8) + weight * 1.9,
+          life: hit.robot ? 0.3 : 0.2,
           type: hit.type,
           barrier: hit.robot?.shield?.color ?? null,
           armour: hit.robot ? armourOf(hit.robot) : null,
@@ -2193,6 +2231,14 @@ export class FieldScene {
         // floor is already saying so with sparks, and forty of them a second
         // off a gatling is a hiss.
         if (hit.robot) this.feedback.hit?.(weight, hit.robot !== this.player);
+      }
+    }
+    // And what rounds have done that was not hitting anything.
+    for (const m of this.projectiles.marks) {
+      this.effects.mark(m);
+      if (m.kind === 'pillar') {
+        this.feedback.boom?.(0.6);
+        this.hitPulse = Math.max(this.hitPulse, 0.4);
       }
     }
     // All of it together: a shotgun is one shot, however many of it landed.
@@ -2255,6 +2301,12 @@ export class FieldScene {
     const tel = p.body.telemetry();
     const avoid = p.body.env.contact;
     const orbiting = this.input.isDown('camera');
+    // It is somewhere else, and so is the camera: a cut. Flown there it goes
+    // through whoever is in between and comes round them upside down.
+    const blinks = p.body.blinks ?? 0;
+    if (blinks !== this._blinks && this._blinkBody === p.body) this.cameraRig.snap(p.position, p.body.forward);
+    this._blinks = blinks;
+    this._blinkBody = p.body;
     this.cameraRig.orbitBy(this.input.cameraLook.yaw, this.input.cameraLook.pitch);
     this.cameraRig.zoomBy(this.input.zoomDelta * ZOOM_PER_WHEEL_UNIT);
     this.cameraRig.update({
@@ -2309,7 +2361,7 @@ export class FieldScene {
     }
     this.effects.faceCamera(this.camera);
     this.effects.draw();
-    this.projectiles.draw();
+    this.projectiles.draw(this._machines());
     this.wake.update(this._machines(), dt);
 
     // ---- feedback

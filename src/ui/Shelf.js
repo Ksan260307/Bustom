@@ -21,6 +21,33 @@ export const SIZE_LABEL = {
 //  together are most of a second.
 // ============================================================
 
+/** The arrows go to the card that is over there, whatever row it is in. */
+export function walkCards(e, list) {
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const from = document.activeElement;
+  if (!way || !from?.classList?.contains('shelfcard')) return;
+  e.preventDefault();
+  const mid = (el) => {
+    const r = el.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  };
+  const [x, y] = mid(from);
+  let best = null;
+  let least = Infinity;
+  for (const card of list.querySelectorAll('.shelfcard')) {
+    const [cx, cy] = mid(card);
+    const along = (cx - x) * way[0] + (cy - y) * way[1];
+    const aside = Math.abs((cx - x) * way[1]) + Math.abs((cy - y) * way[0]);
+    if (along < 4) continue;
+    // Sideways stays in its row.
+    if (way[0] && aside > 4) continue;
+    const far = along + aside * 0.5;
+    if (far < least) { least = far; best = card; }
+  }
+  best?.focus();
+  best?.scrollIntoView?.({ block: 'nearest' });
+}
+
 export class Shelf {
   constructor(app, { onDelete = null } = {}) {
     this.app = app;
@@ -35,7 +62,7 @@ export class Shelf {
           h('div', { class: 'drafthead', id: 'shelfhead' }, t('機体を選ぶ')),
           h('button', { class: 'icon', title: t('閉じる'), onClick: () => this.close() }, '✕')),
         this.list));
-    this.el.addEventListener('keydown', (e) => this._walk(e));
+    this.el.addEventListener('keydown', (e) => walkCards(e, this.list));
   }
 
   get open() { return !this.el.classList.contains('hidden'); }
@@ -96,32 +123,5 @@ export class Shelf {
       // saved" comes back to the shelf, not to the bench.
       onClick: async () => { if (await open()) this.close(); },
     }, picture, h('b', {}, name), h('span', {}, about));
-  }
-
-  /** The arrows go to the card that is over there, whatever row it is in. */
-  _walk(e) {
-    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    const from = document.activeElement;
-    if (!way || !from?.classList?.contains('shelfcard')) return;
-    e.preventDefault();
-    const mid = (el) => {
-      const r = el.getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2];
-    };
-    const [x, y] = mid(from);
-    let best = null;
-    let least = Infinity;
-    for (const card of this.list.querySelectorAll('.shelfcard')) {
-      const [cx, cy] = mid(card);
-      const along = (cx - x) * way[0] + (cy - y) * way[1];
-      const aside = Math.abs((cx - x) * way[1]) + Math.abs((cy - y) * way[0]);
-      if (along < 4) continue;
-      // Sideways stays in its row.
-      if (way[0] && aside > 4) continue;
-      const far = along + aside * 0.5;
-      if (far < least) { least = far; best = card; }
-    }
-    best?.focus();
-    best?.scrollIntoView?.({ block: 'nearest' });
   }
 }

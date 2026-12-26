@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MELEE, STAGGER } from '../core/constants.js';
 import { CUTS, cutAt } from '../anim/Poses.js';
 import { lerp } from '../zmf/math.js';
+import { blow } from './Gear.js';
 
 // ============================================================
 //  Melee : getting there, and the blow.
@@ -21,6 +22,10 @@ import { lerp } from '../zmf/math.js';
 //    frame an elbow was on is one nobody can learn.
 //  - IT CAN BE REFUSED. Cover stops it, a dash the other way breaks off,
 //    being rocked drops it, and whoever it is meant for can dash out of it.
+//  - IT GOES AFTER SOMEBODY ONCE. The first cut runs them down, and the rest
+//    of the four are for whoever is still in front of it. Lost, it used to
+//    find them again a quarter of a second later, and again after that, so
+//    dashing clear of one bought a quarter of a second.
 //  - A CUT IS A ROUND. Four to a blade, and one is spent as the edge goes
 //    through, on something or on nothing. Broken off before that it costs
 //    nothing, because nothing happened. How they come back: WeaponSystem.
@@ -69,6 +74,9 @@ export class Swing {
     this.idle = 0;
     /** Not steering, for this much longer. */
     this.free = 0;
+    /** Whether the one run at somebody that this four has is under way, and over. */
+    this.going = false;
+    this.went = false;
     /** True on the step a cut starts, for whoever makes the noise. */
     this.began = false;
     this.landed.length = 0;
@@ -124,15 +132,21 @@ export class Swing {
     const cut = cutAt(this.t);
     const u = this.t % 1;
     const lands = landsAt(cut);
-    if (u < lands && !this._holds(slot, this.target, keen)) {
-      this.target = this._pick(slot, foes, prefer, keen);
+    if (this.went) {
+      if (this.target && !(this.target.alive && this.gap(slot, this.target) < MELEE.hold)) this.target = null;
+    } else if (u < lands && !this._holds(slot, this.target, keen)) {
+      // Lost on the way, that was it. Nobody to begin with was not.
+      if (this.going) this._lost(); else this.target = this._pick(slot, foes, prefer, keen);
     }
-    if (this.target?.alive && this.free <= 0) this._goIn(slot, this.target, keen, dt);
+    if (this.target?.alive && this.free <= 0) {
+      this.going = true;
+      this._goIn(slot, this.target, keen, dt);
+    }
 
     // Drawn back until it is there, or until that has taken long enough.
     if (u <= cut.wind && this.target && this.free <= 0 && this.waited < MELEE.reach
       && u + dt / cut.seconds > cut.wind
-      && this.gap(slot, this.target) > -slot.span * MELEE.stand * MELEE.arrive) {
+      && this.gap(slot, this.target) > -this.span(slot) * MELEE.stand * MELEE.arrive) {
       this.waited += dt;
       this.t = Math.floor(this.t) + cut.wind;
       return true;
@@ -141,6 +155,7 @@ export class Swing {
     const next = u + dt / cut.seconds;
     if (u < lands && next >= lands) {
       this._land(slot, this.step, foes);
+      if (this.going) this.went = true;
       this.robot.weapons.spend(slot);
     }
     if (next < 1) {
@@ -160,6 +175,13 @@ export class Swing {
     this.began = true;
     this.waited = 0;
     this.tilt = this.robot.body.angular.freeForward.y;
+    if (this.step === 0) { this.going = false; this.went = false; }
+  }
+
+  /** They got away, and there is not another run at them in this four. */
+  _lost() {
+    this.target = null;
+    this.went = true;
   }
 
   /**
@@ -171,8 +193,11 @@ export class Swing {
   gap(slot, t) {
     const at = this.robot.position;
     const flat = Math.hypot(t.position.x - at.x, t.position.z - at.z);
-    return Math.hypot(flat, this._over(t)) - (t.hitRadius ?? t.radius) - slot.span;
+    return Math.hypot(flat, this._over(t)) - (t.hitRadius ?? t.radius) - this.span(slot);
   }
+
+  /** How long it is, with whatever is fitted that makes it longer. */
+  span(slot) { return slot.span * (this.robot.gear?.mods.edge ?? 1); }
 
   /** How far above it something is, past where the two of them overlap. */
   _over(t) {
@@ -240,12 +265,13 @@ export class Swing {
     // Dashed the other way: that is somebody leaving.
     if (body.dashFlash > 0.9 && v.x * _dir.x + v.z * _dir.z < v.length() * 0.2) {
       this.free = 0.4;
+      this._lost();
       return;
     }
     // And dashed out from under it: whoever sees it coming can still not be
     // there. It lands or it does not from wherever that leaves the two of them.
     if ((t.body?.dashFlash ?? 0) > 0.9) {
-      this.free = MELEE.slip;
+      this._lost();
       return;
     }
     // Round to it, and not up at it. How far apart in height the two of them
@@ -259,7 +285,7 @@ export class Swing {
     this.face.setY(this.tilt).multiplyScalar(1000).add(body.position);
 
     const top = Math.max(MELEE.least, body.dashSpeed * MELEE.speed) * (0.6 + 0.4 * keen);
-    const stand = (t.hitRadius ?? t.radius) + slot.span * (1 - MELEE.stand);
+    const stand = (t.hitRadius ?? t.radius) + this.span(slot) * (1 - MELEE.stand);
     const going = t.velocity ?? _still;
     _want.set(0, over, 0).addScaledVector(_dir, flat - stand).divideScalar(0.07);
     // Too close is only eased out of: it is a cut, not a bounce.
@@ -291,8 +317,10 @@ export class Swing {
       _dir.normalize();
       const skin = new THREE.Vector3().copy(t.position)
         .addScaledVector(_dir, -Math.min(flat * 0.8, (t.hitRadius ?? t.radius) * 1.1));
-      const damage = cutDamage(slot.meta.combo, k) * (robot.damageScale ?? 1);
-      t.damage(damage, skin, { type: slot.type, range: flat, dir: _dir, heft: MELEE.heft[k] });
+      const worth = cutDamage(slot.meta.combo, k) * (robot.damageScale ?? 1);
+      const damage = blow(robot, t, worth, skin, {
+        type: slot.type, range: flat, dir: _dir, heft: MELEE.heft[k] * (robot.gear?.mods.heft ?? 1),
+      });
       if (this.landed.length < 8) {
         this.landed.push({
           position: skin, robot: t, damage, dir: _dir.clone(), cut: k, last: k === CUTS.length - 1,

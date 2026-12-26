@@ -10,10 +10,12 @@ import {
   BUDGET, BUDGET_LABEL, VOX_LEVELS,
   BONE_GAIN_MAX, BONE_LAG_MAX, BONE_MOTION_DEFAULT,
   WEAPON_BONE_DEFAULT, BONE_FOLLOW_DEFAULT, CHAIN_FALLOFF_DEFAULT,
+  CORE_TRAIT, isCoreTrait, FIGHTER,
 } from './constants.js';
 import { VoxelBlock } from './VoxelBlock.js';
 import { SHAPE, SHAPE_DEFAULT, isShape, surfaceAlong } from './Shapes.js';
 import { Palette } from './Palette.js';
+import { standing } from './Plates.js';
 import { t } from '../ui/i18n.js';
 
 // ============================================================
@@ -814,6 +816,13 @@ export class Assembly {
     return true;
   }
 
+  /** What kind of machine it is. See CORE_TRAITS. */
+  setCoreTrait(trait) {
+    if (!isCoreTrait(trait) || !this.core || traitOf(this.core) === trait) return false;
+    this.core.trait = trait;
+    return true;
+  }
+
   setBulletColor(id, hex) {
     const part = this.parts.get(id);
     if (!part || part.kind !== 'equip') return false;
@@ -1023,6 +1032,14 @@ export class Assembly {
     const part = this.parts.get(id);
     if (!part || part.kind !== 'bone') return false;
     part.weapon = { ...(part.weapon ?? WEAPON_BONE_DEFAULT), ...patch };
+    return true;
+  }
+
+  /** Change what a custom bone does. */
+  setCustomMotion(id, patch = {}) {
+    const part = this.parts.get(id);
+    if (!part || part.kind !== 'bone') return false;
+    part.custom = { ...(part.custom ?? CUSTOM_DEFAULT), ...patch };
     return true;
   }
 
@@ -1277,6 +1294,9 @@ export class Assembly {
       } else {
         o.size = p.size;
         o.shape = p.shape ?? SHAPE_DEFAULT;
+        // Said only when there is something to say, like everything else that
+        // came along after the first of these was written down.
+        if (p.kind === 'core' && traitOf(p) !== CORE_TRAIT.PLAIN) o.trait = p.trait;
         // A block nobody has carved is stored as "this shape, this colour"
         // rather than as a grid of cells. The grid for a sphere is thousands
         // of runs even before anyone touches it, and writing those out is
@@ -1377,6 +1397,8 @@ export class Assembly {
         // Builds saved before shapes existed are all boxes, which is what
         // they were, so nothing needs re-cutting on load.
         part.shape = isShape(o.shape) ? o.shape : SHAPE_DEFAULT;
+        delete part.trait;
+        if (o.kind === 'core' && isCoreTrait(o.trait)) part.trait = o.trait;
         // Either the cells were written out, or the block was untouched and
         // can simply be cut again from its shape.
         part.vox = o.vox
@@ -1508,6 +1530,9 @@ export function computeStats(assembly, rig = null) {
   // "bolt on more bricks" would beat "design a tougher core".
   const core = assembly.core;
   const coreScale = core ? Math.cbrt(Math.max(1e-4, core.size[0] * core.size[1] * core.size[2])) : 1;
+
+  // A GRAVITY plate says it does not leave the ground, and it wins.
+  const fighter = traitOf(core) === CORE_TRAIT.FIGHTER && !loadout.noFly;
 
   // A solid 1x1x1 block weighs 1.0; carving it out makes it genuinely lighter.
   const mass = Math.max(0.8, solidVolume + boneMass + equipMass);
@@ -1666,8 +1691,14 @@ export function computeStats(assembly, rig = null) {
      */
     ...meshCost(rig),
     ...loadout,
+    fighter,
+    hoverHeight: fighter
+      ? Math.max(loadout.hoverHeight, FIGHTER.hover + extent * FIGHTER.clear) : loadout.hoverHeight,
   };
 }
+
+/** What a core says it is, and "nothing in particular" if it says nothing. */
+export function traitOf(core) { return core?.trait ?? CORE_TRAIT.PLAIN; }
 
 /** Meshes and triangles in a built rig, or zeroes when there is no rig. */
 function meshCost(rig) {
@@ -1711,6 +1742,11 @@ export function summariseEquipment(equips) {
 
   const tankPlates = equips.filter((p) => p.equipType === EQUIP.TANK).length;
   const gravity = gravityPlates > 0;
+  // What the rest of them come to before anything has happened. One of each:
+  // a document with two in it is a document that did not come from here.
+  const fitted = [...new Set(equips.map((p) => p.equipType))].map((k) => EQUIP_META[k])
+    .filter((m) => m?.category === 'system');
+  const always = standing(fitted);
   // Gravity and float are mutually exclusive when fitted, but a build loaded
   // from an older file could still carry both. Gravity is the one that says
   // "you do not leave the ground", so it wins.
@@ -1731,11 +1767,13 @@ export function summariseEquipment(equips) {
      * just means each spend is a smaller share of it — and so is each
      * second of recharging.
      */
-    energyCapacity: 1 + tankPlates * EQUIP_META[EQUIP.TANK].energyBonus,
+    energyCapacity: (1 + tankPlates * EQUIP_META[EQUIP.TANK].energyBonus) * always.tank,
     /** Sustained flight is off while a gravity plate is fitted. */
     noFly: gravity,
     /** Extra durability, as a fraction of base HP. */
-    hpBonus: gravity ? EQUIP_META[EQUIP.GRAVITY].hpBonus : 0,
+    hpBonus: (1 + (gravity ? EQUIP_META[EQUIP.GRAVITY].hpBonus : 0)) * always.hull - 1,
+    /** The plates it has that change it, as their rows. See Plates.js. */
+    fitted: fitted.filter((m) => m.gives || m.during || m.versus || m.shot || m.does),
     floatPlates: Math.min(1, floatPlates),
     circlePlates,
     /** How far off the floor the machine rests. 0 means it stands on it. */

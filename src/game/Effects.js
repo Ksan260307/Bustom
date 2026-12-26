@@ -49,22 +49,53 @@ const DUST_COLOR = 0x9fb0c4;
  * of them: [which sign, how far down the barrel, how wide].
  */
 const MUZZLE_LOOK = {
-  beam: { star: 1.3, spikes: 3, open: 0.2, reach: 2.0, life: 0.15, rings: [[SIGN.RING, 0.7, 1.1]] },
-  gatling: { star: 1.7, spikes: 3, open: 0.3, reach: 1.7, life: 0.06 },
-  shot: { star: 1.1, spikes: 5, open: 0.34, reach: 1.4, life: 0.09 },
-  spread: { star: 1.1, spikes: 10, open: 0.6, reach: 1.5, life: 0.11 },
-  magnum: { star: 1.3, spikes: 6, open: 0.4, reach: 1.8, life: 0.18, rings: [[SIGN.HEX, 0.6, 1.0]] },
-  sniper: {
-    star: 1.5, spikes: 2, open: 0.05, reach: 4, life: 0.26,
-    rings: [[SIGN.RING, 0.8, 1.0], [SIGN.RING, 2.2, 0.75], [SIGN.RING, 3.8, 0.5]],
+  beam: { star: 3.2, glow: 2.2, spikes: 5, open: 0.2, reach: 3.2, life: 0.15, rings: [[SIGN.RING, 0.9, 1.7]] },
+  gatling: { star: 3.6, glow: 2.6, spikes: 3, open: 0.3, reach: 2.8, life: 0.06 },
+  shot: { star: 3, glow: 2.6, spikes: 8, open: 0.34, reach: 2.4, life: 0.1 },
+  spread: { star: 3, glow: 2.6, spikes: 14, open: 0.6, reach: 2.4, life: 0.12 },
+  magnum: {
+    star: 3.2, glow: 2.8, spikes: 9, open: 0.4, reach: 2.8, life: 0.18,
+    rings: [[SIGN.HEX, 0.7, 1.6], [SIGN.HEX, 1.8, 1.0]],
   },
-  missile: { star: 0.5, spikes: 4, open: 1.1, reach: 0.7, life: 0.1, smoke: 0.5 },
-  grenade: { star: 0.9, spikes: 3, open: 0.4, reach: 1.0, life: 0.12, rings: [[SIGN.RING, 0.4, 0.7]] },
+  sniper: {
+    star: 3.4, glow: 2.6, spikes: 4, open: 0.05, reach: 6, life: 0.26,
+    rings: [[SIGN.RING, 0.8, 1.6], [SIGN.RING, 2.6, 1.15], [SIGN.RING, 4.6, 0.75]],
+  },
+  missile: { star: 1.8, glow: 1.7, spikes: 6, open: 1.1, reach: 1.4, life: 0.12, smoke: 0.9 },
+  grenade: { star: 2.4, glow: 2, spikes: 5, open: 0.4, reach: 1.6, life: 0.13, smoke: 0.6, rings: [[SIGN.RING, 0.5, 1.3]] },
+  laser: {
+    star: 3.6, glow: 3, spikes: 10, open: 0.5, reach: 2.6, life: 0.24,
+    rings: [[SIGN.RING, 0.6, 1.9], [SIGN.RING, 2.6, 1.3]],
+  },
+  charge: {
+    star: 3.8, glow: 3.2, spikes: 9, open: 0.3, reach: 3.4, life: 0.2,
+    rings: [[SIGN.HEX, 0.7, 1.9], [SIGN.RING, 2.2, 1.35]],
+  },
+  pile: {
+    star: 3.4, glow: 3.2, spikes: 14, open: 0.5, reach: 3.6, life: 0.2, smoke: 1.4,
+    rings: [[SIGN.HEX, 0.4, 2.2], [SIGN.HEX, 2, 1.5], [SIGN.HEX, 3.6, 1]],
+  },
+  wave: { star: 2.4, glow: 2.6, spikes: 7, open: 0.8, reach: 2, life: 0.14, smoke: 0.8 },
+  mine: { star: 1.4, glow: 1.4, spikes: 3, open: 0.6, reach: 1.2, life: 0.1, smoke: 0.5 },
+  chakram: { star: 2, glow: 2, spikes: 5, open: 0.5, reach: 2, life: 0.12, rings: [[SIGN.RING, 0.4, 1.6]] },
+  bouncer: { star: 2.6, glow: 2.4, spikes: 7, open: 0.55, reach: 2.2, life: 0.11, rings: [[SIGN.RING, 0.6, 1.2]] },
+  cluster: {
+    star: 2.8, glow: 2.4, spikes: 7, open: 0.4, reach: 2, life: 0.16, smoke: 1.3,
+    rings: [[SIGN.RING, 0.6, 1.7]],
+  },
+  vortex: {
+    star: 2.4, glow: 3, spikes: 6, open: 0.9, reach: 1.8, life: 0.2,
+    rings: [[SIGN.RING, 0.5, 1.4], [SIGN.RING, 1.3, 1.9]],
+  },
+  anchor: { star: 1.8, glow: 1.7, spikes: 5, open: 0.2, reach: 2.6, life: 0.1, smoke: 0.5 },
+  orbital: { star: 2, glow: 2.4, spikes: 0, open: 0.1, reach: 1, life: 0.2, rings: [[SIGN.HEX, 0.1, 1.5]] },
 };
-const PLAIN_MUZZLE = { star: 0.9, spikes: 3, open: 0.3, reach: 1.2, life: 0.075 };
+const PLAIN_MUZZLE = { star: 1.8, glow: 2, spikes: 3, open: 0.3, reach: 2, life: 0.075 };
 
 /** Rounds that arrive with enough behind them to throw a ring. */
-const RINGS_ON_HIT = new Set(['beam', 'magnum', 'sniper']);
+const RINGS_ON_HIT = new Set([
+  'beam', 'magnum', 'sniper', 'laser', 'charge', 'pile', 'chakram', 'orbital',
+]);
 
 /**
  * A soft round blot, white in the middle and transparent at the rim.
@@ -131,7 +162,7 @@ export class Effects {
    * @param {import('./World.js').World} world
    */
   constructor(scene, world, {
-    random = null, sparks = 260, pops = 72, puffs = 48, rings = 6, shadows = 10,
+    random = null, sparks = 420, pops = 128, puffs = 48, rings = 6, shadows = 10,
     glows = 30, marks = 12,
   } = {}) {
     this.scene = scene;
@@ -430,6 +461,18 @@ export class Effects {
     this._pop(SIGN.FLARE, at, {
       from: scale * 0.9, to: scale * 1.9, life: life * 0.7, tint: color, form: 0.6, roll,
     });
+    // It lights up what it went into, for as long as it takes to notice.
+    this._pop(SIGN.GLOW, at, {
+      from: scale * 1.9, to: scale * 1.2, life: 0.1, tint: color, peak: 0.6,
+    });
+    // And past a certain weight it bursts: straight lines out of the middle of
+    // it, all there at once, and stopped.
+    for (let i = 0, burst = Math.min(9, Math.round((scale - 1.6) * 4)); i < burst; i++) {
+      this._scatter(_v2, _dir, 2.6);
+      this._spark(at, _v2.multiplyScalar(scale * this._rand(26, 44)), {
+        life: 0.15, tint: color, width: 0.07 * scale, streak: 0.04, drag: 13, hot: 1,
+      });
+    }
     if (barrier !== null) {
       this._pop(SIGN.HEX, at, {
         from: scale * 0.5, to: scale * 2.1, life: life * 1.5, tint: barrier,
@@ -462,6 +505,68 @@ export class Effects {
         life: life * this._rand(0.7, 1.5), tint: color, width: 0.05 + 0.045 * scale, fall: 9, hot: 0.85,
       });
     }
+    return this;
+  }
+
+  /**
+   * Something a round did that was not hitting anybody: see `mark` in
+   * Weapons.js for who says so, and Rounds.js for when.
+   */
+  mark({ kind, position: at, scale, color, dir }) {
+    const ahead = _dir.copy(dir ?? UP);
+    if (kind === 'dust') {
+      this.dust(at, _v.copy(ahead).multiplyScalar(3), { scale, life: 0.55 });
+      return this;
+    }
+    if (kind === 'puff') {
+      this._pop(SIGN.GLOW, at, { from: scale * 1.6, to: scale * 0.5, life: 0.2, tint: color, peak: 0.6 });
+      this.dust(at, null, { scale, life: 0.4 });
+      return this;
+    }
+    // All of them are a ring at least: across the way it was going.
+    this._pop(SIGN.RING, at, {
+      from: scale * 0.35, to: scale * 1.5, life: 0.26, tint: color, form: 0.2, formTo: 0.03, facing: ahead,
+    });
+    if (kind === 'ring') return this;
+    if (kind === 'pillar') return this._pillar(at, scale, color);
+    this._pop(SIGN.FLARE, at, {
+      from: scale * 1.5, to: scale * 2.6, life: 0.16, tint: color, form: 0.7, roll: this._rand(-0.4, 0.4),
+    });
+    const n = kind === 'burst' ? 16 : 12;
+    for (let i = 0; i < n; i++) {
+      this._scatter(_v2, ahead, kind === 'burst' ? 6 : 1.4);
+      this._spark(at, _v2.multiplyScalar(scale * this._rand(9, 24)), {
+        life: this._rand(0.16, 0.4), tint: i % 3 ? color : 0xffffff, width: 0.07 + scale * 0.045,
+        streak: 0.045, drag: 5, fall: 14, hot: 0.9,
+      });
+    }
+    this.dust(at, _v.copy(ahead).multiplyScalar(2), { scale: scale * 1.1, life: 0.6 });
+    return this;
+  }
+
+  /** Light has come down here from a long way up, `wide` metres to either side. */
+  _pillar(at, wide, color) {
+    this._pop(SIGN.FLARE, _v2.copy(at).setY(at.y + 1), {
+      from: wide * 1.6, to: wide * 3.6, life: 0.24, tint: color, form: 0.8,
+    });
+    _v2.copy(at).setY(at.y + 0.09);
+    for (let i = 0; i < 2; i++) {
+      this._pop(SIGN.RING, _v2, {
+        from: wide * 0.8, to: wide * (2.9 + i), life: 0.36 + i * 0.16, tint: color, form: 0.09, formTo: 0.014,
+        facing: UP, wait: i * 0.05,
+      });
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + this._rand(-0.1, 0.1);
+      const out = this._rand(0.5, 1);
+      _v.set(Math.cos(a) * wide * out, 0.2, Math.sin(a) * wide * out).add(at);
+      _v2.set(Math.cos(a) * this._rand(4, 16), this._rand(14, 46), Math.sin(a) * this._rand(4, 16));
+      this._spark(_v, _v2, {
+        life: this._rand(0.3, 0.7), tint: i % 3 ? color : 0xffffff, width: 0.16, streak: 0.05, drag: 2.6, fall: 26, hot: 0.9,
+      });
+      if (i % 4 === 0) this.dust(_v, _v2.setY(1).multiplyScalar(0.5), { scale: 1.9, life: 0.8 });
+    }
+    this.scorch(at, wide * 0.55);
     return this;
   }
 
@@ -680,6 +785,12 @@ export class Effects {
     _dir.copy(dir ?? FORWARD);
     if (_dir.lengthSq() < 1e-8) _dir.copy(FORWARD);
     _dir.normalize();
+    // Bigger than the gun and round it on every side: more often than not the
+    // gun is behind the machine that is holding it, and what is left to see of
+    // a shot from there is the light of it, coming round the edges.
+    this._pop(SIGN.GLOW, at, {
+      from: scale * look.glow, to: scale * look.glow * 0.6, life: look.life, tint: color, peak: 0.5,
+    });
     this._pop(SIGN.FLARE, at, {
       from: scale * look.star, to: scale * look.star * 0.55, life: look.life, tint: color,
       form: 0.45, roll: this._rand(-0.4, 0.4),
@@ -697,7 +808,7 @@ export class Effects {
     for (let i = 0; i < look.spikes; i++) {
       this._scatter(_v2, _dir, look.open);
       this._spark(at, _v2.multiplyScalar(speed * this._rand(0.6, 1)), {
-        life: look.life, tint: color, width: 0.1 * scale, streak: 0.04, drag: 14, hot: 1,
+        life: look.life, tint: color, width: 0.17 * scale, streak: 0.04, drag: 14, hot: 1,
       });
     }
     if (look.smoke) this.dust(at, null, { scale: look.smoke * scale, life: 0.45 });

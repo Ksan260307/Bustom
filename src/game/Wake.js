@@ -29,16 +29,34 @@ const LENGTH = 22;
  * swing, so they are laid several points to a picture, along the curve.
  */
 const SHEETS = 6;
-const SHEET_STEPS = 3;
-const SHEET_LENGTH = 48;
+/** Straight down goes a quarter of the way round in one: three had corners. */
+const SHEET_STEPS = 9;
+const SHEET_LENGTH = 144;
 
-/** Ghosts standing at once, how long each lasts, and how far apart. */
-const GHOSTS = 5;
-const GHOST_LIFE = 0.3;
-const GHOST_EVERY = 0.045;
+/**
+ * Ghosts standing at once, how long each lasts, and how far apart.
+ *
+ * Far enough that each is a machine. Five of them a step apart were one
+ * smear with thirty joints in it.
+ */
+const GHOSTS = 3;
+const GHOST_LIFE = 0.26;
+const GHOST_EVERY = 0.07;
 
 const _at = new THREE.Vector3();
 const _go = new THREE.Vector3();
+const _tip = new THREE.Vector3();
+const _inv = new THREE.Matrix4();
+const NO_TIPS = [];
+/** Wings there is light for at once, and how finely each picture of one is cut. */
+const TIPS = 8;
+const TIP_STEPS = 3;
+const _arm = new THREE.Vector3();
+const _last = new THREE.Vector3();
+const _dirA = new THREE.Vector3();
+const _dirB = new THREE.Vector3();
+const _whole = new THREE.Quaternion();
+const _part = new THREE.Quaternion();
 
 function ghostMaterial() {
   return new THREE.ShaderMaterial({
@@ -57,7 +75,7 @@ function ghostMaterial() {
       varying vec3 vN; varying vec3 vV;
       void main() {
         float rim = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-        gl_FragColor = vec4(uColor * (0.10 + 1.5 * rim * rim), uOpacity);
+        gl_FragColor = vec4(uColor * 1.7 * smoothstep(0.52, 0.98, rim), uOpacity);
       }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });
@@ -69,15 +87,20 @@ export class Wake {
     this.group.name = 'wake';
     scene.add(this.group);
     this.ghosts = true;
-    this.streaks = Array.from({ length: STREAKS + SHEETS }, (_, i) => {
-      const sheet = i >= STREAKS;
-      const ribbon = new Ribbon(sheet ? SHEET_LENGTH : LENGTH);
+    this.streaks = Array.from({ length: STREAKS + SHEETS + TIPS }, (_, i) => {
+      const wing = i >= STREAKS + SHEETS;
+      const sheet = i >= STREAKS && !wing;
+      const ribbon = new Ribbon(wing ? LENGTH * TIP_STEPS : sheet ? SHEET_LENGTH : LENGTH);
       this.group.add(ribbon.mesh);
-      return { ribbon, sheet, robot: null, node: null, glow: 0, way: 0 };
+      return {
+        ribbon, sheet, wing, robot: null, node: null, glow: 0, way: 0,
+        arm: wing ? new THREE.Vector3() : null, hub: wing ? new THREE.Vector3() : null,
+      };
     });
     this.shades = Array.from({ length: GHOSTS }, () => ({
       mat: ghostMaterial(), meshes: [], life: 0,
     }));
+    this._ends = new WeakMap();
     this._last = new WeakMap();
   }
 
@@ -85,10 +108,43 @@ export class Wake {
     return this.streaks.filter((s) => s.robot).length + this.shades.filter((g) => g.life > 0).length;
   }
 
-  /** Whether a plate is leaving light behind, 0..1. */
+  /** Whether a plate is leaving light behind, 0..1. Or the end of a wing. */
   static lit(robot, node) {
+    if (node.tip) {
+      const { rollLeft, bodyLean } = robot.animator;
+      return Math.min(1, rollLeft * 0.8 + Math.max(0, Math.abs(bodyLean.y) - 0.35));
+    }
     if (node.boostFlare) return robot.body.boostOutput ?? 0;
     return node.bladeGlow ? (robot.weapons.bladeGlow ?? 0) : 0;
+  }
+
+  /**
+   * The two ends of a fighter, furthest out on either side.
+   *
+   * What makes a roll a roll from across a field is two lines going round each
+   * other. Found once, off the machine as it stands: whatever it was built
+   * with out there is its wing.
+   */
+  _tips(robot) {
+    if (!robot.stats?.fighter) return NO_TIPS;
+    let tips = this._ends.get(robot.rig);
+    if (tips) return tips;
+    _inv.copy(robot.object3D.matrixWorld).invert();
+    const best = [null, null];
+    for (const node of robot.rig.nodes.values()) {
+      const { size } = node.part;
+      if (!Array.isArray(size)) continue;
+      for (let i = 0; i < 8; i++) {
+        _tip.set(i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, i & 4 ? 0.5 : -0.5);
+        _tip.set(_tip.x * size[0], _tip.y * size[1], _tip.z * size[2]);
+        const x = _at.copy(_tip).applyMatrix4(node.group.matrixWorld).applyMatrix4(_inv).x;
+        const side = x > 0 ? 0 : 1;
+        if (Math.abs(x) > (best[side]?.x ?? 0.3)) best[side] = { x: Math.abs(x), node, at: _tip.clone() };
+      }
+    }
+    tips = best.filter(Boolean).map((b) => ({ tip: b.at, plate: b.node.group, part: { size: 0.32 } }));
+    this._ends.set(robot.rig, tips);
+    return tips;
   }
 
   update(robots, dt) {
@@ -102,23 +158,28 @@ export class Wake {
     }
     for (const robot of robots) {
       if (!robot.alive || !robot.object3D.visible) continue;
-      let had = this.streaks.filter((s) => s.robot === robot).length;
-      for (const node of robot.rig.equipNodes) {
-        if (had >= EACH) break;
+      let had = this.streaks.filter((s) => s.robot === robot && !s.node.tip).length;
+      for (const node of [...this._tips(robot), ...robot.rig.equipNodes]) {
+        if (had >= EACH && !node.tip) break;
         if (Wake.lit(robot, node) < 0.12) continue;
         if (this.streaks.some((s) => s.robot === robot && s.node === node)) continue;
-        const free = this.streaks.find((s) => !s.robot && s.sheet === !!node.bladeGlow);
+        const free = this.streaks.find((s) => (
+          !s.robot && s.sheet === !!node.bladeGlow && s.wing === !!node.tip));
         if (!free) continue;
         free.robot = robot;
         free.node = node;
         free.glow = 0.05;
         free.way = 0;
         this._place(free);
+        if (free.wing) {
+          free.hub.copy(robot.position);
+          free.arm.subVectors(_at, free.hub);
+        }
         free.ribbon.start(
           _at, robot.rig.energy ?? ENERGY.mine, node.part.size * 0.55,
           node.bladeGlow ? Wake.edge(free, _go) : null,
         );
-        had++;
+        if (!node.tip) had++;
       }
     }
     this._fade(dt);
@@ -128,6 +189,10 @@ export class Wake {
   /** Where this streak leaves from: the plate, or out along the blade. */
   _place(s) {
     const plate = s.node.plate ?? s.node.mesh;
+    if (s.node.tip) {
+      _at.copy(s.node.tip).applyMatrix4(plate.matrixWorld);
+      return;
+    }
     // A blade plate is only the switch. What it lights, and what goes through
     // people, is the block it is on, so the sheet comes off that.
     const edge = s.node.bladeGlow ? s.robot.rig.nodes.get(s.node.part.parent) : null;
@@ -165,11 +230,39 @@ export class Wake {
       s.ribbon.sweep(_at, Wake.edge(s, _go), s.glow * 0.95, SHEET_STEPS);
       return;
     }
+    if (s.wing) { this._round(s); return; }
     const n = at.array.length;
     _go.set(at.array[n - 3], at.array[n - 2], at.array[n - 1]).subVectors(_at, _go);
     // Standing still, the ribbon has no way to face. It keeps the last one.
     if (_go.lengthSq() < 1e-8) _go.fromArray(along.array, n - 3);
     s.ribbon.push(_at, _go, s.glow * 0.95);
+  }
+
+  /**
+   * The end of a wing, since the last picture: round the machine and not
+   * straight across to where it is now. It turns thirty degrees between one
+   * and the next, and a circle of twelve straight lines is a nut.
+   */
+  _round(s) {
+    const hub = s.robot.position;
+    _arm.subVectors(_at, hub);
+    const was = s.arm.length();
+    const now = _arm.length();
+    _dirA.copy(s.arm).divideScalar(Math.max(1e-6, was));
+    _dirB.copy(_arm).divideScalar(Math.max(1e-6, now));
+    _whole.setFromUnitVectors(_dirA, _dirB);
+    _last.copy(s.hub).add(s.arm);
+    for (let i = 1; i <= TIP_STEPS; i++) {
+      const k = i / TIP_STEPS;
+      _part.identity().slerp(_whole, k);
+      _at.copy(_dirA).applyQuaternion(_part).multiplyScalar(was + (now - was) * k)
+        .addScaledVector(s.hub, 1 - k).addScaledVector(hub, k);
+      _go.subVectors(_at, _last);
+      _last.copy(_at);
+      if (_go.lengthSq() > 1e-10) s.ribbon.push(_at, _go, s.glow * 0.95);
+    }
+    s.arm.copy(_arm);
+    s.hub.copy(hub);
   }
 
   _free(s) {
@@ -215,7 +308,7 @@ export class Wake {
       if (g.life <= 0) continue;
       g.life -= dt;
       const k = Math.max(0, g.life / GHOST_LIFE);
-      g.mat.uniforms.uOpacity.value = 0.36 * k * k;
+      g.mat.uniforms.uOpacity.value = 0.42 * k * k;
       if (g.life <= 0) for (const m of g.meshes) m.visible = false;
     }
   }

@@ -4,6 +4,7 @@ import { NO_PERKS, UPGRADES, drawUpgrades, perksOf, tally } from '../src/game/Up
 import {
   OPPONENTS, REACH, SOLO_RULES, SOLO_STAGES, SoloRun, THEMES,
 } from '../src/game/SoloRun.js';
+import { buildKey } from '../src/game/Kits.js';
 import { Projectiles } from '../src/game/Weapons.js';
 import { Robot } from '../src/game/Robot.js';
 import { Random } from '../src/core/Random.js';
@@ -330,7 +331,7 @@ describe('a wave that is about something', () => {
     play(run, () => run.wave === 6);
     for (let i = 0, from = 0; i < 6; i++) {
       const want = f.prepared[i];
-      expect(f.asked.slice(from, from + want.length).map((s) => s.preset), `wave ${i + 1}`)
+      expect(f.asked.slice(from, from + want.length).map(buildKey), `wave ${i + 1}`)
         .toEqual(want);
       from += want.length;
     }

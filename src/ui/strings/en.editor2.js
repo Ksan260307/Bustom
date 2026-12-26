@@ -171,6 +171,8 @@ export const EDITOR2 = {
   全塗り: 'Paint all',
   '削除 {0}個 (Del)': 'Delete {0} (Del)',
   '削除 (Del)': 'Delete (Del)',
+  '特性': 'Trait',
+  'コアの特性': 'Core trait',
   'コアブロックは削除できません。前面 (+Z) が進行方向です。':
     'The core block cannot be deleted. Its front (+Z) is the way the machine faces.',
 
@@ -209,8 +211,7 @@ export const EDITOR2 = {
 
   // ---- ready-made joints
   肩: 'Shoulder',
-  'アームの根元。振りを抑えて、腕全体の付け根らしく':
-    'The arm’s root. Swing held back, the way a shoulder is',
+  'アームの根元。脚と逆に、大きく振る': 'The arm’s root. A full swing, against the legs',
   股関節: 'Hip',
   'レッグの根元。しっかり踏み出す': 'The leg’s root. Takes a full stride',
   しなり: 'Whip',
@@ -218,6 +219,16 @@ export const EDITOR2 = {
     'Follows a beat late — near the tip it whips',
   固定: 'Fixed',
   'まったく動かさない': 'Does not move at all',
+  '曲がる側': 'Bends',
+  '反る側': 'Bends back',
+  '両側おなじ': 'Same both ways',
+  '一つずつ決めた動き。押すと上書きします':
+    'Set one joint at a time. Picking one of these writes over it',
+  '上半身を支える腰。ひねりも前のめりも機体が自分で決める':
+    'What a chest stands on. The machine does the turning and the leaning itself',
+  '腰ひねり': 'Waist twist',
+  翼: 'Wing',
+  'ゆっくり羽ばたき、ブーストで開く': 'Beats slowly, and opens on the boost',
   'ひざ': 'Knee',
   '片方にだけ深く曲がる': 'Bends deep one way only',
   'ひじ': 'Elbow',
@@ -239,6 +250,11 @@ export const EDITOR2 = {
   '重ねる動き': 'Second motion',
   '駆動ソース': 'Driven by',
   腰: 'Waist',
+  '車輪': 'Wheel',
+  '進んだぶんだけ回る。軸を機体の横へ向けて置く':
+    'Turns by as much as it has rolled. Lay the axle across the machine',
+  '傘': 'Canopy',
+  '宙に浮いている間だけ開く': 'Open for as long as it is off the floor',
   '歩調に合わせてひねる': 'Twists with the stride',
   首: 'Neck',
   'ロックオン中だけゆっくり動く': 'Moves slowly, and only while locked on',
@@ -333,4 +349,36 @@ export const EDITOR2 = {
   'タイトル画面に戻る':
     'Back to the title screen',
   '迷ったら、ここから': 'Not sure? Start with one of these',
+
+  // ---- the lists: weapons, plates and ready-made parts
+  '武器一覧': 'Weapons',
+  '装備一覧': 'Plates',
+  '最近使ったもの': 'Used lately',
+  '威力': 'Damage',
+  '弾数': 'Rounds',
+  'リロード': 'Reload',
+  '重さ': 'Weight',
+  'この機体の武器': 'On this machine',
+  '名前や効果で探す': 'Search by name or effect',
+  '「{0}」に合うものはありません': 'Nothing here matches "{0}"',
+  '装備中 ×{0}': 'On it ×{0}',
+  '装備中': 'On it',
+  '武器を選ぶ': 'Choose a weapon',
+  '装備プレートを選ぶ': 'Choose a plate',
+  'カスタムパーツ': 'Custom parts',
+  'カスタムパーツを選ぶ': 'Choose a custom part',
+  'カスタムパーツの一覧': 'Custom parts',
+  '一覧から選んで取り替える': 'Choose another from the list',
+  '取り替える': 'Change',
+
+  // ---- putting a ready-made part on
+  '機体に合わせる': 'To fit the machine',
+  '機体の色に合わせる': 'In the machine\'s colours',
+  'このパーツをパーツ編集で開き、自分用に作り変える': 'Open it on the part bench and make it your own',
+  '作り変える': 'Rework it',
+  '自分で作ったパーツは、右の「パーツ庫」から置けます。': 'Parts you made yourself are in the Parts store, on the right.',
+  'ブロック{0}・ボーン{1}・プレート{2}': '{0} blocks, {1} bones, {2} plates',
+  '置くパーツを一覧から選んでください。': 'Choose a part from the list.',
+  'これ以上は付けられない装備プレートが {0} 枚あり、付いていません':
+    '{0} equipment plate(s) left off: there is no room for more',
 };

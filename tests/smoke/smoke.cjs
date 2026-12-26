@@ -644,6 +644,60 @@ const CHECKS = [
     };
   })()`],
 
+  ['and the ten that do more than fly are fired by ten machines, on screen', `(async () => {
+    const a = window.__blostom;
+    await a.kitReady;
+    a.goTitle();
+    a.setMode('field');
+    const f = a.field;
+    f.enemyFire = true;
+    for (let i = 0; i < 10; i++) f.update(1 / 60);
+    const pairs = {
+      kasa: 'orbital', rota: 'chakram', manus: 'wave', jester: 'bouncer', manta: 'mine',
+      scorpio: 'pile', gemini: 'anchor', hydra: 'vortex', izba: 'cluster', tatsu: 'charge',
+    };
+    const quiet = [];
+    let holes = 0;
+    let frames = 0;
+    const p = f.player;
+    for (const [preset, gun] of Object.entries(pairs)) {
+      f.projectiles.clear();
+      const at = p.position.clone();
+      at.z += gun === 'pile' ? 9 : 22;
+      const bot = f.spawnEnemy({ preset, gun, at, range: 12 });
+      p.hp = p.maxHp;
+      let seen = 0;
+      for (let i = 0; i < 110; i++) {
+        // Held for as long as it takes to fill, and then let go.
+        const firing = gun === 'charge' ? i % 80 < 70 : i % 2 === 0;
+        bot.weapons.update({
+          firing, projectiles: f.projectiles, targets: [p], lockTarget: p, aimPoint: p.position,
+          effects: f.effects, keen: 1,
+        }, 1 / 60);
+        f.update(1 / 60);
+        if (i % 9) continue;
+        f.present(1 / 60);
+        f.render();
+        if (f.projectiles.pool.some((s) => s.life > 0 && s.type === gun)) seen++;
+        const t = f.post.target;
+        const raw = new Uint16Array(t.width * t.height * 4);
+        a.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, raw);
+        for (let k = 0; k < raw.length; k++) if ((raw[k] & 0x7c00) === 0x7c00) holes++;
+        frames++;
+      }
+      if (!seen) quiet.push(gun);
+      f.retireEnemies();
+    }
+    f.projectiles.clear();
+    f.effects.clear();
+    a.goTitle();
+    return {
+      ok: !quiet.length && !holes,
+      note: (10 - quiet.length) + '/10 fired' + (quiet.length ? ' (not ' + quiet + ')' : '')
+        + ', ' + holes + ' bad values in ' + frames + ' frames',
+    };
+  })()`],
+
   ['the offer to restore is a window, and cannot go stale', `(async () => {
     const a = window.__blostom;
     const bar = document.getElementById('draftbar');
@@ -1655,6 +1709,50 @@ const CHECKS = [
     return { ok: armed && now === host.id, note: 'armed ' + armed + ', parent ' + now };
   })()`],
 
+  ['three hundred and fifty things are chosen from one list', `(async () => {
+    const a = window.__blostom;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    a.setMode('edit');
+    a.loadPreset('biped', { ask: false });
+    const cat = a.ui.catalogue;
+    const shown = () => [...cat.list.querySelectorAll('.shelfcard')];
+    // A gun, by a word for it.
+    a.setTool('equip');
+    a.ui.pickPlate('weapon');
+    const guns = shown().length;
+    cat.search.value = 'れーるがん';
+    cat.search.dispatchEvent(new Event('input', { bubbles: true }));
+    const found = shown().length;
+    shown()[0]?.click();
+    const held = a.editor.equipType;
+    a.ui.pickPlate('plate');
+    const plates = shown().length;
+    cat.close();
+    // A part, by its picture, and onto the machine.
+    a.ui.pickPart();
+    const card = shown()[0];
+    let ink = 0;
+    for (let i = 0; i < 40 && !ink; i++) {
+      await wait(100);
+      const cv = card.querySelector('canvas');
+      if (cv.width < 8) continue;
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (let j = 3; j < d.length; j += 64) if (d[j] > 8) ink++;
+    }
+    card.click();
+    const chest = a.assembly.list().find((p) => p.label === 'CHEST');
+    const before = a.assembly.size;
+    a.editor.pendingPlacement = a.editor._planPart(chest.id, chest, 2, [0, chest.size[1] / 2, 0]);
+    const put = a.editor._applyClick();
+    const on = a.assembly.size - before;
+    a.undo();
+    return {
+      ok: guns === 50 && plates === 100 && found === 1 && held === 'railcannon' && ink > 20
+        && !cat.open && put?.length === 1 && on > 3 && a.assembly.size === before,
+      note: [guns, plates, found, held, ink + ' px', on + ' parts put on, ' + (a.assembly.size - before) + ' left after undo'].join(', '),
+    };
+  })()`],
+
   ['the shelf starts with usable parts on it', `(() => {
     const a = window.__blostom;
     const items = a.library.list();
@@ -1887,6 +1985,8 @@ const CHECKS = [
     a.ui.leftScroll.scrollTop = 9999;
     a.setTool('equip');
     const plates = inside(a.ui.equipBox.querySelector('.equipgrid'), a.ui.leftScroll);
+    const cut = Math.round(a.ui.equipBox.querySelector('.equipgrid').getBoundingClientRect().bottom
+      - a.ui.leftScroll.getBoundingClientRect().bottom);
     const tools = a.ui.leftPanel.querySelector('.toolrack').children[0].children;
     const reach = [...tools].every((b) => inside(b, a.ui.leftPanel));
     a.setTool('select');
@@ -1901,7 +2001,7 @@ const CHECKS = [
     return {
       ok: sizes && row && colours && plates && reach && blank.length === 0,
       note: 'size ' + sizes + ', its row in the list ' + row + ', colours ' + colours
-        + ', plates ' + plates + ', every tool ' + reach + ', '
+        + ', plates ' + plates + (plates ? '' : ' (' + cut + ' px out, of ' + a.ui.leftScroll.clientHeight + ')') + ', every tool ' + reach + ', '
         + (a.ui.newShapeButtons.size - blank.length) + '/' + a.ui.newShapeButtons.size + ' shapes drawn',
     };
   })()`],

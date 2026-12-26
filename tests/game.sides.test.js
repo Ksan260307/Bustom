@@ -128,7 +128,8 @@ describe('a beam and a wall', () => {
   it('stops at it, and the wall pays', () => {
     const { pillar, hiding, fire } = scene();
     const hp = hiding.hp;
-    fire(20);
+    // A quarter of a second of that is it gathering.
+    fire(34);
     expect(hiding.hp, 'standing behind a tower is cover').toBe(hp);
     expect(pillar.hp, 'which wears out').toBeLessThan(pillar.maxHp);
   });
@@ -136,7 +137,7 @@ describe('a beam and a wall', () => {
   it('and gets through once it has come down', () => {
     const { pillar, hiding, projectiles, fire } = scene();
     pillar.hp = 1;
-    fire(8);
+    fire(22);
     expect(projectiles.broken, 'and it is known to have fallen').toContain(pillar);
     const hp = hiding.hp;
     fire(8);

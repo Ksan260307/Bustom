@@ -44,6 +44,9 @@ export class AngularDynamics {
     /** 0 = free 3D attitude, 1 = pinned to the horizon. */
     this.horizonWeight = 1;
 
+    /** How much quicker than it is built to be. See ZMFBody `mods`. */
+    this.quick = 1;
+
     this.setStats(stats);
   }
 
@@ -229,7 +232,7 @@ export class AngularDynamics {
     // Slerp rate scales with how far we have to go: small errors settle
     // smoothly, big ones get authority. Never a constant, never a snap.
     const err = this.quaternion.angleTo(_q);
-    const k = clamp01(1 - Math.pow(0.0005, dt * this.turnAuthority * p.layerTurn * (p.snap ?? 1) * (0.45 + clamp01(err) * 0.9)));
+    const k = clamp01(1 - Math.pow(0.0005, dt * this.turnAuthority * this.quick * p.layerTurn * (p.snap ?? 1) * (0.45 + clamp01(err) * 0.9)));
     this.quaternion.slerp(_q, k);
 
     this.forward.set(0, 0, 1).applyQuaternion(this.quaternion);

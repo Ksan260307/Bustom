@@ -2,6 +2,9 @@
 //  BLOSTOM : core constants
 // ============================================================
 
+import { PLATES } from './Plates.js';
+import { ARMS, ARM_VOICES, FIRST_GROUPS, FIRST_LIGHT } from './Arms.js';
+
 /** The nominal block edge, in world units. Parts scale freely around it. */
 export const BLOCK = 1.0;
 
@@ -138,6 +141,9 @@ export const CUSTOM_SOURCES = [
   ['boost', 'ブースト'], ['landing', '着地'],
   ['recoil', '発砲'], ['damage', '被弾'],
   ['hp', '損傷'], ['energy', 'EN残量'], ['weapon', '武器切替'],
+  // Off the floor, for anything that opens on the way down. And a wheel: one
+  // that turns turns by as much as the ground has gone past under it.
+  ['air', '空中'], ['roll', '転がり'],
 ];
 
 /** Default motion for a freshly placed custom bone. */
@@ -240,12 +246,24 @@ export const EQUIP = {
   MAGNUM: 'magnum',
   GRENADE: 'grenade',
   SHIELD: 'shield',
+  CHARGE: 'charge',
+  PILE: 'pile',
+  WAVE: 'wave',
+  MINE: 'mine',
+  CHAKRAM: 'chakram',
+  BOUNCER: 'bouncer',
+  CLUSTER: 'cluster',
+  VORTEX: 'vortex',
+  ANCHOR: 'anchor',
+  ORBITAL: 'orbital',
   BOOST: 'boost',
   TANK: 'tank',
   GRAVITY: 'gravity',
   ROLLING: 'rolling',
   FLOAT: 'float',
   CIRCLE: 'circle',
+  // And the rest of them, by the name they have in their own tables.
+  ...Object.fromEntries([...Object.keys(ARMS), ...Object.keys(PLATES)].map((k) => [k.toUpperCase(), k])),
 };
 
 /** How wide a CIRCLE plate's turning ring can be, in metres. */
@@ -362,8 +380,12 @@ export const EQUIP_META = {
     // rifle is the better gun. Past it the trade is real and it is supposed
     // to hurt. The number did not change; the argument under it was
     // replaced with one that holds.
-    ammo: 5, reload: 1.4, interval: 0.55, auto: false,
-    shots: 1, spread: 0, speed: 112, damage: 26, life: 1.1, radius: 0.14, mass: 0.55,
+    //
+    // And it was the better gun close up as well: 37 a second at eight metres,
+    // where a gatling did 30 and three slugs did 24. The gun for any distance
+    // is not also the gun for this one, so it is empty for longer.
+    ammo: 5, reload: 1.8, interval: 0.55, auto: false,
+    shots: 1, spread: 0, speed: 130, damage: 26, life: 0.95, radius: 0.14, mass: 0.55,
     lead: 0.95,   // aimed, and fast enough that the dodge is tight
     shape: 'beam', streak: 6,
     blurb: '長く細い一線を撃つビームライフル。連射は効かない',
@@ -381,7 +403,7 @@ export const EQUIP_META = {
     // for it. A gun whose whole idea is holding the trigger down should not
     // be the worst gun for holding the trigger down.
     ammo: 30, reload: 2, interval: 0.07, auto: true,
-    shots: 1, spread: 0.022, speed: 88, damage: 4.4, life: 1.9, radius: 0.13, mass: 0.7,
+    shots: 1, spread: 0.022, speed: 88, damage: 4.8, life: 1.9, radius: 0.13, mass: 0.7,
     /*
      * Small rounds, and they do not carry.
      *
@@ -396,7 +418,7 @@ export const EQUIP_META = {
      */
     rangeGain: { near: 30, far: 150, min: 1.0, max: 0.55 },
     lead: 0.95,   // a stream: what it needs is to be pointed right
-    blurb: '押しっぱなしで連射。近いほど効く。30発でリロード3秒',
+    blurb: '押しっぱなしで連射。近いほど効く。30発でリロード2秒',
   },
   [EQUIP.SHOT]: {
     label: 'ショット', en: 'SHOT', category: 'weapon', plate: 0x2b3a49, accent: 0xff9f5c,
@@ -405,8 +427,15 @@ export const EQUIP_META = {
     // throughput and a slightly narrower cone, which is not a niche — so
     // the cone came in and the pellets got heavier. Three aimed slugs at
     // middle distance, against nine thrown ones up close.
+    //
+    // `spread` is between one slug and the NEXT, and it was set as though it
+    // were the whole fan. At twenty metres the outer two went past two metres
+    // either side of whoever the middle one hit, standing still: one slug in
+    // three, from the distance it is for. Now all three land there, and past
+    // it they open far enough that sidestepping the middle one is not enough.
+    // And half as fast again, or the middle distance is where they miss.
     ammo: 6, reload: 3.0, interval: 0.42, auto: false,
-    shots: 3, spread: 0.10, speed: 62, damage: 11, life: 1.9, radius: 0.2, mass: 0.65,
+    shots: 3, spread: 0.035, speed: 88, damage: 10, life: 1.35, radius: 0.2, mass: 0.65,
     /*
      * Slugs, so they fall off — gently, and over a distance the cone is
      * still tight enough to land all three across.
@@ -466,14 +495,25 @@ export const EQUIP_META = {
     // and a rack where two plates cannot be told from a distance because
     // of a decision nobody wrote down is worse than a consistent one.
     colorable: true, bullet: 0xe8e2ff,
-    // Five small ones thrown wide, each homing back in: the spread is what
-    // makes a salvo read as a salvo rather than one fat round.
+    // Five small ones thrown wide, each coming round once: the spread is
+    // what makes a salvo read as a salvo rather than one fat round.
     ammo: 2, reload: 2.2, interval: 0.6, auto: false,
-    shots: 5, spread: 0.34, speed: 30, damage: 13, life: 6, radius: 0.17, mass: 1.2,
-    lead: 0.85,   // it homes; being roughly right is enough
-    turn: 2.6,                     // homing authority, rad/s
+    //
+    // Thirteen each made this the best gun or the second best at every
+    // distance there is, against anything, without being pointed. What it is
+    // for is not having to aim, and that is what the other three went on.
+    shots: 5, spread: 0.34, speed: 36, damage: 9, life: 6, radius: 0.17, mass: 1.2,
+    lead: 0.9,   // where it turns to, and it only turns the once
+    /*
+     * One turn. Out wide at `speed` until there are `run` metres of it left,
+     * and for `least` seconds whatever there is; round at `turn` radians a second,
+     * each of them `ripple` seconds after the one before; and then straight
+     * on at `home.speed`. See `_turnOnce` in Weapons.js.
+     */
+    turn: 9,
+    home: { least: 0.38, run: 18, ripple: 0.05, speed: 75 },
     shape: 'missile', trail: 0xffffff, scatter: 0.55,
-    blurb: '小型ミサイルを5発ばらまく。白い航跡を引いて追尾する',
+    blurb: '小型ミサイルを5発ばらまく。敵へ一度だけ鋭く曲がり、あとは加速してまっすぐ飛ぶ',
   },
   [EQUIP.SNIPER]: {
     label: 'スナイパー', en: 'SNIPER', category: 'weapon', plate: 0x2b3a49, accent: 0x7fffd8,
@@ -573,30 +613,69 @@ export const EQUIP_META = {
   [EQUIP.LASER]: {
     label: 'レーザー', en: 'LASER', category: 'weapon', plate: 0x2b3a49, accent: 0xff2fa8,
     colorable: true, bullet: 0xff2fa8,
-    // No magazine: it burns a charge while held, and needs to cool down.
-    ammo: 0, reload: 1.8, interval: 0, auto: true,
-    beam: { dps: 64, range: 90, width: 0.55, drain: 0.34 },
+    /*
+     * One shot, and the shot is a beam: a breath to gather, a second of it
+     * burning, and then it has to cool.
+     *
+     * It was a hose, held for three seconds at a time, and it did not hit
+     * anything. Measured, locked on, against a machine that did nothing but
+     * walk sideways: on the target one frame in fifteen. It was being pointed
+     * where a ROUND would have met it (see `WeaponSystem.muzzle`), and light
+     * does not take any time to get there. Pointed properly it would have
+     * been the opposite: a line that never leaves you, for as long as
+     * somebody holds a button.
+     *
+     * So it comes round only so fast: `turn` radians a second at the gun, and
+     * `sweep` metres a second at the far end. Walking, weaving and hopping do
+     * not beat that, from any distance. A dash as it goes off does, and takes
+     * half of it or better.
+     *
+     * A whole one is 120. It was let off again after 1.8 seconds, by itself,
+     * for as long as the trigger was down: 43 a second at any distance, more
+     * than anything else that reaches, for holding a button. So it takes
+     * longer to cool and every one of them is a press.
+     *
+     * `drain` is one over how long it burns, `tick` how often it bites, and
+     * `width` half of how wide it really is, to the eye and to the armour.
+     */
+    ammo: 0, reload: 2.6, interval: 0, auto: false,
+    beam: { dps: 120, range: 90, width: 1.25, drain: 1, charge: 0.22, tick: 0.1, turn: 0.7, sweep: 18 },
     speed: 0, mass: 1.35,
-    blurb: '押している間、太いレーザーを撃ち続ける。撃ち続けると過熱する',
+    blurb: '一瞬溜めて、太いビームを1秒照射する。歩く敵は追いきるが、ダッシュには振り切られる',
   },
   [EQUIP.SPREAD]: {
     label: 'スプレッド', en: 'SPREAD', category: 'weapon', plate: 0x2b3a49, accent: 0xfff3a8,
     colorable: true, bullet: 0xfff3a8,
-    // The highest sustained damage in the game, so it pays for it in
-    // range: the pellets stop existing at fifty metres. Walk in or do
-    // nothing.
-    ammo: 8, reload: 2.4, interval: 0.5, auto: false,
-    shots: 9, spread: 0.30, speed: 54, damage: 4.4, life: 0.9, radius: 0.16, mass: 0.68,
+    /*
+     * The highest sustained damage in the game, so it pays for it in range:
+     * walk in or do nothing.
+     *
+     * That was true on paper. The nine were 0.3 radians APART, side by side,
+     * which is a fan 137 degrees across: standing still at eight metres, one
+     * of them hit. Fifty-six a second by the sum and six by the clock, the
+     * worst gun there was, and it was on ten of the machines.
+     *
+     * It is a cone now, `cone` radians from the middle to the edge. All of it
+     * lands at ten metres, half of it at thirty if they stand still for it,
+     * and past forty there is none. Fewer in it and more behind each, because a whole one in the chest
+     * should stop somebody: 45, and that rocks an ordinary machine.
+     */
+    ammo: 4, reload: 1.8, interval: 0.65, auto: false,
+    shots: 9, cone: 0.12, speed: 60, damage: 5, life: 0.7, radius: 0.16, mass: 0.68, heft: 1.3,
     lead: 0.95,   // nine pellets, and they all want the same answer
     streak: 1.1,                   // pellets, not tracers
-    blurb: '9発を大きく拡散。至近距離なら全弾当たるが、遠くには届かない',
+    blurb: '9発を円く撒く。至近で全弾入れば相手がひるむ。遠くには届かない',
   },
   [EQUIP.MAGNUM]: {
     label: 'マグナム', en: 'MAGNUM', category: 'weapon', plate: 0x2b3a49, accent: 0xff8a3d,
     colorable: true, bullet: 0xff8a3d,
     // Short life is the range limit: the round simply stops existing.
+    //
+    // `heft` is what it knocks for beyond what it does. At one, the heaviest
+    // thing there is to be hit with up close rocked an ordinary machine to a
+    // hundredth short of making it let go of its trigger.
     ammo: 4, reload: 2.0, interval: 0.7, auto: false,
-    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 0.85,
+    shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 0.85, heft: 1.35,
     lead: 0.95,   // one heavy round, and it should land
     streak: 1.6,                   // a fat slug
     blurb: '至近距離用の一撃。射程は短いが非常に重い',
@@ -604,11 +683,27 @@ export const EQUIP_META = {
   [EQUIP.GRENADE]: {
     label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x5cffb0,
     colorable: true, bullet: 0x5cffb0,
+    /*
+     * Thrown so that it comes down on them. See `lob` in Weapons.js.
+     *
+     * It was pointed straight at whoever it was for and then it fell, so past
+     * twenty-five metres it went off on the floor between the two of you, and
+     * at forty it never once arrived. It reaches as far as it can be thrown
+     * now, which is `speed` squared over `gravity`: seventy-two metres.
+     *
+     * And it goes off beside somebody it would have gone past, inside `fuse`
+     * metres. Without that a miss by an arm's length carried on for thirty
+     * metres and burst behind them.
+     *
+     * `damage` is all of what a direct hit does. It was 16, with the blast
+     * left out so as not to charge for both, and the blast is 34: putting it
+     * on somebody's chest was worth half of missing them by a foot.
+     */
     ammo: 3, reload: 2.8, interval: 0.8, auto: false,
-    shots: 1, spread: 0.02, speed: 40, damage: 16, life: 4, radius: 0.3, mass: 0.9,
-    lead: 0.88,   // a seven-metre blast forgives the rest
-    shape: 'grenade', gravity: 14, blast: { radius: 7, damage: 34 },
-    blurb: '山なりに飛ぶ爆弾。着弾点で小爆発を起こす',
+    shots: 1, spread: 0.02, speed: 48, damage: 46, life: 4, radius: 0.3, mass: 0.9, heft: 1.3,
+    lead: 0.88,   // an eight-metre blast forgives the rest
+    shape: 'grenade', gravity: 32, blast: { radius: 8, damage: 34, fuse: 5.5 },
+    blurb: '山なりに投げる爆弾。遮蔽を越え、外れても爆風が当たる',
   },
   [EQUIP.SHIELD]: {
     label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6a5cff,
@@ -633,11 +728,218 @@ export const EQUIP_META = {
      * was written to leave room for.
      */
     unique: true,
-    ammo: 2, reload: 3.4, interval: 1.2, auto: false,
+    /*
+     * One, and the wait starts when it comes DOWN.
+     *
+     * There were two, and the wait started as the second went up, so the next
+     * was ready before that one had broken. Raised every time it could be, it
+     * stopped 94% of what a whole opponent does in a fight, with every other
+     * gun on the machine still firing from inside it. That is not a choice of
+     * when to use it, it is a machine nobody can hurt. About a third now, and
+     * the question is which third.
+     *
+     * `ram` is a blow, like any other: what driving into somebody at a full
+     * dash does, once, and then not again for `again` seconds. It was a
+     * little of it sixty times a second for as long as you stood there.
+     */
+    ammo: 1, reload: 6, interval: 1.2, auto: false,
     speed: 0, mass: 1.1,
-    shield: { hp: 105, seconds: 7, ram: 26, reach: 1.1 },
-    blurb: '機体を覆うバリアを張る。体当たりでダメージ、時間で消える',
+    shield: { hp: 120, seconds: 6, ram: 40, heft: 2.4, again: 0.8, reach: 1.1 },
+    blurb: '機体を覆うバリアを張る。ダッシュで体当たりすると吹き飛ばす。消えてから6秒で戻る',
   },
+
+  /*
+   * The second ten.
+   *
+   * The first eleven are answers to one question, which is how far away you
+   * want to stand. These are for the others: when to let go, where they are
+   * going to be, what is behind them, whether they are off the floor. Each of
+   * them does one thing no other weapon here does, and each has one thing
+   * that beats it. Where they do it is Rounds.js, by `act`; the numbers it is
+   * done with are under the same name.
+   *
+   * None of them steers after anybody, and none is any good held down.
+   */
+  [EQUIP.CHARGE]: {
+    label: 'チャージ', en: 'CHARGE', category: 'weapon', plate: 0x2b3a49, accent: 0x86b0d8,
+    colorable: true, bullet: 0x86b0d8,
+    /*
+     * Held to gather and let go to fire, so the trigger works backwards: the
+     * decision is when to stop holding. `damage` is a whole one. A tap is
+     * `least` of it, and everything between is between. Only a whole one goes
+     * through whoever it hits and on into whoever is behind them.
+     *
+     * Being rocked loses it, which is what somebody who can see it gathering
+     * has to do about it.
+     */
+    ammo: 3, reload: 2.6, interval: 0.4, auto: false,
+    shots: 1, spread: 0, speed: 118, damage: 72, life: 0.95, radius: 0.22, mass: 0.85, heft: 1.2,
+    lead: 0.95,
+    act: 'charge', charge: { seconds: 0.95, least: 0.16, swells: 1.9 },
+    streak: 3.4,
+    blurb: '押して溜め、離して撃つ。溜めるほど大きく重く、最大なら敵を貫通する。溜め中によろけると消える',
+  },
+  [EQUIP.PILE]: {
+    label: 'パイル', en: 'PILE', category: 'weapon', plate: 0x2b3a49, accent: 0xff2418,
+    colorable: true, bullet: 0xff2418,
+    /*
+     * A stake, driven out of the machine and back. Seven metres of it, and the
+     * heaviest single thing there is to be hit by at that distance.
+     *
+     * `lunge` is how hard the machine goes in first, in metres a second, and
+     * `wind` how long for: most of the reach is that, and it is what leaves
+     * you standing in front of whoever you missed. Fired as the trigger went
+     * down, it was out and back before the step had covered a metre, and hit
+     * one time in six.
+     */
+    ammo: 2, reload: 3.4, interval: 0.95, auto: false,
+    shots: 1, spread: 0, speed: 95, damage: 104, life: 0.085, radius: 0.75, mass: 1.05, heft: 2.2,
+    lead: 0.95,
+    act: 'pile', pile: { lunge: 34, sees: 24, wind: 0.17 },
+    streak: 9,
+    blurb: '踏み込みながら巨大な杭を打ち込む。当たれば大きく吹き飛ばす。届くのは目の前だけ',
+  },
+  [EQUIP.WAVE]: {
+    label: 'ウェーブ', en: 'WAVE', category: 'weapon', plate: 0x2b3a49, accent: 0x1f63e0,
+    colorable: true, bullet: 0x1f63e0,
+    /*
+     * A crest that runs along the floor, `wide` metres to either side and
+     * `high` off the ground, through everybody it meets. Stepping aside is not
+     * enough and being off the floor is: the one weapon that a jump beats, and
+     * the one that is no use at all against somebody flying.
+     */
+    ammo: 3, reload: 2.4, interval: 0.7, auto: false,
+    shots: 1, spread: 0, speed: 56, damage: 30, life: 1.4, radius: 0.4, mass: 0.75, heft: 1.5,
+    lead: 0.95,
+    act: 'wave', wave: { wide: 5.2, high: 2.6, opens: 0.35, drop: 80 },
+    blurb: '地面を走る衝撃波。幅が広く、敵を貫いて進む。ジャンプでかわせる。飛んでいる敵には当たらない',
+  },
+  [EQUIP.MINE]: {
+    label: 'マイン', en: 'MINE', category: 'weapon', plate: 0x2b3a49, accent: 0xb03a4e,
+    colorable: true, bullet: 0xb03a4e,
+    /*
+     * Thrown, and then it stays there: on the floor, or on whatever wall it
+     * hit. Live after `arms` seconds, and off when anybody comes within
+     * `near`. No more than `most` of anybody's at once, and the oldest goes to
+     * make room, or an arena is carpeted by the end of a long fight.
+     */
+    ammo: 3, reload: 2.8, interval: 0.55, auto: false,
+    shots: 1, spread: 0.05, speed: 27, damage: 48, life: 14, radius: 0.34, mass: 0.7, heft: 1.4,
+    lead: 0.9,
+    act: 'mine', mine: { arms: 0.45, near: 5, most: 6 },
+    shape: 'mine', gravity: 32, blast: { radius: 8.5, damage: 48 },
+    blurb: '投げて床や壁に貼りつく地雷。敵が近づくと爆発する。同時に6個まで、14秒で消える',
+  },
+  [EQUIP.CHAKRAM]: {
+    label: 'チャクラム', en: 'CHAKRAM', category: 'weapon', plate: 0x2b3a49, accent: 0xf4ff12,
+    colorable: true, bullet: 0xf4ff12,
+    /*
+     * Out, and back to whoever threw it, through everybody both ways. It slows
+     * by `brake` metres a second every second until it has stopped, which is
+     * thirty-seven metres off, and then comes home.
+     *
+     * Catching it puts it back in the magazine there and then. So where you
+     * are standing when it comes back is worth having thought about: with
+     * somebody between the two of you it is two hits and no wait.
+     */
+    ammo: 2, reload: 3, interval: 0.7, auto: false,
+    shots: 1, spread: 0, speed: 78, damage: 21, life: 5, radius: 0.55, mass: 0.6, heft: 1.2,
+    lead: 0.93,
+    act: 'chakram', chakram: { brake: 82, back: 74, stops: 5 },
+    shape: 'disc',
+    blurb: '投げると戻ってくる刃の輪。行きと帰りで2回当たる。受け止めるとすぐまた投げられる',
+  },
+  [EQUIP.BOUNCER]: {
+    label: 'リコシェ', en: 'RICOCHET', category: 'weapon', plate: 0x2b3a49, accent: 0x2fae22,
+    colorable: true, bullet: 0x2fae22,
+    /*
+     * Off the floor, the walls and the edge of the arena, `times` of them, and
+     * `gains` times as hard after each. Three in a fan: the middle one is for
+     * whoever you are looking at, and the other two are for wherever they are
+     * going to be standing when they have got out of the way of it.
+     */
+    ammo: 4, reload: 2.2, interval: 0.5, auto: false,
+    shots: 3, spread: 0.15, speed: 74, damage: 12, life: 2.4, radius: 0.26, mass: 0.7, heft: 1.1,
+    lead: 0.95,
+    act: 'bouncer', bouncer: { times: 4, gains: 1.35 },
+    streak: 4,
+    blurb: '床や壁で4回まで跳ね返る弾を3発撃つ。跳ねるたびに威力が上がる。狭い場所ほど強い',
+  },
+  [EQUIP.CLUSTER]: {
+    label: 'クラスター', en: 'CLUSTER', category: 'weapon', plate: 0x2b3a49, accent: 0xffe05a,
+    colorable: true, bullet: 0xffe05a,
+    /*
+     * A shell that opens over them. It is thrown at a place `over` metres above
+     * whoever it is for and comes apart when it gets there, into `count` that
+     * fall in a ring `out` metres a second wide.
+     *
+     * What a grenade is for, wider and later: it does not much mind where they
+     * are and they have a good second to be somewhere else.
+     */
+    ammo: 2, reload: 3, interval: 1.1, auto: false,
+    shots: 1, spread: 0, speed: 50, damage: 26, life: 4, radius: 0.36, mass: 1.15, heft: 1.2,
+    lead: 0.85,
+    act: 'cluster',
+    cluster: { over: 9, count: 9, out: 13, drop: 8, damage: 24, radius: 0.24, life: 3, blast: { radius: 6, damage: 20 } },
+    shape: 'grenade', gravity: 30,
+    blurb: '敵の頭上で割れ、9発の子爆弾を降らせる。広いが、落ちてくるまでに逃げられる',
+  },
+  [EQUIP.VORTEX]: {
+    label: 'ボルテックス', en: 'VORTEX', category: 'weapon', plate: 0x2b3a49, accent: 0xb070ff,
+    colorable: true, bullet: 0xb070ff,
+    /*
+     * A slow ball that opens beside whoever it gets to, or on whatever it hits,
+     * and pulls: everybody within `reach`, at `pull` metres a second a second
+     * in the middle of it. After `seconds` it shuts, and that is the blow.
+     *
+     * Walking does not get out of it and a dash does. What it is really for is
+     * the gun you change to while they are still in there.
+     */
+    ammo: 2, reload: 3.4, interval: 1.2, auto: false,
+    shots: 1, spread: 0, speed: 34, damage: 56, life: 2.2, radius: 0.5, mass: 1.15, heft: 1.5,
+    lead: 0.9,
+    act: 'vortex', vortex: { opens: 7, reach: 18, pull: 78, seconds: 1.1 },
+    blast: { radius: 10, damage: 56 },
+    blurb: '敵のそばで開く重力球。周りの敵を吸い寄せてから爆縮する。歩きでは逃げられず、ダッシュなら抜けられる',
+  },
+  [EQUIP.ANCHOR]: {
+    label: 'アンカー', en: 'ANCHOR', category: 'weapon', plate: 0x2b3a49, accent: 0x9aa0a8,
+    colorable: true, bullet: 0x9aa0a8,
+    /*
+     * A hook on a wire. It does little and brings them to you, or you to them
+     * if they are the heavier: the two of you share `pull` by weight. `snatch`
+     * is what the wire going tight is worth at once.
+     *
+     * A dash breaks it. The gun that makes a blade reach forty metres.
+     */
+    ammo: 2, reload: 2.4, interval: 0.8, auto: false,
+    shots: 1, spread: 0, speed: 92, damage: 20, life: 0.5, radius: 0.5, mass: 0.6, heft: 1.2,
+    lead: 0.95,
+    act: 'anchor', anchor: { seconds: 0.6, snatch: 13, pull: 52, near: 3 },
+    shape: 'hook',
+    blurb: '鎖つきの鉤を撃ち込み、敵を目の前へ引き寄せる。相手が重いと自分が飛んでいく。ダッシュで外れる',
+  },
+  [EQUIP.ORBITAL]: {
+    label: 'サテライト', en: 'SATELLITE', category: 'weapon', plate: 0x2b3a49, accent: 0xa4f03a,
+    colorable: true, bullet: 0xa4f03a,
+    /*
+     * Straight down. The place is marked, and `delay` seconds later a column of
+     * light `wide` metres across to either side comes down on it, whatever is
+     * overhead: the only thing here that does not care what is between you.
+     *
+     * It is marked where they will be if they carry on as they are. So what
+     * beats it is doing something else, and there is a ring round your feet to
+     * say so.
+     */
+    ammo: 2, reload: 3.4, interval: 1.2, auto: false,
+    speed: 0, damage: 62, life: 1.4, radius: 0.5, mass: 1.25, heft: 1.5,
+    lead: 0.92,
+    act: 'orbital', orbital: { delay: 0.9, wide: 3.6, range: 95, burns: 0.3 },
+    blurb: '敵の足もとに印をつけ、0.9秒後に真上から光の柱を落とす。遮蔽は効かない。動きを変えればかわせる',
+  },
+
+  // Twenty-nine more: see Arms.js.
+  ...ARMS,
 
   [EQUIP.BOOST]: {
     label: 'ブースト', en: 'BOOST', category: 'system', plate: 0x243a34, accent: 0x8effc9,
@@ -667,7 +969,7 @@ export const EQUIP_META = {
   [EQUIP.ROLLING]: {
     label: 'ローリング', en: 'ROLL', category: 'system', plate: 0x24303a, accent: 0x6fe3ff,
     colorable: false, spins: true,
-    rpm: 60, mass: 0.5,
+    rpm: 60, mass: 0.5, drives: 'roll',
     blurb: '貼りついたブロックを回し続ける。向きと速さを選べる',
   },
   [EQUIP.GRAVITY]: {
@@ -688,7 +990,17 @@ export const EQUIP_META = {
     rpm: 40, mass: 0.7,
     blurb: '貼った場所を中心に円線を引き、その線の上のパーツを線に沿って回す',
   },
+
+  // Ninety-four more that are not guns: see Plates.js.
+  ...PLATES,
 };
+
+// Which list each of the first ones is in, in the workbench.
+const GROUPS = {
+  ...FIRST_GROUPS, boost: 'move', tank: 'energy', gravity: 'air', float: 'air', rolling: 'motion', circle: 'motion',
+};
+for (const k in GROUPS) EQUIP_META[k].group = GROUPS[k];
+for (const k of FIRST_LIGHT) EQUIP_META[k].light = true;
 
 /**
  * Which way a CIRCLE plate's line lies.
@@ -816,6 +1128,39 @@ export const STAGGER = {
 };
 
 /**
+ * What kind of machine a core says it is. One, and nearly always the first.
+ *
+ * It is asked for and not worked out. "Has no legs" was the obvious thing to
+ * work it out from, and it is true of a fortress, a cargo lifter and a ball
+ * with guns going round it, none of which ought to do a barrel roll.
+ */
+export const CORE_TRAIT = { PLAIN: 'plain', FIGHTER: 'fighter' };
+export const CORE_TRAITS = {
+  [CORE_TRAIT.PLAIN]: {
+    label: '標準', blurb: '脚があれば歩き、無ければ浮いて滑る',
+  },
+  [CORE_TRAIT.FIGHTER]: {
+    label: '戦闘機', blurb: '床に降りず、少し浮いて飛ぶ。旋回で機体を傾け、ダッシュでローリングする',
+  },
+};
+export const isCoreTrait = (v) => typeof v === 'string' && Object.hasOwn(CORE_TRAITS, v);
+
+/**
+ * What being a fighter is.
+ *
+ * It costs nothing and hits no harder. It is held up where its wings clear
+ * the floor whatever they are doing, and down there it goes at something
+ * nearer what it does in the air, because the air is where it is.
+ */
+export const FIGHTER = {
+  /** How high it is held, in metres, and that much again for how big it is. */
+  hover: 1.6,
+  clear: 0.35,
+  /** How much of the way from walking pace to flying pace it does down there. */
+  cruise: 0.4,
+};
+
+/**
  * What every round does to what it lands on, however light it is.
  *
  * A stagger is for the blow that matters, and it was the only thing that
@@ -884,8 +1229,12 @@ export const MELEE = {
    */
   share: [0.2, 0.2, 0.26, 0.34],
   heft: [0.16, 0.16, 0.23, 1.1],
-  /** How long it loses somebody for who dashes out from under it, in seconds. */
-  slip: 0.24,
+  /**
+   * It goes after somebody once in the four. From then on it stays on them
+   * while they are inside this much of the edge, in metres, and whoever gets
+   * out of that is out of it until the next first cut.
+   */
+  hold: 1.6,
   /** What a machine that is not a player's has of `seek`. */
   other: 0.45,
 };
@@ -1022,7 +1371,7 @@ export const RETREAT = {
   riseHalfLife: 0.05,
   fallHalfLife: 0.16,
   /** How far the legs reach out in front, in degrees. */
-  plant: 26,
+  plant: 27,
   /** How much the knee gives under it, in degrees. */
   knee: 18,
   /** How much of the plant each joint further down the leg takes. */
@@ -1032,7 +1381,7 @@ export const RETREAT = {
    * Both legs reaching out by exactly the same amount is a machine standing
    * to attention while it slides; one foot ahead of the other is a stance.
    */
-  stagger: 0.4,
+  stagger: 0.28,
   /** Body pitch into the retreat, in radians. */
   lean: 0.1,
 };
@@ -1117,7 +1466,7 @@ export const RUN = {
   sideCadence: 2.5,
   /** Rise and fall half-lives of the forward skate. Snaps on, eases off. */
   riseHalfLife: 0.03,
-  fallHalfLife: 0.14,
+  fallHalfLife: 0.09,
   /** How far past the honest top speed the skate takes over completely. */
   overrun: 0.16,
 };
@@ -1194,8 +1543,34 @@ export const LANDING = {
    * ceiling nothing can touch is a ceiling that does nothing.
    */
   hard: 17,
-  /** How long the brace holds, in seconds. */
+  /** How long it takes to stand back up, in seconds... */
   seconds: 0.42,
+  /**
+   * ...once it has been down there this long.
+   *
+   * It started getting up on the step it arrived. Something that heavy stops
+   * first, and the stop is the whole of what there is to see.
+   */
+  hold: 0.13,
+};
+
+/**
+ * How a machine with one leg gets anywhere.
+ *
+ * It slid. The leg folded and stayed folded and the machine went along at
+ * twenty-five metres a second on it, under a name that says what it was meant
+ * to be doing. It hops: down for `stand` seconds, and off again.
+ */
+export const HOP = {
+  stand: 0.1,
+  /** How high it would go in no air, in metres. As it is, about 0.9... */
+  height: 1.4,
+  /** ...and how much of the fall it lands with it leaves with. */
+  carry: 0.55,
+  /** Faster than this, m/s, it is not a hop any more but a jump. */
+  most: 13,
+  /** Under this much of the stick it stands. */
+  from: 0.2,
 };
 
 export const EQUIP_TYPES = Object.keys(EQUIP_META);
@@ -1262,13 +1637,18 @@ export const PROJECTILE_POOL = 420;
  * field at once. Left open, one build could make the fight stutter for
  * everybody in it.
  *
- * Set above the largest machine that ships (the LEVIATHAN, at 48 blocks
- * and 16 bones), with room to design past it. A limit that the shipped
+ * Set above the largest machine that ships (the LEVIATHAN, at 62 blocks
+ * and 17 bones), with room to design past it. A limit that the shipped
  * examples already break is not a limit, it is a bug.
+ *
+ * It was 80 and 32, which was room to design past it by hand. A part out of
+ * the catalogue is eight blocks at a time, and STRIDER had room for three.
+ * What a block costs is its cells, and those have a line of their own below:
+ * this many at the standard grid is just inside it.
  */
 export const BUDGET = {
-  block: 80,
-  bone: 32,
+  block: 120,
+  bone: 48,
   equip: 16,
   /**
    * Cells of sculpting grid across the whole machine.
@@ -1501,14 +1881,17 @@ export const WEAPON_VOICE = {
       { kind: 'ring', gain: 0.10, freq: 180, life: 0.10, partials: [1, 2.4] },
     ],
   },
-  // Held, not fired: this is the sound of the trigger going down, and it
-  // RISES, because the thing it starts does not stop when it ends.
+  // The whole second of it, off one trigger: the crack of it lighting, and
+  // then a roar under it that sinks as it burns out. What comes before it is
+  // BEAM_GATHERS.
   [EQUIP.LASER]: {
-    duck: 0.45,
-    sample: 'fire-pistol', sampleGain: 0.30,
+    duck: 1.0,
+    sample: 'fire-heavy', sampleGain: 0.45,
     layers: [
-      { kind: 'zap', gain: 0.30, from: 900, to: 1500, life: 0.22, type: 'sawtooth', detune: 9 },
-      { kind: 'ring', gain: 0.14, freq: 1400, life: 0.18, partials: [1, 2.1, 3.3] },
+      { kind: 'burst', gain: 0.42, from: 6200, to: 500, life: 0.2, q: 0.8 },
+      { kind: 'thump', gain: 0.46, from: 170, to: 38, life: 0.4 },
+      { kind: 'zap', gain: 0.24, from: 210, to: 120, life: 1.05, type: 'sawtooth', detune: 16 },
+      { kind: 'air', gain: 0.26, from: 2600, to: 700, life: 1.05, q: 0.6 },
     ],
   },
   // Struck metal on the way up. No report anywhere in it, because nothing
@@ -1531,6 +1914,117 @@ export const WEAPON_VOICE = {
       { kind: 'air', gain: 0.16, from: 400, to: 2200, life: 0.35, q: 1.1 },
     ],
   },
+};
+
+Object.assign(WEAPON_VOICE, ARM_VOICES, {
+  // The gathering is BEAM_GATHERS. This is all of it let go of at once.
+  [EQUIP.CHARGE]: {
+    duck: 0.9,
+    sample: 'fire-pistol', sampleGain: 0.45,
+    layers: [
+      { kind: 'zap', gain: 0.38, from: 2600, to: 180, life: 0.26, type: 'sawtooth', detune: 12 },
+      { kind: 'thump', gain: 0.42, from: 260, to: 44, life: 0.28 },
+    ],
+  },
+  // Four things one after another: the catch, the charge, the stake arriving,
+  // and the length of it still humming.
+  [EQUIP.PILE]: {
+    duck: 1.0,
+    sample: 'fire-heavy', sampleGain: 0.75,
+    layers: [
+      { kind: 'click', gain: 0.45, freq: 1500, life: 0.03 },
+      { kind: 'thump', at: 0.01, gain: 0.60, from: 210, to: 34, life: 0.32 },
+      { kind: 'burst', at: 0.01, gain: 0.44, from: 3000, to: 260, life: 0.14, q: 0.8 },
+      { kind: 'ring', at: 0.03, gain: 0.24, freq: 240, life: 0.42, partials: [1, 2.7, 5.2] },
+    ],
+  },
+  // The floor, and not the gun.
+  [EQUIP.WAVE]: {
+    duck: 0.7,
+    sample: 'fire-heavy', sampleGain: 0.25,
+    layers: [
+      { kind: 'thump', gain: 0.55, from: 110, to: 32, life: 0.42 },
+      { kind: 'air', gain: 0.30, from: 260, to: 1500, life: 0.6, q: 0.5 },
+    ],
+  },
+  // Hardly there: a catch letting go. What it is worth hearing is later.
+  [EQUIP.MINE]: {
+    duck: 0.3,
+    sample: 'fire-light', sampleGain: 0.2,
+    layers: [
+      { kind: 'thump', gain: 0.30, from: 240, to: 90, life: 0.1 },
+      { kind: 'click', at: 0.04, gain: 0.34, freq: 1900, life: 0.04 },
+    ],
+  },
+  // A blade that does not stop when it has gone past.
+  [EQUIP.CHAKRAM]: {
+    duck: 0.4,
+    sample: null,
+    layers: [
+      { kind: 'ring', gain: 0.30, freq: 880, life: 0.5, slide: 1.25, partials: [1, 1.5, 2.9] },
+      { kind: 'zap', gain: 0.12, from: 700, to: 1500, life: 0.3, type: 'triangle', detune: 20 },
+    ],
+  },
+  // Rubber. High, short and going up.
+  [EQUIP.BOUNCER]: {
+    duck: 0.45,
+    sample: 'fire-light', sampleGain: 0.3,
+    layers: [
+      { kind: 'zap', gain: 0.34, from: 380, to: 1300, life: 0.09, type: 'triangle', detune: 6 },
+      { kind: 'click', gain: 0.30, freq: 2200, life: 0.025 },
+    ],
+  },
+  // A mortar, and the lid of it.
+  [EQUIP.CLUSTER]: {
+    duck: 0.8,
+    sample: 'fire-heavy', sampleGain: 0.45,
+    layers: [
+      { kind: 'thump', gain: 0.56, from: 180, to: 46, life: 0.24 },
+      { kind: 'air', gain: 0.22, from: 500, to: 1700, life: 0.3, q: 0.9 },
+      { kind: 'click', at: 0.09, gain: 0.24, freq: 1200, life: 0.05 },
+    ],
+  },
+  // Downwards, all of it, and it takes its time.
+  [EQUIP.VORTEX]: {
+    duck: 0.7,
+    sample: null,
+    layers: [
+      { kind: 'zap', gain: 0.30, from: 520, to: 70, life: 0.7, type: 'sine', detune: 24 },
+      { kind: 'air', gain: 0.26, from: 1900, to: 260, life: 0.65, q: 1.2 },
+    ],
+  },
+  // The catch, the reel, and the wire.
+  [EQUIP.ANCHOR]: {
+    duck: 0.5,
+    sample: 'fire-pistol', sampleGain: 0.35,
+    layers: [
+      { kind: 'click', gain: 0.46, freq: 1100, life: 0.05 },
+      { kind: 'ring', gain: 0.20, freq: 1350, life: 0.35, slide: 0.7, partials: [1, 1.9, 3.7] },
+      { kind: 'air', gain: 0.18, from: 2400, to: 900, life: 0.28, q: 2 },
+    ],
+  },
+  // Somebody answering, from a long way up.
+  [EQUIP.ORBITAL]: {
+    duck: 0.5,
+    sample: 'swap', sampleGain: 0.3,
+    layers: [
+      { kind: 'ring', gain: 0.24, freq: 1480, life: 0.2, partials: [1, 2] },
+      { kind: 'ring', at: 0.13, gain: 0.24, freq: 1980, life: 0.3, partials: [1, 2] },
+      { kind: 'zap', at: 0.1, gain: 0.16, from: 90, to: 420, life: 0.7, type: 'sawtooth', detune: 10 },
+      { kind: 'air', at: 0.1, gain: 0.16, from: 300, to: 2600, life: 0.7, q: 0.8 },
+    ],
+  },
+});
+
+/** A beam drawing itself in, before what WEAPON_VOICE has for it. */
+export const BEAM_GATHERS = {
+  // RISES, because the thing it starts does not stop when it ends.
+  duck: 0.4,
+  sample: null,
+  layers: [
+    { kind: 'zap', gain: 0.24, from: 320, to: 1700, life: 0.24, type: 'sawtooth', detune: 9 },
+    { kind: 'ring', gain: 0.12, freq: 900, life: 0.24, slide: 1.9, partials: [1, 2.1, 3.3] },
+  ],
 };
 
 /** What a weapon with nothing written down sounds like. */
@@ -1654,14 +2148,22 @@ function numbersIn(value, out) {
  *      there is no nose to level afterwards on anybody's
  *  11  a blade has four cuts in it and not any number, and they come back all
  *      at once or one at a time by whether it was emptied
+ *  12  nothing bounces off the floor unless it was thrown at it, a machine on
+ *      one leg hops, and what a machine is doing with its arms, so where its
+ *      guns are, is different nearly everywhere; locking on to somebody
+ *      higher up is not a way of flying; a laser is one shot and goes where
+ *      the target is; a core can say it is a fighter; and there are ten more
+ *      weapons
+ *  13  a machine can be slowed, jammed, set alight and marked, and what its
+ *      plates do depends on what is going on: see Gear.js
  */
-const RULES = 11;
+const RULES = 13;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
   const nums = [];
   for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
-  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, DRIFT, FALL, AIR, HOVER, RUN], nums);
+  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, RUN, FIGHTER], nums);
   nums.push(RULES);
   let h = 0x811c9dc5;
   for (const n of nums) {

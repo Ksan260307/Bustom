@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   EQUIP_META, WEAPON_TYPES, BUDGET, SEAT_CSS, SEAT_COLORS, balanceStamp, VOX_LEVELS,
 } from '../src/core/constants.js';
+import { ARMS, pressDamage } from '../src/core/Arms.js';
 import { Assembly, PRESETS, computeStats, assemblyFault } from '../src/core/Assembly.js';
 import { Rig } from '../src/core/Rig.js';
 import { armourGeometry } from '../src/core/Armour.js';
@@ -23,10 +24,17 @@ function valuePerSecond(type) {
   // All four, over the time they take and the wait after them.
   if (m.combo) return m.combo / (CUTS.reduce((n, c) => n + c.seconds, 0) + m.reload);
   if (m.shield) return m.shield.hp / m.shield.seconds;
+  // The last twenty-nine say what one press of them comes to.
+  if (ARMS[type]) return (m.ammo * pressDamage(m)) / (m.ammo * (m.interval + (m.windup?.wind ?? 0)) + m.reload);
   const shots = m.shots ?? 1;
-  const interval = m.interval || 1 / 60;
+  // What comes before a shot is part of what it costs, and so is what comes
+  // back: a disc is one round and two hits.
+  const interval = (m.interval || 1 / 60) + (m.charge?.seconds ?? m.pile?.wind ?? 0);
+  const twice = m.chakram ? 2 : 1;
   const cycle = m.ammo ? m.ammo * interval + (m.reload ?? 0) : interval;
-  const perVolley = (m.damage ?? 0) * shots + (m.blast ? m.blast.damage : 0);
+  // A direct hit is all of what a grenade does: the blast is what a miss does.
+  // And of a shell it is what comes out of it, a third of which lands.
+  const perVolley = m.cluster ? (m.cluster.count * m.cluster.damage) / 3 : (m.damage ?? 0) * shots * twice;
   return (m.ammo ? m.ammo * perVolley : perVolley) / cycle;
 }
 
@@ -43,7 +51,9 @@ describe('what a weapon costs against what it is worth', () => {
      * is worth is what it absorbs, which is a different axis, and pretending
      * otherwise is how it ended up looking like the worst weapon in the game.
      */
-    const armed = WEAPON_TYPES.filter((t) => !EQUIP_META[t].shield);
+    // A wall of light deals none either, and a parry deals whatever was
+    // thrown at it.
+    const armed = WEAPON_TYPES.filter((t) => !['shield', 'wall', 'parry'].some((k) => EQUIP_META[t][k]));
     const perKg = armed.map((t) => valuePerSecond(t) / EQUIP_META[t].mass);
     const spread = Math.max(...perKg) / Math.min(...perKg);
     expect(spread, `weapons span ${spread.toFixed(1)}x per kilogram`).toBeLessThan(5);
@@ -73,7 +83,8 @@ describe('what a weapon costs against what it is worth', () => {
       // A blade is, and is meant to be. Held down it was fighting on its own,
       // so it is two seconds of cutting and five of doing something else.
       if (m.combo) continue;
-      const cycle = m.ammo * (m.interval || 0) + m.reload;
+      // A barrier is in use for as long as it is up, and the wait is after that.
+      const cycle = m.ammo * (m.shield?.seconds ?? m.interval ?? 0) + m.reload;
       expect(m.reload / cycle, `${t} is reloading most of the time`).toBeLessThan(0.7);
     }
   });

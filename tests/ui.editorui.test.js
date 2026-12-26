@@ -215,6 +215,24 @@ describe('the workbench panels', () => {
     } finally { setLocale('ja'); }
   });
 
+  it('says what kind of machine it is on the core, and changes it from there', () => {
+    const b = bench(); made.push(b);
+    const { core } = b.assembly;
+    b.editor.select(core.id);
+    b.ui.renderInspector([core]);
+    const button = (label) => [...b.ui.inspectorEl.querySelectorAll('button')]
+      .find((el) => el.textContent === label);
+    expect(button('標準').getAttribute('aria-pressed')).toBe('true');
+    const read = b.ui.inspectorEl.textContent;
+    expect(read.indexOf('特性'), 'above how big it is').toBeLessThan(read.indexOf('寸法'));
+    button('戦闘機').click();
+    expect(b.assembly.core.trait).toBe('fighter');
+    expect(button('戦闘機').getAttribute('aria-pressed')).toBe('true');
+    expect(b.ui.inspectorEl.textContent).toContain('ローリング');
+    b.ui.renderInspector([b.assembly.list().find((p) => p.kind === 'block' && p.id !== core.id)]);
+    expect(button('戦闘機'), 'and on nothing but the core').toBeUndefined();
+  });
+
   it('puts the piece in hand first, and where it is after that', () => {
     const b = bench(); made.push(b);
     const part = b.assembly.list().find((p) => p.kind === 'block' && p.id !== b.assembly.rootId);

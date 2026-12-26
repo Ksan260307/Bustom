@@ -71,7 +71,7 @@ export function bakedMaterial() {
 function gather(rig) {
   const varying = new Set();
   for (const node of rig.equipNodes) {
-    if (node.bladeGlow || node.boostFlare) varying.add(node.accent);
+    if (node.bladeGlow || node.boostFlare || node.shine) varying.add(node.accent);
   }
   const frames = new Map();
   const still = [];

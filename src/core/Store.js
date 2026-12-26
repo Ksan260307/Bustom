@@ -80,6 +80,8 @@ export const KEYS = {
   locale: 'blostom.locale.v1',
   /** Panel sizes the player has dragged. */
   panelSize: 'blostom.ui.size.v1',
+  /** The last few plates picked out of the catalogue. */
+  recentPlates: 'blostom.recent.v1',
   /** Whether the workbench welcome has been shown. */
   seenWelcome: 'blostom.seen.v1',
   /** Best solo run, and the per-difficulty table that replaced it. */

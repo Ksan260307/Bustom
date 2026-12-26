@@ -556,22 +556,51 @@ describe('frame locking on the ground', () => {
     expect(b.position.y).toBeCloseTo(2, 1);
   });
 
-  it('airborne, the vertical share applies again', () => {
+  it('airborne, the vertical share applies again, for as long as the lift key is held', () => {
     // Same frame, off the ground: being carried upward by something big is
-    // the whole point of §5. The suppression is a ground-contact rule only.
-    const lift = (vy) => {
+    // the whole point of §5. But not for nothing. With nobody asking to go up
+    // it is a machine that does not come down.
+    const lift = (vy, held) => {
       const b = makeBody();
       b.reset(V(0, 30, 0));
       b.space.register('target', { position: V(0, 30, 3), velocity: V(0, vy, 0) }, 4);
       const inp = new SyntheticInput();
       inp.intensity = 0;
+      inp.hold('up', held);
       run(b, inp, 1.2);
       return b.position.y;
     };
-    const carried = lift(18);
-    const alone = lift(0);
-    expect(carried).toBeGreaterThan(alone);
+    expect(lift(18, true)).toBeGreaterThan(lift(0, true) + 1);
+    expect(lift(18, false), 'nothing held, and nothing carries it').toBeLessThan(lift(0, false) + 0.5);
   });
+
+  for (const up of [8, 20, 40]) {
+    it(`comes down from a jump with a target ${up} m up held in front of it`, () => {
+      // Its nose is on them, going forward is going along its nose, and that
+      // was enough to hold it in the air until the stick was let go of.
+      const b = makeBody();
+      const target = { position: V(0, 2 + up, 30), velocity: V() };
+      b.assist.setTarget?.(target);
+      b.space.register('target', target, 4);
+      const inp = new SyntheticInput();
+      inp.move.set(0, 0, 1);
+      inp.intensity = 1;
+      const aim = V();
+      const go = (seconds) => {
+        for (let i = 0; i < seconds * 60; i++) {
+          target.position.set(b.position.x, 2 + up, b.position.z + 30);
+          b.angular.quaternion.setFromUnitVectors(V(0, 0, 1), aim.subVectors(target.position, b.position).normalize());
+          b.update(inp, 1 / 60);
+        }
+      };
+      inp.hold('up', true);
+      go(1);
+      expect(b.position.y, 'it did leave the floor').toBeGreaterThan(4);
+      inp.hold('up', false);
+      go(6);
+      expect(b.position.y, 'and it is back on it').toBeLessThan(2.6);
+    });
+  }
 });
 
 describe('equipment on the body', () => {
@@ -1156,7 +1185,11 @@ describe('coming down off something', () => {
     expect(b.landed, 'the event is over').toBe(0);
     expect(b.landing, 'the brace is not').toBeGreaterThan(0);
 
-    run(b, input, 1.2);
+    // It stays down a moment first, so the getting up starts later than it did.
+    const { landing } = b;
+    run(b, input, LANDING.hold * 0.6);
+    expect(b.landing, 'it stops before it starts back up').toBe(landing);
+    run(b, input, 1.2 + LANDING.hold);
     expect(b.landing, 'and then it stands back up').toBe(0);
   });
 
