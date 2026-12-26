@@ -39,10 +39,10 @@ export default defineConfig(({ mode }) => ({
       /**
        * One entry, and which one depends on what is being built.
        *
-       * The game runs in Electron and nowhere else, so there is no second
-       * page to ship. The editor is a separate program that happens to read
-       * the game's data — it must not end up inside the thing it edits, and
-       * building them together is how that happens by accident.
+       * The game is one page, the same one in Electron and on the web. The
+       * editor is a separate program that happens to read the game's data —
+       * it must not end up inside the thing it edits, and building them
+       * together is how that happens by accident.
        */
       input: mode === 'stage' ? { stage: 'stage.html' } : { main: 'index.html' },
       output: {

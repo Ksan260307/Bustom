@@ -29,6 +29,7 @@ import io
 import os
 import subprocess
 import sys
+import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -143,11 +144,13 @@ SFX = [
     ('sci-fi-sfx.zip', 'terminal_05.ogg', 'ui-back.ogg'),
 ]
 
-# ---- the two faces, and their licences
+# ---- the three faces, and their licences
 FONT_LICENCES = {
     'Inter-OFL.txt': 'https://raw.githubusercontent.com/rsms/inter/master/LICENSE.txt',
     'JetBrainsMono-OFL.txt':
         'https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt',
+    'ZenKakuGothicNew-OFL.txt':
+        'https://raw.githubusercontent.com/googlefonts/zen-kakugothic/main/OFL.txt',
 }
 
 
@@ -158,13 +161,20 @@ def fetch(url, path, label):
         return True
     print('  get   %s' % label)
     req = urllib.request.Request(url, headers={'User-Agent': UA})
-    try:
-        with urllib.request.urlopen(req, timeout=300) as fh, open(path, 'wb') as out:
-            out.write(fh.read())
-    except Exception as e:                                    # noqa: BLE001
-        print('        FAILED: %s' % e)
-        return False
-    return True
+    # Three goes. These are other people's servers, and one of the files is
+    # 194MB: a connection that drops once is not a file that is not there.
+    for wait in (5, 20, None):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as fh:
+                data = fh.read()
+            with open(path, 'wb') as out:
+                out.write(data)
+            return True
+        except Exception as e:                                # noqa: BLE001
+            print('        FAILED: %s' % e)
+            if wait:
+                time.sleep(wait)
+    return False
 
 
 def polyhaven(slug, kind):
@@ -342,13 +352,20 @@ def main():
     # ---- the Open Font License asks that its text travel with the fonts
     print('bake  font licences')
     for name, url in FONT_LICENCES.items():
-        fetch(url, os.path.join(KIT, 'font', name), name)
+        ok &= fetch(url, os.path.join(KIT, 'font', name), name)
 
     print()
+    if not ok:
+        # Said again at the end and in the exit code. The page people play in
+        # is built from this, and half a kit looks like a whole one to
+        # anything that only asks whether the recipe finished.
+        print('Done, with something missing: see FAILED above.')
+        return 1
     print('Done. See LICENSES.md for where all of it came from.')
+    return 0
 
 
 if __name__ == '__main__':
     if '--check' in sys.argv:
         raise SystemExit(check())
-    main()
+    raise SystemExit(main())

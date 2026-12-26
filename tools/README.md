@@ -40,7 +40,7 @@ npm run stage
 ## 全部まとめて
 
 ```bash
-pip install pillow numpy
+python -m pip install -r tools/requirements.txt
 python tools/fetch-assets.py
 ```
 
@@ -53,7 +53,7 @@ python tools/fetch-assets.py
 ## 必要なもの
 
 ```bash
-pip install pillow numpy
+python -m pip install -r tools/requirements.txt
 ```
 
 ## 1. 表面 — `bake-surfaces.py`
