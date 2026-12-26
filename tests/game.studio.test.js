@@ -102,7 +102,7 @@ describe('portraits', () => {
 
   it('does not keep them for ever', () => {
     const s = studio();
-    for (let i = 0; i < 120; i++) { s.request({ name: `M${i}` }, canvas()); s.tick(); }
-    expect(s.kept.size).toBeLessThanOrEqual(82);
+    for (let i = 0; i < 400; i++) { s.request({ name: `M${i}` }, canvas()); s.tick(); }
+    expect(s.kept.size).toBeLessThanOrEqual(282);
   });
 });

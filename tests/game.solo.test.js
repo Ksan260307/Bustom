@@ -3,6 +3,7 @@ import {
   SOLO_STAGES, SOLO_WAVES, SoloRun, SOLO_RULES, OPPONENTS, THEMES,
   DIFFICULTIES, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY, powerAt, soloLadder,
 } from '../src/game/SoloRun.js';
+import { KITS } from '../src/game/Kits.js';
 import { Random } from '../src/core/Random.js';
 
 // ============================================================
@@ -474,7 +475,7 @@ describe('a solo run', () => {
     }
   });
 
-  it('sends each of them with the gun the roster gives it', () => {
+  it('sends each of them with the gun the roster gives it, or the one its other set does', () => {
     // The one at the front of a wave is one machine written over another, so
     // whatever the roster leaves out is inherited from a machine that is not
     // there — a drone sent in to hold a siege frame's gun.
@@ -484,19 +485,24 @@ describe('a solo run', () => {
         const rng = new Random(11);
         for (let n = 1; n <= SOLO_WAVES; n++) {
           for (const x of SoloRun.waveSpecs(n, difficulty, rng, theme)) {
-            expect(x.gun, `${difficulty} wave ${n}: ${x.preset}`).toBe(says.get(x.preset));
+            expect(x.gun, `${difficulty} wave ${n}: ${x.preset}`).toBe(x.kit ? KITS[x.preset].gun : says.get(x.preset));
           }
         }
       }
     }
   });
 
-  it('sends every machine it has, somewhere across the ladder', () => {
-    const kinds = new Set();
-    for (let n = 1; n <= SOLO_WAVES; n++) {
-      for (const s of SoloRun.waveSpecs(n)) kinds.add(s.preset);
+  it('sends every machine it has, inside a handful of runs', () => {
+    // Runs, and not the list in the help: twenty waves have about a hundred
+    // places in them, and half of those are spoken for by size.
+    const kinds = new Map(OPPONENTS.map((o) => [o.preset, 0]));
+    for (let run = 0; run < 12; run++) {
+      const rng = new Random(run * 7919 + 1);
+      for (let n = 1; n <= SOLO_WAVES; n++) {
+        for (const s of SoloRun.waveSpecs(n, undefined, rng)) kinds.set(s.preset, kinds.get(s.preset) + 1);
+      }
     }
-    expect(kinds.size, 'nothing in the roster goes unused').toBe(OPPONENTS.length);
+    expect([...kinds].filter(([, times]) => !times), 'nothing in the roster goes unused').toEqual([]);
   });
 
   it('escalates by size, not only by number', () => {

@@ -504,7 +504,7 @@ export class KineticFeedback {
     if (!this.audible) return;
     const w = clamp01(weight);
     this._burst({
-      gain: (mine ? 0.16 : 0.22) * (0.5 + w),
+      gain: (mine ? 0.24 : 0.22) * (0.5 + w),
       from: 5200,
       to: 900 - w * 400,
       life: 0.035 + w * 0.05,
@@ -514,12 +514,14 @@ export class KineticFeedback {
     if (!mine) this._thump({ gain: 0.12 + w * 0.16, from: 220, to: 60, life: 0.16 });
     // A heavy one that WE landed has one too, shorter and lower: it is the
     // round arriving in something, not somebody being hit.
-    else if (w > 0.4) this._thump({ gain: 0.1 + w * 0.2, from: 150, to: 42, life: 0.09 + w * 0.07 });
+    else if (w > 0.2) this._thump({ gain: 0.12 + w * 0.26, from: 165, to: 40, life: 0.1 + w * 0.08 });
+    // Plate being struck, over the top of it: what says it was a machine.
+    if (mine) this._ring({ gain: 0.05 + w * 0.09, freq: 1500 - w * 700, life: 0.05 + w * 0.09, partials: [1, 2.76, 4.3] });
     // Which end of it you are on is the thing worth hearing, so the two are
     // different recordings rather than the same one at two volumes.
     this._sample(
       mine ? 'hit-landed' : 'hit-taken',
-      (mine ? 0.38 : 0.5) * (0.5 + w * 0.6),
+      (mine ? 0.5 : 0.5) * (0.5 + w * 0.6),
       1.15 - w * 0.35,
     );
   }

@@ -19,7 +19,8 @@ import { clamp01, lerp, smoothstep } from '../zmf/math.js';
 //    there; this file only says where.
 //  - THE CHEST DOES NOT GO WHERE THE HIPS GO. Lying down into a run with the
 //    chest pulled back up is a line with a bend in it. The same lean all the
-//    way through is a plank.
+//    way through is a plank. A few degrees between the two, then: at twenty,
+//    with a knee drawn up to the chest, flat out was a machine kneeling.
 //  - THE SHOULDER DOES THE POSING. An elbow is held at much the same bend
 //    from one of these to the next. They went from six degrees to sixty-six
 //    between going forward and going sideways, which in a fight is an arm
@@ -47,11 +48,11 @@ export const POSES = {
     arm: [-4, 12], armOut: [17, 15], elbow: [34, 20],
     pitch: -4, yaw: 7,
   }),
-  /** Flat out. One knee up under it, everything else left behind. */
+  /** Flat out: one line from the head to the toes, and one knee off it. */
   forward: pose({
-    hip: [-38, 27], knee: [98, 12], legOut: [4, 3],
-    arm: [46, 62], armOut: [26, 17], elbow: [26, 18],
-    pitch: -20, yaw: 9,
+    hip: [-9, 17], knee: [37, 9], legOut: [4, 3],
+    arm: [52, 66], armOut: [24, 16], elbow: [24, 16],
+    pitch: -7, yaw: 8,
   }),
   /** Thrown backward: the feet and the hands are the last to hear about it. */
   back: pose({
@@ -71,7 +72,7 @@ export const POSES = {
   }),
   /** Going up: long, and arched, with its toes pointed. */
   rise: pose({
-    hip: [-22, 15], knee: [56, 12], legOut: [3, 4],
+    hip: [-26, 15], knee: [64, 12], legOut: [3, 4],
     arm: [24, 40], armOut: [22, 14], elbow: [26, 18],
     pitch: -7, yaw: 8,
   }),
@@ -80,6 +81,12 @@ export const POSES = {
     hip: [-48, -12], knee: [78, 42], legOut: [8, 15],
     arm: [-12, 8], armOut: [66, 54], elbow: [30, 22],
     pitch: 9, yaw: 8,
+  }),
+  /** About to be on the floor: feet out for it, one before the other. */
+  land: pose({
+    hip: [-44, -16], knee: [30, 48], legOut: [6, 14],
+    arm: [4, 26], armOut: [54, 46], elbow: [34, 24],
+    pitch: 4, yaw: 8,
   }),
   /** Standing on the brakes. The feet go out in front and the chest comes up. */
   brake: pose({
@@ -94,9 +101,21 @@ export const POSES = {
   }),
   /** On the ground and carried: down low over the front foot. */
   skate: pose({
-    hip: [-34, 34], knee: [58, 26], legOut: [5, 8],
-    arm: [40, 56], armOut: [26, 20], elbow: [28, 20],
-    pitch: -8, yaw: 10,
+    hip: [-46, 27], knee: [68, 24], legOut: [5, 8],
+    arm: [44, 60], armOut: [26, 20], elbow: [28, 20],
+    pitch: 1, yaw: 10,
+  }),
+  /**
+   * On the ground and stopping: a foot out in front to stop against, the
+   * weight back over the other one. What it is leaning back by is the
+   * carriage's, so the chest has nothing to add to it.
+   */
+  skid: pose({
+    hip: [-38, -26], knee: [13, 78], legOut: [6, 12],
+    // Out to the sides and down, to balance on. Forward, with the elbow shut,
+    // whatever was in the hand came up across its own machine's face.
+    arm: [10, 34], armOut: [50, 40], elbow: [16, 20],
+    pitch: -3, yaw: -12,
   }),
 };
 
@@ -162,13 +181,29 @@ function add(out, p, w, way) {
  * `wind` and `hit` are when, out of one, it stops drawing back and when the
  * edge has gone all the way through. What is left after that is held: a cut
  * that is on its way to the next one before it has finished is a wave.
+ *
+ * `foot` is which foot goes in with it, against the blade's own side: a hand
+ * coming across goes with the other foot, and one coming back out with its
+ * own. `deep` is how far in, and `bow` how far over it the machine goes, in
+ * radians. Arms alone were doing this, on a machine stood to attention.
  */
 export const CUTS = [
-  { seconds: 0.36, tilt: -14, from: -118, to: 104, wind: 0.26, hit: 0.52, turn: 0 },
-  { seconds: 0.36, tilt: 52, from: 128, to: -96, wind: 0.28, hit: 0.54, turn: 0 },
-  { seconds: 0.5, tilt: 10, from: -104, to: 100, wind: 0.18, hit: 0.7, turn: 1 },
-  { seconds: 0.54, tilt: 84, from: 158, to: -66, wind: 0.34, hit: 0.52, turn: 0 },
+  { seconds: 0.36, tilt: -14, from: -118, to: 104, wind: 0.26, hit: 0.52, turn: 0, foot: -1, deep: 1, bow: 0.17 },
+  { seconds: 0.36, tilt: 52, from: 128, to: -96, wind: 0.28, hit: 0.54, turn: 0, foot: 1, deep: 0.85, bow: 0.06 },
+  { seconds: 0.5, tilt: 10, from: -104, to: 100, wind: 0.18, hit: 0.7, turn: 1, foot: -1, deep: 0.9, bow: 0.12 },
+  { seconds: 0.54, tilt: 84, from: 158, to: -66, wind: 0.34, hit: 0.52, turn: 0, foot: -1, deep: 1.15, bow: 0.3 },
 ];
+
+/**
+ * What the legs do about a cut, on the ground. Sat back on the hind one while
+ * it is drawn, and in over the other as it lands. The first of each pair is
+ * the foot that goes in.
+ */
+export const LUNGE = {
+  drawn: { hip: [-16, 4], knee: [26, 44] },
+  landed: { hip: [-52, 35], knee: [58, 22] },
+  out: [5, 9],
+};
 
 /** Which cut this is, for a count of them that has been going up. */
 export const cutAt = (t) => CUTS[Math.floor(t) % CUTS.length];

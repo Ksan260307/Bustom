@@ -1,6 +1,15 @@
-import * as THREE from 'three';
 import { Assembly } from './Assembly.js';
+import { C, Frame, both } from './Frame.js';
+import {
+  presetAsura, presetBias, presetBrute, presetCrane, presetFang,
+  presetKraken, presetNaga, presetRaptor, presetSagitta, presetTriad,
+} from './PresetsOdd.js';
+import {
+  presetGemini, presetHydra, presetIzba, presetJester, presetKasa,
+  presetManta, presetManus, presetRota, presetScorpio, presetTatsu,
+} from './PresetsStrange.js';
 import { SHAPE } from './Shapes.js';
+import { TEMPER } from './Temper.js';
 import { BONE, EQUIP } from './constants.js';
 import { t } from '../ui/i18n.js';
 
@@ -13,7 +22,7 @@ import { t } from '../ui/i18n.js';
 //  and as opponents they gave a run nothing to escalate WITH, because the
 //  thing that makes a fight feel different is how big the other thing is.
 //
-//  So: twenty-four, across five size classes from a drone you could pick up
+//  So: forty-four, across five size classes from a drone you could pick up
 //  to a frame the size of a building. A run climbs them; the editor offers
 //  them all as starting points.
 //
@@ -35,273 +44,8 @@ import { t } from '../ui/i18n.js';
 //     bone inside the ball it turns in, and the limb is hung off its end.
 //  5. IT IS MADE OF POINTS. Dark structure, armour over it that comes to an
 //     edge at both ends, and light only where something is happening. Eighteen
-//     of the twenty-four were boxes with legs on.
+//     of the first twenty-four were boxes with legs on.
 // ============================================================
-
-/**
- * How each machine MOVES, as opposed to what it is made of.
- *
- * Every walking preset used to hand its shoulders `gain: 0.4` and its legs
- * `gain: 1`, so twenty machines that look nothing alike all walked with the
- * same temperament — and the shoulder figure was actively wrong once the
- * joints started using all three of their axes, because the extra two scale
- * with the gain like everything else. Forty percent of a ball joint is a
- * hinge again.
- *
- * These are the knobs the bone system already had, used for what they are
- * for:
- *
- *   hip   how far a leg swings, and with it how far it opens and rolls
- *   arm   the same at the shoulder — the one that was flat 0.4 everywhere
- *   lag   how far each link trails the one above it, in cycles. Zero is a
- *         rigid limb moving as one piece; a lot is a whip. This is the
- *         single most legible difference between a scout and a siege frame
- *   chain how much of the swing each link further down keeps
- *
- * A light machine gets a loose, whippy limb; a heavy one gets a deliberate
- * one that arrives all at once. Same code, same gait, different animal.
- */
-const TEMPER = {
-  /** Quick and loose: everything trails, nothing is planted. */
-  scout: { hip: 1.15, arm: 1.1, lag: 0.14, chain: 0.7 },
-  /** Nimble but controlled — the shape most people picture. */
-  soldier: { hip: 1, arm: 0.95, lag: 0.09, chain: 0.6 },
-  /** Low and scuttling: short steps, and the chain barely gives. */
-  crawler: { hip: 0.9, arm: 0.8, lag: 0.05, chain: 0.5 },
-  /** Deliberate. It swings once, all of it together, and means it. */
-  heavy: { hip: 0.78, arm: 0.6, lag: 0.03, chain: 0.45 },
-  /** A building that walks. Almost no give anywhere. */
-  siege: { hip: 0.62, arm: 0.45, lag: 0.015, chain: 0.4 },
-};
-
-/** The stock colours, by name. */
-const C = {
-  silver: 0, dark: 1, steel: 2, white: 3, red: 4, orange: 5, yellow: 6, green: 7,
-  teal: 8, blue: 9, indigo: 10, violet: 11, pink: 12, brown: 13, black: 14, glow: 15,
-};
-
-const UP = new THREE.Vector3(0, 1, 0);
-const FORE = new THREE.Vector3(0, 0, 1);
-const _x = new THREE.Vector3();
-const _y = new THREE.Vector3();
-const _z = new THREE.Vector3();
-const _m = new THREE.Matrix4();
-const vec = (p) => new THREE.Vector3(...p);
-
-/** Degrees about each axis, for a part set at an angle rather than on a face. */
-const turned = (x, y, z) => new THREE.Quaternion()
-  .setFromEuler(new THREE.Euler(...[x, y, z].map((d) => (d * Math.PI) / 180)));
-
-/** The turn that takes +Y along `dir` and keeps +Z as near `edge` as it can. */
-function along(dir, edge = FORE) {
-  _y.copy(dir).normalize();
-  _x.crossVectors(_y, edge);
-  // Straight at it: there is no nearest, so any of them will do.
-  if (_x.lengthSq() < 1e-6) _x.crossVectors(_y, UP);
-  if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0);
-  _x.normalize();
-  _z.crossVectors(_x, _y);
-  return new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
-}
-
-/**
- * Shapes that actually fill the box they are given.
- *
- * A cone, a wedge, a frustum, an octahedron — anything that tapers — has to
- * be very much bigger than the core before its faces clear the core's
- * CORNERS, and at preset scale that means a hull four times the size of the
- * thing it is hiding. Five of the twenty machines here were first built with
- * one and every one of them had a bright silver corner poking out.
- *
- * A sphere is allowed, and has the same problem in a milder form: it is only
- * safe when it is comfortably wider than the core in all three directions.
- */
-const FILLS_ITS_BOX = new Set([
-  SHAPE.BOX, SHAPE.BEVEL, SHAPE.HEX, SHAPE.CYLINDER, SHAPE.SPHERE,
-]);
-
-/**
- * A machine under construction, laid out where it stands.
- *
- * A part's place is stored against whatever it is stuck to, and that is right
- * for a document and hopeless to design in: a foot is a position in the frame
- * of a shin that leans, on a thigh that leans the other way, on a hip that is
- * upside down. Every foot in the game was on backwards for months because of
- * it. Here everything is given in the machine's own frame, metres from the
- * middle of the core, nose along +Z, and the sums are done once.
- */
-class Frame {
-  constructor(name, core = 1) {
-    this.a = new Assembly(name);
-    this.core = this.a.addCore();
-    if (core !== 1) this.a.setSize(this.core.id, [core, core, core]);
-    /** Where each part is, in the machine's frame. */
-    this.at = new Map([[this.core.id, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]]);
-  }
-
-  _mount(host, p, q) {
-    const h = this.at.get(host.id);
-    const inv = h.q.clone().invert();
-    return {
-      pos: p.clone().sub(h.p).applyQuaternion(inv).toArray(),
-      rot: inv.multiply(q).toArray(),
-    };
-  }
-
-  _keep(part, p, q) {
-    this.at.set(part.id, { p, q });
-    return part;
-  }
-
-  /**
-   * A block.
-   *
-   * @param {object} host  what it is stuck to
-   * @param {number[]} at  where its middle goes
-   * @param {number[]} size
-   * @param {string} shape
-   * @param {number} color
-   * @param {string} label
-   * @param {number[]|THREE.Quaternion} [rot] degrees, or a turn
-   */
-  block(host, at, size, shape, color, label, rot = null) {
-    const p = vec(at);
-    const q = !rot ? new THREE.Quaternion()
-      : Array.isArray(rot) ? turned(...rot) : rot.clone();
-    return this._keep(
-      this.a.addBlock(host.id, this._mount(host, p, q), color, { size, shape, label }), p, q,
-    );
-  }
-
-  /**
-   * The block that hides the core, so no bare silver shows anywhere.
-   *
-   * The shape is checked here rather than left to a test, because "which
-   * shapes can cover a box" is a fact about the shapes and belongs next to
-   * the code that relies on it.
-   */
-  hull(size, shape, color, label = 'HULL') {
-    if (!FILLS_ITS_BOX.has(shape)) {
-      throw new Error(
-        `${label}: ${shape} tapers, so it cannot cover the core. `
-        + 'Wrap the core in a box-filling shape and put the taper on top of it.',
-      );
-    }
-    return this.block(this.core, [0, 0, 0], size, shape, color, label);
-  }
-
-  /**
-   * A block stretched between two places, its long way along the line.
-   *
-   * @param {number[]} thick width and depth across it. The depth is the way
-   *   `edge` lies, which is forward unless told otherwise.
-   */
-  span(host, from, to, thick, shape, color, label, edge = null) {
-    const a = vec(from);
-    const b = vec(to);
-    const dir = b.clone().sub(a);
-    const [w, d] = Array.isArray(thick) ? thick : [thick, thick];
-    const q = along(dir, edge ? vec(edge) : FORE);
-    return this.block(
-      host, a.add(b).multiplyScalar(0.5).toArray(), [w, dir.length(), d], shape, color, label, q,
-    );
-  }
-
-  /** ...that comes to nothing at both ends. Most of the armour is one. */
-  blade(host, from, to, thick, color, label, edge = null) {
-    return this.span(host, from, to, thick, SHAPE.OCTA, color, label, edge);
-  }
-
-  /**
-   * A chain of joints through the places given.
-   *
-   * Each one is a short bone whose middle is ON its place and which points
-   * at the next, so what is hung off it turns about that place and nothing
-   * else does. The last place is only somewhere for the last joint to point.
-   *
-   * @param {number[]} radii one per joint
-   * @param {(i: number) => object} [each] anything else a joint is given
-   * @returns {object[]} the bones, root first
-   */
-  limb(host, type, places, radii, each = () => ({})) {
-    const out = [];
-    let on = host;
-    for (let i = 0; i < places.length - 1; i++) {
-      const p = vec(places[i]);
-      const dir = vec(places[i + 1]).sub(p).normalize();
-      const radius = radii[Math.min(i, radii.length - 1)];
-      const length = Math.max(0.5, radius * 2.4);
-      const q = along(dir);
-      const base = p.addScaledVector(dir, -length / 2);
-      const bone = this.a.addBone(on.id, this._mount(on, base, q), type, {
-        length, radius, ...each(i),
-      });
-      out.push(this._keep(bone, base, q));
-      on = bone;
-    }
-    return out;
-  }
-
-  /** A leg: hip, knee and, if there is a fourth place, an ankle. */
-  leg(host, places, radii, temper) {
-    return this.limb(host, BONE.LEG, places, radii, (i) => ({
-      gain: i ? temper.hip * 0.9 : temper.hip,
-      // Trailing the thigh by the machine's own temperament, rather than
-      // by one number every machine shared. An ankle answers to the floor.
-      lag: i === 1 ? temper.lag : 0,
-      chain: temper.chain,
-      ...(i === 2 ? { gain: 1 } : null),
-    }));
-  }
-
-  /** An arm: shoulder and elbow. Hung off a ball, that ball is its shoulder. */
-  arm(host, places, radii, temper) {
-    return this.limb(host, BONE.ARM, places, radii, (i) => ({
-      gain: i ? 1 : temper.arm,
-      lag: temper.lag * 1.3 * i,
-      chain: temper.chain,
-      limit: i ? 120 : 100,
-    }));
-  }
-
-  /** The joint a chest turns on. The animator does the rest of it. */
-  waist(host, at, radius, custom = { axis: 'x', amp: 2, freq: 0.35, source: 'time' }, limit = 44) {
-    return this.limb(host, BONE.CUSTOM, [at, [at[0], at[1] + 1, at[2]]], [radius], () => ({
-      limit, custom: { wave: 'sine', ...custom },
-    }))[0];
-  }
-
-  neck(host, at, radius = 0.12) {
-    return this.limb(host, BONE.FACE, [at, [at[0], at[1] + 1, at[2]]], [radius])[0];
-  }
-
-  /** Something that hangs, trails or opens: a wing, a tail, a fan. */
-  vane(host, at, toward, radius, custom = {}, limit = 60) {
-    return this.limb(host, BONE.CUSTOM, [at, toward], [radius], () => ({
-      limit, custom: { axis: 'z', wave: 'sine', amp: 4, freq: 0.6, source: 'time', ...custom },
-    }))[0];
-  }
-
-  /** A plate on one of a block's own faces: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z. */
-  plate(host, face, type, size, opts = {}) {
-    return this.a.addEquipOnFace(host.id, face, type, { size, ...opts });
-  }
-
-  /**
-   * A foot: high at the heel, nothing at the toe, and flat to the floor.
-   *
-   * @param {number[]} at the middle of the sole
-   */
-  foot(ankle, at, [w, h, d], color) {
-    return this.block(
-      ankle, [at[0], at[1] + h / 2, at[2]], [w, h, d], SHAPE.WEDGE, color, 'FOOT', [0, 180, 0],
-    );
-  }
-}
-
-/** Once each side, mirrored: +1 and then -1. */
-const SIDES = [1, -1];
-const both = (make) => SIDES.map((s, i) => make(s, (x, y, z) => [x * s, y, z], i));
 
 // ============================================================
 //  TINY — two to three metres. A person could pick one up.
@@ -310,6 +54,7 @@ const both = (make) => SIDES.map((s, i) => make(s, (x, y, z) => [x * s, y, z], i
 /** GNAT: a flying eye with one gun. The smallest thing that fights. */
 export function presetGnat() {
   const f = new Frame('GNAT');
+  f.fighter();
   const pod = f.hull([1.25, 1.25, 1.25], SHAPE.BEVEL, C.dark, 'POD');
   f.blade(pod, [0, 0.42, 1.3], [0, 0.85, -1.35], [0.75, 0.25], C.blue, 'SHELL', [0, 1, 0]);
   const lens = f.block(pod, [0, -0.05, 0.7], [0.5, 0.5, 0.25], SHAPE.HEX, C.glow, 'LENS', [90, 0, 0]);
@@ -320,7 +65,7 @@ export function presetGnat() {
   f.plate(pod, 5, EQUIP.BOOST, 0.45);
   f.plate(pod, 3, EQUIP.FLOAT, 0.6);
   both((s, at) => {
-    const wing = f.vane(pod, at(0.6, 0.2, -0.15), at(1.4, 0.75, -0.95), 0.08, { amp: 9 * s, freq: 3.1 });
+    const wing = f.vane(pod, at(0.6, 0.2, -0.15), at(1.4, 0.75, -0.95), 0.08, { amp: 9, freq: 3.1 });
     const sail = f.blade(wing, at(0.5, 0.15, -0.05), at(1.65, 1.0, -1.25), [0.25, 0.5], C.blue, 'WING');
     f.plate(sail, 5, EQUIP.BOOST, 0.3);
     f.blade(pod, at(0.35, -0.3, 0.35), at(0.15, -0.7, 1.45), [0.25, 0.25], C.silver, 'FANG');
@@ -517,6 +262,7 @@ export function presetHopper() {
 /** DART: a flyer built round its thrusters. Fast, thin, and made of glass. */
 export function presetDart() {
   const f = new Frame('DART');
+  f.fighter();
   const body = f.hull([1.25, 1.25, 2.5], SHAPE.BEVEL, C.dark, 'FUSELAGE');
   // Two prongs and a gun between them, so there is no doubt about the front.
   const nose = f.blade(body, [0, 0.1, 0.6], [0, -0.05, 2.9], [0.75, 0.25], C.white, 'NOSE', [0, 1, 0]);
@@ -526,7 +272,7 @@ export function presetDart() {
   f.plate(body, 5, EQUIP.BOOST, 0.7);
   both((s, at) => {
     f.blade(body, at(0.5, -0.05, -0.2), at(0.62, -0.25, 3.7), [0.5, 0.25], C.blue, 'PRONG', [0, 1, 0]);
-    const wing = f.vane(body, at(0.6, 0, -0.5), at(2, -0.35, -1.3), 0.12, { amp: 4 * s, freq: 0.8 }, 40);
+    const wing = f.vane(body, at(0.6, 0, -0.5), at(2, -0.35, -1.3), 0.12, { amp: 4, freq: 0.8 }, 40);
     const main = f.blade(wing, at(0.4, 0.05, -0.2), at(2.7, -0.5, -1.7), [0.25, 1], C.blue, 'WING');
     f.plate(main, 0, EQUIP.MISSILE, 0.35);
     const nacelle = f.span(body, at(0.65, 0.2, 0.1), at(0.75, 0.25, -1.5), [0.75, 0.75], SHAPE.HEX, C.dark, 'NACELLE');
@@ -731,7 +477,7 @@ export function presetVesper() {
         root[0] + Math.sin(a) * r * 0.92, root[1] + Math.cos(a) * r, root[2] - r * (0.42 - i * 0.05),
       );
       const joint = f.vane(pack, at(...root), reach(1), 0.1, {
-        axis: 'z', amp: 5 * s, freq: 0.7, phase: i * 0.13, offsetGain: s * (5 - i), source: 'boost',
+        axis: 'z', amp: 5, freq: 0.7, phase: i * 0.13, offsetGain: 5 - i, source: 'boost',
       });
       f.blade(joint, reach(0.1), reach(2.7 - i * 0.35), [0.25, 0.5], C.white, 'FEATHER');
     }
@@ -1110,6 +856,7 @@ export function presetHauler() {
 /** WYVERN: wings, thrusters, claws, and nothing to stand on. */
 export function presetWyvern() {
   const f = new Frame('WYVERN');
+  f.fighter();
   const T = TEMPER.scout;
   // Narrow and long, so it reads as something that goes forwards.
   const body = f.hull([2, 2, 3.75], SHAPE.BEVEL, C.dark, 'BODY');
@@ -1137,14 +884,14 @@ export function presetWyvern() {
   both((s, at) => {
     const ball = f.block(body, at(1.05, 0.55, 0.3), [1, 1, 1], SHAPE.SPHERE, C.dark, 'WING ROOT');
     const arm = f.vane(ball, at(1.2, 0.6, 0.3), at(3, 1.6, -0.1), 0.25, {
-      amp: 9 * s, freq: 0.55, amp2: 3, freq2: 1.1, offsetGain: 0.6 * s,
+      amp: 9, freq: 0.55, amp2: 3, freq2: 1.1, offsetGain: 0.6,
     }, 40);
     f.span(arm, at(1.3, 0.65, 0.3), at(3.0, 1.55, 0), [0.5, 0.5], SHAPE.HEX, C.dark, 'SPAR');
     const inner = f.blade(arm, at(1.0, 0.7, 0.7), at(4.2, 2.0, -0.9), [0.25, 1.25], C.white, 'EDGE');
     f.blade(arm, at(1.2, 0.5, -0.2), at(3.4, 1.1, -3.4), [0.25, 1.25], C.indigo, 'WEB', at(1, 0, 1));
     // And the far half late after the near one, or it is a plank on a hinge.
     const hand = f.vane(arm, at(3.0, 1.6, -0.1), at(4.8, 1.7, -1.6), 0.2, {
-      amp: 12 * s, freq: 0.55, phase: -0.16, offsetGain: 0.5 * s,
+      amp: 12, freq: 0.55, phase: -0.16, offsetGain: 0.5,
     }, 50);
     const tip = f.blade(hand, at(2.7, 1.6, 0.2), at(6.2, 1.5, -2.2), [0.25, 1.25], C.white, 'WING', at(0.4, 0, 1));
     f.blade(hand, at(2.9, 1.5, -0.4), at(5.0, 1.0, -4.2), [0.25, 1.25], C.indigo, 'WEB', at(1, 0, 0.6));
@@ -1229,11 +976,11 @@ export function presetAnvil() {
  * MYRIAPOD: what the budget actually allows, built once so it is not a
  * rumour.
  *
- * The limits are 80 blocks, 32 bones and 16 plates, and the largest machine
- * that shipped used 48 / 16 / 7 — so a player could build almost twice the
+ * The limits are 120 blocks, 48 bones and 16 plates, and the largest machine
+ * that shipped used 48 / 16 / 7 — so a player could build more than twice the
  * machine any example demonstrated, and had nothing to look at while
- * deciding whether that was a good idea. This one runs at about four fifths
- * of every ceiling at once: eight three-jointed legs, which is where the
+ * deciding whether that was a good idea. This one runs at about half of
+ * every ceiling at once: eight three-jointed legs, which is where the
  * bone budget goes, and a hull long enough to need them.
  *
  * It is deliberately NOT at the cap. A limit wants headroom above the
@@ -1533,6 +1280,18 @@ export const PRESET_LIST = [
     id: 'pip', label: 'PIP', size: 'small', build: presetPip,
     blurb: '動かない砲台。射線を通せる場所を選ぶ機体',
   },
+  {
+    id: 'fang', label: 'FANG', size: 'small', build: presetFang,
+    blurb: '狼。脚が体の真下にあり、走って斬り抜ける',
+  },
+  {
+    id: 'kasa', label: 'KASA', size: 'small', build: presetKasa,
+    blurb: '唐傘お化け。一本脚で跳び、宙に浮くと傘が開く',
+  },
+  {
+    id: 'rota', label: 'ROTA', size: 'small', build: presetRota,
+    blurb: '一輪の車輪。転がった分だけ回り、円盤を投げる',
+  },
 
   {
     id: 'vesper', label: 'VESPER', size: 'medium', build: presetVesper,
@@ -1558,6 +1317,46 @@ export const PRESET_LIST = [
     id: 'turtle', label: 'TURTLE', size: 'medium', build: presetTurtle,
     blurb: '厚い甲羅の四脚。削られながら前に出る',
   },
+  {
+    id: 'sagitta', label: 'SAGITTA', size: 'medium', build: presetSagitta,
+    blurb: '四脚の上に上半身。走る向きと撃つ向きが別',
+  },
+  {
+    id: 'triad', label: 'TRIAD', size: 'medium', build: presetTriad,
+    blurb: '三本脚で高く立つ。見下ろしてレーザーを撃つ',
+  },
+  {
+    id: 'raptor', label: 'RAPTOR', size: 'medium', build: presetRaptor,
+    blurb: '恐竜。前傾で走り、背中の迫撃砲を起こして撃つ',
+  },
+  {
+    id: 'naga', label: 'NAGA', size: 'medium', build: presetNaga,
+    blurb: '下半身が蛇。脚が無いので転ばず、滑って寄る',
+  },
+  {
+    id: 'crane', label: 'CRANE', size: 'medium', build: presetCrane,
+    blurb: '四つ折りの長い脚。背は高いが胴は小さい',
+  },
+  {
+    id: 'bias', label: 'BIAS', size: 'medium', build: presetBias,
+    blurb: '左右非対称。右腕のドリルと、左の小さな盾',
+  },
+  {
+    id: 'manus', label: 'MANUS', size: 'medium', build: presetManus,
+    blurb: '巨大な手。五本の指で歩き、地を這う波を放つ',
+  },
+  {
+    id: 'jester', label: 'JESTER', size: 'medium', build: presetJester,
+    blurb: '逆立ちの道化。手で歩き、足の裏から撃つ',
+  },
+  {
+    id: 'manta', label: 'MANTA', size: 'medium', build: presetManta,
+    blurb: 'エイ。大きく羽ばたいて飛び、腹から機雷をまく',
+  },
+  {
+    id: 'scorpio', label: 'SCORPIO', size: 'medium', build: presetScorpio,
+    blurb: 'サソリ。爪で引き寄せ、尾の杭でとどめを刺す',
+  },
 
   {
     id: 'titan', label: 'TITAN', size: 'large', build: presetTitan,
@@ -1576,6 +1375,26 @@ export const PRESET_LIST = [
     blurb: '飛行大型機。真上から撃つ',
   },
   {
+    id: 'asura', label: 'ASURA', size: 'large', build: presetAsura,
+    blurb: '四本腕。上の二本で斬り、下の二本で撃つ',
+  },
+  {
+    id: 'brute', label: 'BRUTE', size: 'large', build: presetBrute,
+    blurb: '前腕で歩く類人猿型。前が長く、後ろが短い',
+  },
+  {
+    id: 'gemini', label: 'GEMINI', size: 'large', build: presetGemini,
+    blurb: '上半身が二つ、脚は三本。二人三脚で歩く',
+  },
+  {
+    id: 'hydra', label: 'HYDRA', size: 'large', build: presetHydra,
+    blurb: '三つ首。それぞれ別の武器をくわえ、別々に動く',
+  },
+  {
+    id: 'izba', label: 'IZBA', size: 'large', build: presetIzba,
+    blurb: '鶏の脚が生えた家。煙突から子弾をばらまく',
+  },
+  {
     id: 'anvil', label: 'ANVIL', size: 'large', build: presetAnvil,
     blurb: 'ほぼコアだけの二脚。同じ重さで最も硬い',
   },
@@ -1591,6 +1410,14 @@ export const PRESET_LIST = [
   {
     id: 'leviathan', label: 'LEVIATHAN', size: 'huge', build: presetLeviathan,
     blurb: '八脚の巨体。歩く要塞',
+  },
+  {
+    id: 'kraken', label: 'KRAKEN', size: 'huge', build: presetKraken,
+    blurb: '六本の触手を垂らして浮く。どの腕も武器になる',
+  },
+  {
+    id: 'tatsu', label: 'TATSU', size: 'huge', build: presetTatsu,
+    blurb: '長い胴をうねらせて飛ぶ龍。ためて、一気に吐く',
   },
   {
     id: 'fortress', label: 'FORTRESS', size: 'huge', build: presetFortress,

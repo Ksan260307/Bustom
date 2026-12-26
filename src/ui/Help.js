@@ -4,10 +4,13 @@ import {
   SIZE_MIN, SIZE_MAX, BONE_GAIN_MAX,
 } from '../core/constants.js';
 import { SHAPE_GROUPS, SHAPES } from '../core/Shapes.js';
+import { WEAPON_GROUPS } from '../core/Arms.js';
+import { PLATE_GROUPS } from '../core/Plates.js';
+import { PART_GROUPS, PART_LIST } from '../core/parts/index.js';
 import { ACTION_GROUPS, ACTION_LABEL, keyLabel, padLabel } from '../zmf/InputManager.js';
 import {
   SoloRun, SOLO_RULES, SOLO_STAGES, SOLO_WAVES,
-  DIFFICULTIES, DIFFICULTY_ORDER, THEMES, powerAt,
+  DIFFICULTIES, DIFFICULTY_ORDER, THEMES, KIT_FROM, powerAt,
 } from '../game/SoloRun.js';
 import { UPGRADES } from '../game/Upgrades.js';
 import { PRESETS, SIZE_CLASSES, presetsOfSize } from '../core/Assembly.js';
@@ -234,6 +237,17 @@ export class Help {
       ]),
       para(t('「パーツ庫」の ＜配置＞ を押すと、保存したパーツを置くモードになります。')),
 
+      h('h4', {}, t('カスタムパーツ {0}種', [PART_LIST.length])),
+      para(t('頭・腕・翼・武器など、組み上がったパーツを一覧から選んで置けます。「パーツ配置」から開きます。')),
+      keyTable([
+        [t('大きさ'), t('機体に合わせて自動で決まる。手で選ぶこともできる')],
+        [t('色'), t('機体の色に塗り変わる。もとの色のまま置くこともできる')],
+        [t('向き'), t('頭と武器は前を向き、腕や翼は左右の向きが自動で合う')],
+        [t('作り変える'), t('パーツ編集で開き、自分用のパーツとして保存できる')],
+      ]),
+      para(t('置いたあとは普通のブロックやボーンです。ばらばらにして使っても構いません。')),
+      h('div', { class: 'helpchips' }, ...PART_GROUPS.map((g) => h('span', { class: 'chip' }, `${t(g.label)} ${g.list.length}`))),
+
       h('h4', {}, t('連結')),
       para(t('連結すると、'), h('b', {}, t('最後に選んだパーツ')), t('（水色の枠）と一緒に動くように'),
         t('なります。ボーンの先のブロックに連結すれば、その関節で一緒に振れます。'),
@@ -287,18 +301,23 @@ export class Help {
         h('br'), t('横にダッシュ以上の速さで流れているときは、'),
         h('b', {}, t('歩かずに脚を寝かせて滑ります')), '。'),
 
-      h('h4', {}, t('肩・股関節・腰は「効き」と「ずらし」で作る')),
+      h('h4', {}, t('まず「動きの型」を選ぶ')),
+      para(t('腕と脚の関節は、置いた場所（付け根か、その先か）と「動きの型」から自動で決まります。'),
+        t('収録機体も同じ表を使っているので、同じ組み方なら同じ動きになります。')),
+      para(t('コアを選ぶと機体全体を、腕や脚を選ぶとその1本（と反対側）をまとめて変えられます。')),
+
+      h('h4', {}, t('細かく変えるときは「効き」と「ずらし」')),
       para(t('ボーンの種類は増やさず、どのボーンにも2つの数値を持たせてあります。')),
       keyTable([
         [t('効き'), t('その属性の動きをどれだけ取るか。0で固定、1で標準、{0}で大振り', [BONE_GAIN_MAX])],
         [t('ずらし'), t('歩調1周のうちいつ動くか。先端側ほど遅らせるとしなります')],
       ]),
       keyTable([
-        [t('肩'), t('アームボーンを腕の付け根に置き、効きを0.4程度に落とす')],
+        [t('肩'), t('アームボーンを腕の付け根に置く。効きを下げると、振りの小さい重い腕になる')],
         [t('肘'), t('その先にアームボーンを繋ぐだけ（自動で減衰します）')],
         [t('股関節'), t('脚の根元のレッグボーン。効きは標準のまま')],
         [t('膝'), t('その先のレッグボーン。ずらしを少し入れると脛が振れます')],
-        [t('腰'), t('カスタムボーンで軸「ひねり」、駆動ソース「歩調」')],
+        [t('腰'), t('脚より上に、腕や頭を載せたカスタムボーン。載せるだけで腰として動く')],
       ]),
       para(t('「選んだパーツ」に '),
         h('b', {}, t('肩 / 股関節 / しなり / 固定')),
@@ -327,6 +346,8 @@ export class Help {
         [t('着地 / 反動 / 被弾'), t('その瞬間だけ跳ねて、すぐ収まります')],
         [t('耐久 / EN'), t('減っているほど大きく動きます')],
         [t('武器切替'), t('持ち替えた瞬間だけ動きます')],
+        [t('空中'), t('床から離れている間だけ動きます。開く傘や翼に')],
+        [t('転がり'), t('進んだ分だけ回ります。大きい車輪ほどゆっくり。波形は「回転」に')],
       ]),
 
       h('h4', {}, t('関節の当たり')),
@@ -357,26 +378,33 @@ export class Help {
       const bits = [];
       if (m.ammo) bits.push(t('装弾{0} / リロード{1}秒', [m.ammo, m.reload]));
       if (m.combo) bits.push(t('4連撃の合計{0}', [m.combo]));
-      // Some blurbs already say it; saying it twice reads like a stutter.
-      if (m.unique && !t(m.blurb).includes(t('1枚'))) bits.push(t('1枚のみ'));
+      // Said of the few it is true of: one to a machine is what most of them are.
+      if (m.category === 'system' && !m.unique) bits.push(t('何枚でも'));
       return [
         h('span', { class: 'chip', style: `border-color:${cssHex(m.accent)}` }, t(m.label)),
         h('span', {}, t(m.blurb), bits.length ? h('em', { class: 'dim' }, ` (${bits.join(' / ')})`) : null),
       ];
     };
+    // Shut, each kind of them: a hundred and fifty in one table is a page
+    // that nobody gets to the end of.
+    const drawers = (groups, types) => groups.map((g) => {
+      const list = types.filter((kind) => EQUIP_META[kind].group === g.id);
+      return h('details', { class: 'helpdrawer' },
+        h('summary', {}, h('b', {}, t(g.label)), h('span', { class: 'dim' }, t(g.note)), h('i', {}, String(list.length))),
+        h('div', { class: 'helpkeys' }, ...list.flatMap((kind) => {
+          const [a, b] = row(kind);
+          return [h('div', { class: 'hk' }, a), h('div', { class: 'hv' }, b)];
+        })));
+    });
     return [
       h('h4', {}, t('武器（丸いプレート）')),
       para(t('複数積んで、テスト中に切り替えて使います。')),
-      h('div', { class: 'helpkeys' }, ...WEAPON_TYPES.flatMap((kind) => {
-        const [a, b] = row(kind);
-        return [h('div', { class: 'hk' }, a), h('div', { class: 'hv' }, b)];
-      })),
+      para(t('編集画面の「武器一覧」「装備一覧」からも、種類や言葉で探せます。')),
+      ...drawers(WEAPON_GROUPS, WEAPON_TYPES),
 
       h('h4', {}, t('システム（四角いプレート）')),
-      h('div', { class: 'helpkeys' }, ...SYSTEM_TYPES.flatMap((kind) => {
-        const [a, b] = row(kind);
-        return [h('div', { class: 'hk' }, a), h('div', { class: 'hv' }, b)];
-      })),
+      para(t('同じプレートは1機に1枚です。「何枚でも」とあるものだけは、続けて付けられます。')),
+      ...drawers(PLATE_GROUPS, SYSTEM_TYPES),
 
       h('h4', {}, t('貼る場所が効きます')),
       keyTable([
@@ -503,6 +531,10 @@ export class Help {
       ])),
       para(t('途中から、中身の偏ったウェーブが混ざります。名前は開始時に出ます。')),
       keyTable(THEMES.map((th) => [th.label, t(th.blurb)])),
+      h('h4', {}, t('敵の装備')),
+      para(t('敵は機体ごとに2通りの装備を持っています。{0}ウェーブ目から、いつもと違う武器とプレートを付けた機体が混ざり始め、後半ほど増えます。', [KIT_FROM]),
+        h('br'), t('違う装備の機体は、'), h('b', {}, t('光や煙の飾り')), t('を付けているので見分けられます。強化個体は必ずこちらで来ます。'),
+        h('br'), t('ロックオンすると、円の右に持っている武器の名前が出ます。')),
       h('h4', {}, t('強化を選ぶ')),
       para(t('ウェーブの合間には '), h('b', {}, '1 / 2 / 3'), t(' で、修理・弾・残機のどれかを選べます。'),
         h('br'), t('ステージを突破したときは、代わりに'), h('b', {}, t('強化')),

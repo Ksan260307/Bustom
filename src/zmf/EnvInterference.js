@@ -34,6 +34,15 @@ export class EnvironmentInterference {
       escapeAmplify: 2.35,   // repulsion multiplier while pulling away
       restitution: 0.34,
     };
+    /**
+     * 0..1, how much of this machine is a thing that has been thrown.
+     *
+     * Everything used to come off the floor at a third of what it hit it at:
+     * two hundred tonnes landed, went back up nearly a metre and hung there
+     * with its legs drawn up. What stands on legs stops on them. What has
+     * been knocked off them bounces. Set from outside, by the body.
+     */
+    this.limp = 0;
   }
 
   /**
@@ -52,6 +61,7 @@ export class EnvironmentInterference {
     this.contact = null;
     this.slideFactor = 0;
     this.impactImpulse = 0;
+    this.limp = 0;
     return this;
   }
 
@@ -122,7 +132,7 @@ export class EnvironmentInterference {
         // number exists: the next one has already had its fall cancelled.
         this.landingSpeed = -velocity.y;
         if (velocity.y < -9) this.impactImpulse = Math.min(1, -velocity.y / 34);
-        velocity.y *= -this.config.restitution * smoothstep(2, 14, -velocity.y);
+        velocity.y *= -this.config.restitution * this.limp * smoothstep(2, 14, -velocity.y);
         if (Math.abs(velocity.y) < 0.6) velocity.y = 0;
       }
     } else if (gap < 0.9) {

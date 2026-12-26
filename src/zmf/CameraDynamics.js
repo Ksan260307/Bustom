@@ -113,7 +113,7 @@ export class CameraDynamics {
         /** How firmly the boom lines up behind the firing line, 0..1. */
         align: 0.85,
         /** Step off that line, as a fraction of the boom length. */
-        shoulder: 0.34,
+        shoulder: 0.55,
         /** And up, as a fraction of the boom's own height. */
         lift: 0.60,
         /** Range at which the boom has opened out by `open`. */
@@ -138,6 +138,21 @@ export class CameraDynamics {
   knock(dir, hard) {
     const reach = Math.min(2.4, this.config.distance / 9);
     this.joltV.addScaledVector(dir, clamp01(hard) * JOLT.far * reach);
+    return this;
+  }
+
+  /**
+   * We fired: the view is pushed back off the shot and the lens opens with it.
+   *
+   * @param {THREE.Vector3} dir  the way the shot went
+   * @param {number} hard        0..1
+   */
+  recoil(dir, hard) {
+    const reach = Math.min(2.4, this.config.distance / 9);
+    const k = clamp01(hard) * JOLT.far * reach;
+    this.joltV.addScaledVector(dir, -k * 0.8);
+    this.joltV.y += k * 0.22;
+    this.squeezeV += clamp01(hard) * JOLT.lens * 0.3;
     return this;
   }
 

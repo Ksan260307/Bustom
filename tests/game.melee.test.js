@@ -262,6 +262,35 @@ describe('a blade goes in', () => {
     expect([8, 9, 10, 11, 12].some((when) => slipped(when)), 'as it arrives').toBe(true);
   });
 
+  it('goes after somebody once in the four, and not again until the next', () => {
+    // It found them again a quarter of a second after losing them, from
+    // twenty metres off, for as many times as they got away.
+    const me = holding(EQUIP.BLADE);
+    const t = foe('biped', { z: 12 });
+    const b = new SyntheticInput();
+    for (let i = 0; i < 40; i++) step(me, t);
+    let i = 0;
+    while (t.hp === 1e5 && i++ < 60) step(me, t, { firing: true, b });
+    expect(t.hp, 'the first one gets there').toBeLessThan(1e5);
+    const cut = t.hp;
+    // Away, and standing there, well inside what the first would go in from.
+    t.body.position.z += 11;
+    t.body.inertia.velocity.set(0, 0, 0);
+    const from = t.position.distanceTo(me.position);
+    let near = Infinity;
+    for (let k = 0; k < 75 && (me.weapons.swing.on || k < 5); k++) {
+      step(me, t, { firing: me.weapons.slots[0].ammo > 1, b });
+      near = Math.min(near, t.position.distanceTo(me.position));
+    }
+    expect(near, 'left alone for the rest of it').toBeGreaterThan(from - 6);
+    expect(t.hp).toBe(cut);
+    // Let go of, and pressed again: that is a new first cut.
+    for (let k = 0; k < 30; k++) step(me, t, { b });
+    expect(me.weapons.slots[0].ammo).toBeGreaterThan(0);
+    for (let k = 0; k < 60; k++) step(me, t, { firing: k < 2, b });
+    expect(t.hp).toBeLessThan(cut);
+  });
+
   it('is dropped by being rocked', () => {
     const me = holding(EQUIP.BLADE);
     const t = foe('biped', { z: 14 });

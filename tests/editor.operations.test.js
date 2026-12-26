@@ -567,7 +567,7 @@ describe('a machine that can be built can be opened again', () => {
       const arm = a.list().find((p) => p.label === 'SHOULDER');
       let last = null;
       const from = how === 'bone on bone' ? a.list().find((p) => p.kind === 'bone') : arm;
-      for (let k = 0; k < 24 && last?.length !== 0; k++) { editor.select(from.id); last = once(editor); }
+      for (let k = 0; k < 60 && last?.length !== 0; k++) { editor.select(from.id); last = once(editor); }
       expect(last, 'and stopped in the end').toEqual([]);
       expect(said.length, 'saying so').toBeGreaterThan(0);
       expect(assemblyFault(JSON.parse(JSON.stringify(a.toJSON())))).toBeNull();

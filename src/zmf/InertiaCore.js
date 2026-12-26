@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, clamp01, softStep, slew, damp } from './math.js';
+import { NO_MODS } from '../core/Plates.js';
 
 // ============================================================
 //  ZMF §3 : Inertia Core
@@ -50,6 +51,9 @@ export class InertiaCore {
 
     this.zeta = 0;
     this.thrustOutput = 0;      // 0..1, drives audio / VFX
+
+    /** See ZMFBody: what the machine is fitted with that changes this. */
+    this.mods = NO_MODS;
 
     this.setStats(stats);
   }
@@ -123,14 +127,14 @@ export class InertiaCore {
     const zProf = cmd.z >= 0
       ? SPOOL_PROFILE.forward
       : (strafing ? SPOOL_PROFILE.lateral : SPOOL_PROFILE.backward);
-    const tz = clamp(cmd.z, -1, 1) * zProf.aMax;
+    const tz = clamp(cmd.z, -1, 1) * zProf.aMax * (cmd.z < 0 ? this.mods.reverse : 1);
     const tx = clamp(cmd.x, -1, 1) * SPOOL_PROFILE.lateral.aMax;
-    const ty = clamp(cmd.y, -1, 1) * SPOOL_PROFILE.vertical.aMax;
+    const ty = clamp(cmd.y, -1, 1) * SPOOL_PROFILE.vertical.aMax * (cmd.y < 0 ? this.mods.dive : 1);
 
     this.command.set(tx, ty, tz);
 
     // The machine's own weight, on top of whatever the ABC layer asked for.
-    const j = jerkScale * this.spoolScale;
+    const j = jerkScale * this.spoolScale * this.mods.spool;
     this.spool.x = slew(this.spool.x, tx, SPOOL_PROFILE.lateral.rise * j, SPOOL_PROFILE.lateral.fall * j, dt);
     this.spool.y = slew(this.spool.y, ty, SPOOL_PROFILE.vertical.rise * j, SPOOL_PROFILE.vertical.fall * j, dt);
     this.spool.z = slew(this.spool.z, tz, zProf.rise * j, zProf.fall * j, dt);
@@ -157,7 +161,7 @@ export class InertiaCore {
 
     this._reversalArmed = false;
     this.counterTimer = 0.14;
-    const magnitude = Math.min(speed, 34) * 0.62 * (0.7 + this.stats.agility * 0.6);
+    const magnitude = Math.min(speed, 34) * 0.62 * (0.7 + this.stats.agility * 0.6) * this.mods.counter;
     this.counterImpulse.copy(worldCommandDir).multiplyScalar(magnitude);
     return true;
   }

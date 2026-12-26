@@ -151,11 +151,69 @@ describe('a missile gets one go', () => {
   let p;
   beforeEach(() => { p = pool(); });
 
-  it('stops steering once it has flown past', () => {
+  /** One of the plate's own, thrown wide of somebody who does as `moves` says. */
+  const thrown = (away, moves = () => {}) => {
+    const t = dummy(0, 8, away, 1.2);
+    t.velocity = V();
+    const { turn, home, speed, life, lead } = EQUIP_META.missile;
+    const m = p.spawn({
+      position: V(0, 8, 0), direction: V(0.5, 0.3, 0.8), speed, life, turn, target: t, damage: 9,
+      radius: 0.17, after: home.least, rush: home.speed, lead,
+    });
+    const steps = [];
+    let was = m.velocity.clone().normalize();
+    for (let i = 0; i < 240 && m.life > 0; i++) {
+      moves(t, i);
+      t.position.addScaledVector(t.velocity, 1 / 60);
+      p.update(1 / 60, [t]);
+      const now = m.velocity.clone().normalize();
+      steps.push(was.angleTo(now));
+      was = now;
+    }
+    return { t, m, steps };
+  };
+  /** How many separate times it turned. */
+  const turns = (steps) => steps.filter((a, i) => a > 1e-3 && !(steps[i - 1] > 1e-3)).length;
+
+  it('turns once, however much whoever it is after moves about', () => {
+    // It steered for as long as it was getting nearer: three separate turns
+    // on the way to somebody dodging, and as many as seven.
+    for (const away of [12, 30, 60]) {
+      const { steps } = thrown(away, (t, i) => { t.velocity.x = Math.floor(i / 12) % 2 ? 24 : -24; });
+      expect(turns(steps), `${away} metres off`).toBe(1);
+      expect(steps.reduce((a, b) => a + b, 0), 'and never right round').toBeLessThan(Math.PI + 1e-3);
+    }
+  });
+
+  it('goes out wide first, and is faster once it has come round', () => {
+    const { steps, m } = thrown(60, (t) => { t.position.y = 200; });
+    const first = steps.findIndex((a) => a > 1e-3);
+    expect(first / 60).toBeGreaterThan(EQUIP_META.missile.home.least - 0.05);
+    expect(m.speed).toBe(EQUIP_META.missile.home.speed);
+    expect(m.speed).toBeGreaterThan(EQUIP_META.missile.speed * 1.5);
+  });
+
+  it('finds somebody walking, and not somebody who goes the other way once it has turned', () => {
+    expect(thrown(30, (t) => { t.velocity.x = 9; }).t.hp).toBeLessThan(100);
+    let turned = false;
+    const dodged = thrown(30, (t) => {
+      const live = p.pool.find((s) => s.life > 0);
+      turned ||= !!live && !live.homing;
+      t.velocity.x = turned ? -22 : 9;
+    });
+    expect(dodged.t.hp).toBe(100);
+  });
+
+  it('nothing else that is fired steers at all', () => {
+    for (const [type, meta] of Object.entries(EQUIP_META)) {
+      if (type !== EQUIP.MISSILE) expect(meta.turn, type).toBeUndefined();
+    }
+  });
+
+  it('is done steering before it has flown past', () => {
     // A missile that keeps turning until its fuel runs out circles back and
     // comes at you again, and again, so dodging buys nothing: the only
-    // thing that ends the chase is being hit. Giving up is what makes the
-    // dodge worth doing.
+    // thing that ends the chase is being hit.
     const t = dummy(0, 8, 20, 0.4);
     const m = p.spawn({
       position: V(0, 8, 0), direction: V(0, 0, 1), speed: 30, life: 6,
@@ -233,7 +291,7 @@ describe('a missile gets one go', () => {
       turn: 2.6, target: t, damage: 5, radius: 0.3,
     });
     expect(b.homing).toBe(true);
-    expect(b.closest).toBe(Infinity);
+    expect(b.left, 'with all of its turn to come').toBeCloseTo(Math.PI, 6);
   });
 });
 
@@ -789,7 +847,7 @@ describe('the new weapons', () => {
     const d = p.strokes.data;
     const long = Math.hypot(d[4] - d[0], d[5] - d[1], d[6] - d[2]);
     expect(long, 'and at least that long on screen').toBeGreaterThan(shot.streak);
-    expect(d[3], 'thin').toBeLessThan(0.6);
+    expect(d[3], 'and nothing like as wide as it is long').toBeLessThan(long * 0.2);
   });
 
   it('the beam will not machine-gun', () => {
@@ -837,10 +895,10 @@ describe('the new weapons', () => {
     expect(t.hp, 'it is doing damage the whole time').toBeLessThan(hp);
     expect(slot.heat, 'and heating up').toBeGreaterThan(0);
 
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 90; i++) {
       r.weapons.update(ctx({ firing: true, targets: [t], aimPoint: t.position }), 1 / 60);
     }
-    expect(slot.reloadT, 'held too long, it cuts out').toBeGreaterThan(0);
+    expect(slot.reloadT, 'it cuts out').toBeGreaterThan(0);
 
     const cooked = t.hp;
     r.weapons.update(ctx({ firing: true, targets: [t], aimPoint: t.position }), 1 / 60);
@@ -887,8 +945,11 @@ describe('the new weapons', () => {
     const live = p.pool.filter((s) => s.life > 0);
     expect(live).toHaveLength(EQUIP_META.spread.shots);
     const dirs = live.map((s) => s.velocity.clone().normalize());
-    expect(Math.max(...dirs.map((d) => d.distanceTo(dirs[0]))), 'a wide fan')
-      .toBeGreaterThan(0.2);
+    const wide = Math.max(...dirs.map((d) => d.angleTo(dirs[0])));
+    expect(wide, 'a cone').toBeCloseTo(EQUIP_META.spread.cone, 3);
+    // Round, and not a row of them side by side.
+    const tall = Math.max(...dirs.map((d) => Math.abs(d.y - dirs[0].y)));
+    expect(tall, 'as tall as it is wide').toBeGreaterThan(wide * 0.6);
   });
 
   it('the magnum hits hard but simply stops after a few metres', () => {
@@ -1711,29 +1772,98 @@ describe('a beam you hold down', () => {
     return lit / 60;
   };
 
-  it('comes back after it overheats, without letting go', () => {
-    // It used to not. Heat only bled off while the trigger was UP, so
-    // holding it — which is what everybody does with a beam — left the
-    // weapon dead: it fired for one frame every two seconds for the rest of
-    // the fight, and nothing said why.
-    const r = beamer();
-    const lit = hold(r, 10);
-    expect(lit, `${lit.toFixed(1)}s of beam in ten`).toBeGreaterThan(4);
+  it('is one beam, however long it is held', () => {
+    // It came round again by itself for as long as the trigger was down, and
+    // that was the most damage in the game at any distance, for a held button.
+    const { charge, drain } = EQUIP_META.laser.beam;
+    expect(hold(beamer(), 10)).toBeLessThan(charge + 1 / drain + 0.1);
   });
 
-  it('and still costs something — it is not a beam you can leave on', () => {
+  it('and cools while it is held, so the next press is there when it is', () => {
+    // Heat only bled off while the trigger was UP once, and anybody who never
+    // let go had a dead weapon and nothing to say why.
     const r = beamer();
-    const lit = hold(r, 10);
-    expect(lit, 'not the whole ten seconds').toBeLessThan(8);
+    hold(r, 1.4 + EQUIP_META.laser.reload);
+    r.weapons.update({ firing: false, projectiles: pool(16), targets: [] }, 1 / 60);
+    expect(hold(r, 0.5), 'there on the next press').toBeGreaterThan(0.45);
   });
 
-  it('says it is beaming only while it is actually burning', () => {
+  it('and one asked for a moment early goes off as soon as it can', () => {
+    const r = beamer();
+    hold(r, 0.1 + 1.22);
+    r.weapons.update({ firing: false, projectiles: pool(16), targets: [] }, 1 / 60);
+    expect(hold(r, EQUIP_META.laser.reload + 0.6), 'held from halfway through the wait').toBeGreaterThan(0.4);
+  });
+
+  it('goes the whole second on one press, and out by itself', () => {
+    // Held down it was a hose, and let go of it was a flicker. A press is one
+    // beam: it gathers, it burns, and nobody can keep it on or cut it short.
     const r = beamer();
     const ctx = { firing: true, projectiles: pool(16), targets: [] };
-    r.weapons.update(ctx, 1 / 60);
-    expect(r.weapons.beaming, 'lit').toBe(true);
+    const { charge, drain } = EQUIP_META.laser.beam;
+    const steps = [];
+    for (let i = 0; i < 150; i++) {
+      r.weapons.update({ ...ctx, firing: i === 0 }, 1 / 60);
+      steps.push(r.weapons.beaming);
+    }
+    const lit = steps.filter(Boolean).length / 60;
+    expect(lit, 'seconds of it').toBeGreaterThan(drain - 0.05);
+    expect(lit).toBeLessThan(charge + drain + 0.1);
+    expect(steps.at(-1), 'and out').toBe(false);
+  });
+
+  it('is put out by a blow that rocks whoever is holding it', () => {
+    const r = beamer();
+    const ctx = { firing: true, projectiles: pool(16), targets: [] };
+    for (let i = 0; i < 30; i++) r.weapons.update(ctx, 1 / 60);
+    expect(r.weapons.beaming).toBe(true);
+    r.body.stagger = 1;
     r.weapons.update({ ...ctx, firing: false }, 1 / 60);
-    expect(r.weapons.beaming, 'and out the moment the trigger comes up').toBe(false);
+    expect(r.weapons.beaming).toBe(false);
+  });
+
+  it('does not paint them white for as long as it is on them', () => {
+    // A flash is one step long. Ten of them a second is a machine with no
+    // shape and no markings, for the whole second it is being looked at.
+    const foe = new Robot(PRESETS.titan.build(), world, { isPlayer: false });
+    const lit = (glare) => {
+      foe.hitFlash = 0;
+      foe.damage(EQUIP_META.laser.beam.dps * EQUIP_META.laser.beam.tick, foe.position.clone(), {
+        type: 'laser', range: 10, dir: V(0, 0, 1), glare,
+      });
+      return foe.hitFlash;
+    };
+    expect(lit(0.04)).toBeLessThan(0.01);
+    expect(lit(undefined), 'which anything else that hard would').toBeGreaterThan(0.02);
+  });
+
+  it('lands on somebody walking across it, all of it', () => {
+    // It was aimed where a ROUND would have to go to meet them, and light does
+    // not need the head start: one time in ten it touched a target that moved.
+    const r = beamer();
+    const foe = new Robot(stripEquips(PRESETS.biped.build()), world, { isPlayer: false });
+    r.side = 0;
+    foe.side = 1;
+    r.position.set(0, r.body.rideHeight, 0);
+    const p = pool(16);
+    let dealt = 0;
+    foe.damage = (n) => { dealt += n; };
+    for (let i = 0; i < 90; i++) {
+      foe.position.set(-9 + 14 * (i / 60), foe.body.rideHeight, 34);
+      foe.body.velocity.set(14, 0, 0);
+      foe.syncTransform();
+      foe.object3D.updateMatrixWorld(true);
+      r.syncTransform();
+      r.object3D.updateMatrixWorld(true);
+      // Led, as a lock leads for a round: seven metres in front of them.
+      const aimPoint = foe.position.clone().add(V(7, 0, 0));
+      r.weapons.update({
+        firing: i === 0, projectiles: p, targets: [foe], lockTarget: foe, aimPoint,
+      }, 1 / 60);
+      p.update(1 / 60, [foe]);
+    }
+    const { dps, drain } = EQUIP_META.laser.beam;
+    expect(dealt, 'of the whole beam').toBeGreaterThan(dps * drain * 0.85);
   });
 
   it('plants the machine while it is lit', () => {

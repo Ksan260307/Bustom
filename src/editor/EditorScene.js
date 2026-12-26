@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { Rig, ridesFarHalf } from '../core/Rig.js';
-import { Assembly, computeStats, boxOf, faceAnchor, alignYToFace } from '../core/Assembly.js';
+import { Assembly, computeStats, boxOf, faceAnchor, alignYToFace, traitOf } from '../core/Assembly.js';
+import {
+  isTemper, jointFor, placeOf, setTemper, temperOf, TEMPER_DEFAULT,
+} from '../core/Temper.js';
 import { Animator } from '../anim/Animator.js';
 import { SHAPE_DEFAULT, SHAPES } from '../core/Shapes.js';
 import { makeSky, EDITOR_SKY } from '../game/Sky.js';
@@ -18,6 +21,10 @@ import {
 import { t } from '../ui/i18n.js';
 import { copyParts, pasteParts } from './Clipboard.js';
 import { reflect } from './Mirror.js';
+import { partOf } from '../core/parts/index.js';
+import {
+  coloursOf, fitPart, goesLeft, handed, lieOf, lieOut, sizeFor,
+} from '../core/parts/Fit.js';
 import { Deck, GUIDE, GUIDE_PALE } from './Deck.js';
 
 // ============================================================
@@ -225,7 +232,13 @@ export class EditorScene {
     // arms 0.9–1.1, and the old default of 3.0 was longer than any of them
     // — so every bone anybody placed had to be shortened before it was
     // useful, which is a default that is wrong by construction.
-    this.boneOpts = { length: 1.2, radius: 0.22, limit: 45, invert: false };
+    //
+    // `limit` is null until somebody sets it. A joint comes with the travel a
+    // joint in that place wants: it was forty-five degrees for all of them,
+    // on a hip that swings to forty-six.
+    this.boneOpts = { length: 1.2, radius: 0.22, limit: null, invert: false };
+    /** What sort of machine the next joint is for. See Temper.js. */
+    this.temper = TEMPER_DEFAULT;
 
     /** @type {Set<string>} every selected part id. */
     this.selection = new Set();
@@ -335,6 +348,10 @@ export class EditorScene {
     this.stampEdges = null;
     /** Where the stamp's own root sits inside those bounds. */
     this.stampOffset = [0, 0, 0];
+    /** Which one it is, when it came out of the catalogue. See `armPart`. */
+    this.stampPart = null;
+    /** How the catalogue's parts are cut to the machine: 0 is to suit it. */
+    this.partFit = { scale: 0, paint: true };
 
     /**
      * Quarter turns applied to the part about to be placed, about the face
@@ -676,12 +693,7 @@ export class EditorScene {
 
   /** The axis this bone actually swings about, matching the animator. */
   _swingAxis(node) {
-    if (node.part.boneType === 'custom') {
-      const a = node.part.custom?.axis;
-      if (a === 'y') return node.axisTwist ?? UP_VEC;
-      if (a === 'z') return node.axisLift ?? UP_VEC;
-    }
-    return node.axisStride ?? new THREE.Vector3(1, 0, 0);
+    return Animator.spinAxisOf(node) ?? new THREE.Vector3(1, 0, 0);
   }
 
   _buildGizmo() {
@@ -850,6 +862,8 @@ export class EditorScene {
     this.workPlaneY = 0;
     this.placeTurn = 0;
     const keep = keepSelection ? [...this.selection] : [];
+    // ...and what a part should be cut to is a question about this one.
+    if (!keepSelection) this._suits = null;
     if (this.rig) this.rig.dispose();
     this.assembly = assembly;
     this.selection = new Set(keep.filter((id) => assembly.get(id)));
@@ -1588,6 +1602,41 @@ export class EditorScene {
   }
 
   armStamp(assembly) {
+    this.stampPart = null;
+    this._castStamp(assembly);
+    return this;
+  }
+
+  /**
+   * Arm one out of the catalogue, cut to the size of this machine and in its
+   * colours. Which side of it the thing is for is settled face by face, as it
+   * is held up to them: see `_planPart`.
+   */
+  armPart(id) {
+    const part = partOf(id);
+    if (!part) return this.armStamp(null);
+    const { scale, paint } = this.partFit;
+    const blocks = this.assembly.usage().block;
+    const box = this.rig.bounds.getSize(_v).toArray();
+    this.stampPart = part;
+    // Whatever suited it first goes on suiting it. A machine being put
+    // together out of these is a pair of legs to begin with, and every part
+    // after them came out smaller than the last.
+    this.stampScale = scale || (this._suits ??= sizeFor(box, blocks));
+    this._castStamp(fitPart(id, {
+      scale: this.stampScale, colours: paint ? coloursOf(this.assembly) : null,
+    }));
+    return this;
+  }
+
+  /** The other one of the pair in the hand, or back again. */
+  _turnOver(left) {
+    if (this.stampLeft === left || !this.stampSource) return;
+    this._castStamp(reflect(this.stampSource), left);
+  }
+
+  _castStamp(assembly, left = false) {
+    this.stampLeft = left;
     this.stampSource = assembly;
     this.stampBody?.dispose();
     this.stampEdges?.dispose();
@@ -1601,6 +1650,7 @@ export class EditorScene {
       this.stampSize = [
         Math.max(0.25, size.x), Math.max(0.25, size.y), Math.max(0.25, size.z),
       ];
+      this.stampRoot = boxOf(assembly.get(assembly.rootId));
       // A grafted part is hung by its ROOT, and a part's root is hardly ever
       // the middle of the box it fits in. Without this the ghost was drawn
       // round the root while the part itself arrived somewhere else, and the
@@ -1624,7 +1674,6 @@ export class EditorScene {
       blocks.dispose();
       probe.dispose();
     }
-    return this;
   }
 
   // ---------------------------------------------------------- connections
@@ -2232,6 +2281,54 @@ export class EditorScene {
     return changed;
   }
 
+  /** What kind of machine it is: one choice, and it is the core that makes it. */
+  setCoreTraitSelected(trait) {
+    if (traitOf(this.assembly.core) === trait) return false;
+    this.onBeforeChange(t('コアの特性'));
+    const changed = this.assembly.setCoreTrait(trait);
+    if (changed) this.rebuild();
+    return changed;
+  }
+
+  /**
+   * What a joint is to start with: by its kind, by how far down its limb it
+   * is, and by how the rest of that limb moves.
+   *
+   * The presets were set joint by joint and one put down here was given the
+   * same four numbers wherever it went. The same parts in the same places
+   * walked eight degrees away from the machine they were copied from, on
+   * average, and nothing on the screen said why.
+   */
+  _newJoint(boneType, parentId, opts = {}) {
+    const { limit, ...rest } = this.boneOpts;
+    let up = this.assembly.get(parentId);
+    while (up && up.boneType !== boneType) up = up.parent ? this.assembly.get(up.parent) : null;
+    const temper = (up && temperOf(this.assembly, up)) || this.temper;
+    const joint = jointFor(boneType, placeOf(this.assembly, { parent: parentId }, boneType), temper);
+    if (limit !== null) joint.limit = limit;
+    return { ...rest, ...joint, ...opts };
+  }
+
+  /**
+   * Whole limbs, or with the core picked every limb there is, set to move the
+   * way one sort of machine does.
+   */
+  setTemperSelected(temper) {
+    if (!isTemper(temper)) return false;
+    const picked = [...this.selection];
+    const all = picked.some((id) => this.assembly.get(id)?.kind === 'core');
+    const ids = all ? null : this._withTwins(picked.filter((id) => {
+      const type = this.assembly.get(id)?.boneType;
+      return type === BONE.LEG || type === BONE.ARM;
+    }));
+    if (ids && !ids.length) return false;
+    this.onBeforeChange(t('動きの型'));
+    this.temper = temper;
+    const n = setTemper(this.assembly, temper, ids);
+    if (n) this.rebuild();
+    return n > 0;
+  }
+
   /**
    * Chain another bone off the far tip of the selected one. Building a leg
    * used to mean clicking exactly on the tip of a rod that is often a few
@@ -2241,11 +2338,12 @@ export class EditorScene {
     const id = this.selected;
     const bone = this.assembly.get(id);
     if (!bone || bone.kind !== 'bone') return false;
-    if (!this._room([{ bone: 1 }])) return false;
+    // Both legs of a pair, or the machine it is building has one longer.
+    const on = this._withTwins([id]).filter((x) => this.assembly.get(x)?.kind === 'bone');
+    if (!this._room([{ bone: 1 }], on.length)) return false;
     this.onBeforeChange(t('ボーン追加'));
-    const made = this.assembly.addBoneOnTip(id, opts.boneType ?? bone.boneType, {
-      ...this.boneOpts, ...opts,
-    });
+    const type = opts.boneType ?? bone.boneType;
+    const [made] = on.map((x) => this.assembly.addBoneOnTip(x, type, this._newJoint(type, x, opts)));
     if (!made) return false;
     this.rebuild();
     this.select(made.id);
@@ -2412,6 +2510,7 @@ export class EditorScene {
       hp: 1 - run,
       energy: 1 - run,
       landing: fire ? 20 : 0,
+      grounded: 1 - run,
       fired: fire,
       hurt: fire ? 1 : 0,
       activeWeapon: this.bonePreview.weapon,
@@ -2435,6 +2534,20 @@ export class EditorScene {
     if (!ids.length) return false;
     this.onBeforeChange(t('ボーンの動き'));
     for (const id of ids) this.assembly.setBoneShape(id, patch);
+    this.refreshStats();
+    return true;
+  }
+
+  /**
+   * What a custom bone does, on both sides at once like everything else about
+   * a joint. The panel wrote on the one part, past the undo as well.
+   */
+  setCustomMotionSelected(patch) {
+    const ids = this._withTwins(this.selection)
+      .filter((id) => this.assembly.get(id)?.boneType === BONE.CUSTOM);
+    if (!ids.length) return false;
+    this.onBeforeChange(t('カスタム動作'));
+    for (const id of ids) this.assembly.setCustomMotion(id, patch);
     this.refreshStats();
     return true;
   }
@@ -2515,7 +2628,8 @@ export class EditorScene {
   }
 
   setBoneMotionSelected(motion) {
-    const ids = [...this.selection].filter((id) => this.assembly.get(id)?.kind === 'bone');
+    const ids = this._withTwins(this.selection)
+      .filter((id) => this.assembly.get(id)?.kind === 'bone');
     if (!ids.length) return false;
     this.onBeforeChange(t('関節の効き'));
     for (const id of ids) this.assembly.setBoneMotion(id, motion);
@@ -2833,6 +2947,15 @@ export class EditorScene {
     return true;
   }
 
+  /**
+   * A whole limb in one go, hung the way a limb hangs.
+   *
+   * Straight down for a leg and straight out for an arm was a stilt and a
+   * signpost: a leg with no bend in it does not say which way its knee goes,
+   * and an arm that sticks out sideways swings like a gate. A thigh that
+   * leans and a shin that comes back, and an arm at the machine's side. A
+   * leg of three gets a short last bone over the foot, which is an ankle.
+   */
   addLimb(boneType = BONE.LEG, { segments = 2, foot = true } = {}) {
     this._remember(() => this.addLimb(boneType, { segments, foot }));
     const parentId = this.selected ?? this.assembly.rootId;
@@ -2844,23 +2967,45 @@ export class EditorScene {
     this.onBeforeChange(t('肢を作る'));
 
     const made = [];
-    const opts = { ...this.boneOpts };
-    // Down from the underside for a leg, out to the side for an arm.
-    const face = boneType === BONE.LEG ? 3 : 0;
+    const n = Math.max(1, segments);
+    const leg = boneType === BONE.LEG;
+    // From the underside for a leg, off the side for an arm: its own side.
+    this.rig.nodes.get(parentId)?.group.getWorldPosition(_v);
+    const out = !leg && this.rig.root.worldToLocal(_v).x < -0.05 ? -1 : 1;
+    const face = leg ? 3 : out > 0 ? 0 : 1;
+    const start = faceAnchor(parent, face);
+    if (!leg) start[0] += out * this.boneOpts.radius;
+    // Degrees ahead of straight down, and away from the middle.
+    const lean = (i) => (leg ? [i === 0 ? 10 : i === n - 1 && n > 2 ? 0 : i % 2 ? -13 : 8, 0]
+      : [i === 0 ? 0 : 12, i === 0 ? 12 : 4]);
+    const was = new THREE.Quaternion();
+    const now = new THREE.Quaternion();
+    const down = new THREE.Quaternion().fromArray(alignYToFace(3));
     let host = parentId;
-    let mount = { pos: faceAnchor(parent, face), rot: alignYToFace(face) };
-    for (let i = 0; i < Math.max(1, segments); i++) {
-      const bone = this.assembly.addBone(host, mount, boneType, opts);
+    let from = start;
+    for (let i = 0; i < n; i++) {
+      const [fore, side] = lean(i).map(THREE.MathUtils.degToRad);
+      now.setFromEuler(new THREE.Euler(-fore, 0, side * out)).multiply(down);
+      const opts = this._newJoint(boneType, host);
+      if (leg && n > 2 && i === n - 1) opts.length = Math.max(0.5, opts.length * 0.4);
+      const bone = this.assembly.addBone(
+        host, { pos: from, rot: _q.copy(was).invert().multiply(now).toArray() }, boneType, opts,
+      );
       if (!bone) break;
       made.push(bone.id);
       host = bone.id;
+      was.copy(now);
       // The next one starts at the tip of the last.
-      mount = { pos: [0, bone.length, 0], rot: [0, 0, 0, 1] };
+      from = [0, bone.length, 0];
     }
     if (foot && host !== parentId) {
       const tip = this.assembly.get(host);
+      // Flat on the floor, whatever the shin over it is doing, and more of it
+      // in front than behind.
+      const flat = _q.copy(was).invert();
+      const ahead = new THREE.Vector3(0, 0, leg ? 0.12 : 0).applyQuaternion(flat);
       const block = this.assembly.addBlock(host, {
-        pos: [0, tip.length, 0], rot: [0, 0, 0, 1],
+        pos: [ahead.x, tip.length + ahead.y, ahead.z], rot: flat.toArray(),
       }, this.colorIndex, {
         size: [0.5, 0.25, 0.75], shape: SHAPE_DEFAULT,
         label: this._blockName(SHAPE_DEFAULT),
@@ -3407,7 +3552,11 @@ export class EditorScene {
   /** Where would a new part land, given the current ray? */
   proposePlacement() {
     const plan = this._proposeRaw();
-    if (!plan || this.tool !== TOOL.STAMP) return plan;
+    return plan && this.tool === TOOL.STAMP ? this._hang(plan) : plan;
+  }
+
+  _hang(plan) {
+    if (plan.ghostOffset) return plan;
     // A graft hangs the part by its ROOT; the ghost and the flush mount are
     // both about the box the part fills. Those are the same point only for a
     // part whose root happens to sit at its own centre, which is not the
@@ -3480,6 +3629,7 @@ export class EditorScene {
         }
 
         // thread it onto the shaft at the height that was clicked
+        if (this.tool === TOOL.STAMP && this.stampPart) return this._planPart(parentId, parent, 2, [0, up, 0]);
         return {
           parentId,
           mount: { pos: [0, up, 0], rot: forBone ? alignYToFace(2) : [0, 0, 0, 1] },
@@ -3577,6 +3727,9 @@ export class EditorScene {
     // else the moment the machine stood still again.
     const parentId = this.assembly.rootId;
     const rest = [point.x, point.y - this.groundOffset, point.z];
+    if (this.tool === TOOL.STAMP && this.stampPart) {
+      this._turnOver(goesLeft(this.stampPart, [0, 0, 0], rest[0]));
+    }
     // A part dropped on the plane STANDS on it rather than being buried to
     // the waist in it.
     const lift = forBone || forEquip ? 0 : (size[1] ?? 0) / 2;
@@ -3624,6 +3777,8 @@ export class EditorScene {
   _overlaps(plan) {
     const host = this.rig.nodes.get(plan.parentId);
     if (!host || BONE_TOOLS.has(this.tool) || this.tool === TOOL.EQUIP) return false;
+    // The box round a pair of wings has the machine they are on in it.
+    if (this.tool === TOOL.STAMP && this.stampPart) return false;
     host.group.updateMatrixWorld(true);
     const centre = host.group.localToWorld(_v.fromArray(plan.mount.pos)).clone();
     // A hair inside its own footprint, so merely TOUCHING a neighbour — which
@@ -3681,6 +3836,9 @@ export class EditorScene {
    * being a sequence of these rather than a separate idea.
    */
   _planOnFace(parentId, parent, face, size, alignY, local) {
+    if (this.tool === TOOL.STAMP && this.stampPart) {
+      return this._planPart(parentId, parent, face, [local.x, local.y, local.z]);
+    }
     const step = alignY ? 0 : size;
     const at = [
       this._snapValue(local.x, step ? step[0] : 0),
@@ -3704,6 +3862,70 @@ export class EditorScene {
         face,
       },
       size,
+    };
+  }
+
+  /** Where a part is and how it is turned when the machine stands still, in its own frame. */
+  _atRest(id) {
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    for (let part = this.assembly.get(id); part?.parent; part = this.assembly.get(part.parent)) {
+      _q2.fromArray(part.mount.rot);
+      p.applyQuaternion(_q2).add(_v3.fromArray(part.mount.pos));
+      q.premultiply(_q2);
+    }
+    return { p, q };
+  }
+
+  /**
+   * One out of the catalogue, up against a face by the block it is stuck on
+   * by.
+   *
+   * What is on the bench already is turned every way there is: a forearm
+   * hangs, a chest slopes, and a shoulder ball was mirrored off the other
+   * one. A part that took its direction from the block it was put on came out
+   * backwards on half of them. So it is turned to suit the MACHINE, and only
+   * then written down in the frame of whatever it is on.
+   */
+  _planPart(parentId, parent, face, local) {
+    const host = this._atRest(parentId);
+    const threaded = parent.kind === 'bone';
+    const at = _v.fromArray(local).applyQuaternion(host.q).add(host.p);
+    const out = new THREE.Vector3().fromArray(FACE_NORMAL[face]).applyQuaternion(host.q);
+    // Threaded on a rod it is not on a face at all: it goes on as it was drawn,
+    // for whichever side the rod is on.
+    const normal = threaded ? [Math.sign(Math.round(at.x * 50)), 0, 0] : out.toArray();
+    const left = goesLeft(this.stampPart, normal, at.x);
+    if (handed(this.stampPart)) this._turnOver(left);
+    const lie = threaded ? new THREE.Quaternion() : lieOf(this.stampPart, normal, left);
+    const rot = this._turned(host.q.invert().multiply(lie).toArray(), face);
+
+    let pos = [...local];
+    if (!threaded) {
+      // How far its root sticks out, along whichever of its own ways is
+      // nearest to straight out. By the corners of it, a square root on a
+      // sloping face would stand off it on one of them.
+      const axis = FACE_AXIS[face];
+      _m.makeRotationFromQuaternion(_q.fromArray(rot));
+      const row = [0, 1, 2].map((i) => Math.abs(_m.elements[i * 4 + axis]));
+      const deep = this.stampRoot[row.indexOf(Math.max(...row))];
+      const foot = [0, 0, 0];
+      foot[axis] = deep;
+      const n = _v3.fromArray(FACE_NORMAL[face]).applyQuaternion(_q.invert());
+      const drawn = _v.copy(lieOut(this.stampPart, left));
+      if (n.dot(drawn) < -0.5) {
+        // Hung from underneath, and still the right way up: it is the top of
+        // it that meets the machine, and not the block at the bottom.
+        const [w, h, d] = this.stampSize;
+        const reach = n.dot(_v2.fromArray(this.stampOffset))
+          + (Math.abs(n.x) * w + Math.abs(n.y) * h + Math.abs(n.z) * d) / 2;
+        foot[axis] = Math.max(deep, reach * 2);
+      }
+      pos = faceAnchor(parent, face, foot, local.map((v) => this._snapValue(v)), this.placeGap);
+    }
+    _v.fromArray(this.stampOffset).applyQuaternion(_q.fromArray(rot));
+    return {
+      parentId, left, mount: { pos, rot, face }, size: this.stampSize, ghostOffset: _v.toArray(),
     };
   }
 
@@ -3766,6 +3988,9 @@ export class EditorScene {
       parentId: lane.parentId,
       mount: { ...mount, pos: [mount.pos[0], up, mount.pos[2]], rot: [...mount.rot] },
       size,
+      // The first one of the row was hung already, and this one is from it.
+      ghostOffset: this.tool === TOOL.STAMP
+        ? _v.fromArray(this.stampOffset).applyQuaternion(_q.fromArray(mount.rot)).toArray() : undefined,
     };
   }
 
@@ -3908,7 +4133,10 @@ export class EditorScene {
       return `${t(EQUIP_META[this.equipType]?.label ?? '')} ${this.newEquipSize.toFixed(2)}`;
     }
     // By name: it is somebody's own, and there may be three of them.
-    if (this.tool === TOOL.STAMP) return `${this.stampSource?.name || t('パーツ')} ${d}`;
+    if (this.tool === TOOL.STAMP) {
+      const name = this.stampPart ? t(this.stampPart.label) : this.stampSource?.name;
+      return `${name || t('パーツ')} ${d}`;
+    }
     const shape = t(SHAPES[this.newBlockShape]?.label ?? '');
     const turn = this.placeTurn ? ` ${this.placeTurn * 90}°` : '';
     const high = plan.floating ? t(' 高さ {0}', [this.workPlaneY.toFixed(2)]) : '';
@@ -4534,6 +4762,7 @@ export class EditorScene {
       this.newEquipSize = part.size?.[0] ?? this.newEquipSize;
     } else if (part.kind === 'bone') {
       this.boneOpts = { ...this.boneOpts, length: part.length, radius: part.radius };
+      this.temper = temperOf(this.assembly, part) ?? this.temper;
     }
     this._hover();
     return part;
@@ -4570,6 +4799,7 @@ export class EditorScene {
     this.pendingPlacement = this._planOnFace(
       parentId, parent, face, size, forBone || forEquip, _v.set(0, 0, 0),
     );
+    if (this.tool === TOOL.STAMP) this._hang(this.pendingPlacement);
     const made = this._applyClick(false);
     this.pendingPlacement = null;
     return made;
@@ -4649,7 +4879,12 @@ export class EditorScene {
 
       let added;
       if (this.tool === TOOL.STAMP) {
+        if (plan.left !== undefined && handed(this.stampPart)) this._turnOver(plan.left);
         added = this.assembly.graft(this.stampSource, plan.parentId, plan.mount);
+        // Whatever plates there was no room for are not on it, and it looks
+        // exactly as if they were.
+        const short = added ? this.stampSource.size - this._within(added.id).length : 0;
+        if (short > 0) this.onReject?.(t('これ以上は付けられない装備プレートが {0} 枚あり、付いていません', [short]));
       } else if (this.tool === TOOL.EQUIP) {
         added = this.assembly.addEquip(plan.parentId, plan.mount, this.equipType, {
           size: this.newEquipSize,
@@ -4666,7 +4901,9 @@ export class EditorScene {
           label: this._blockName(this.newBlockShape),
         });
       } else {
-        added = this.assembly.addBone(plan.parentId, plan.mount, this.tool, { ...this.boneOpts });
+        added = this.assembly.addBone(
+          plan.parentId, plan.mount, this.tool, this._newJoint(this.tool, plan.parentId),
+        );
       }
       if (!added) return null;
       // Where "back to the one I just put down" points.

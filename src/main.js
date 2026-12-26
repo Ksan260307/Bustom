@@ -6,6 +6,8 @@ import { InputFrame } from './net/InputFrame.js';
 import { EditorScene, TOOL, PART_TOOLS } from './editor/EditorScene.js';
 import { History } from './editor/History.js';
 import { PartLibrary, shownAs } from './editor/PartLibrary.js';
+import { PART_LIST, buildPart } from './core/parts/index.js';
+import { fitPart } from './core/parts/Fit.js';
 import { evenLegs } from './editor/Mirror.js';
 import { FieldScene } from './game/FieldScene.js';
 import { ARENA_ORDER, DEFAULT_ARENA, getArena } from './game/Arenas.js';
@@ -261,6 +263,9 @@ export class App {
     // And the places, for the same reason: a check that walks every arena
     // should walk the real list rather than one somebody typed out.
     this.ARENA_ORDER = ARENA_ORDER;
+    // And the parts off the shelf, and how to get one.
+    this.PART_LIST = PART_LIST;
+    this.buildPart = buildPart;
 
     /** The machine a run is being fought with, when it is not the bench's. */
     this.soloMachine = null;
@@ -1577,6 +1582,38 @@ export class App {
     this.ui.toastMsg(t('「{0}」を置く場所をクリック', [doc.name]));
   }
 
+  /** ...and one out of the catalogue, cut to suit what is on the bench. */
+  placeReady(id) {
+    if (this.mode !== 'edit') this.setMode('edit');
+    this.editor.armPart(id);
+    if (!this.editor.stampPart) return;
+    this.setTool(TOOL.STAMP);
+    this.ui.toastMsg(t('「{0}」を置く場所をクリック', [t(this.editor.stampPart.label)]));
+  }
+
+  /**
+   * The one in the hand, taken to the part bench to be made into one's own.
+   * As it was drawn, in its own colours and its own size: it is going to be
+   * put on more than this machine.
+   */
+  async reworkReady() {
+    const part = this.editor.stampPart;
+    if (!part) return false;
+    const name = this.library.free(t(part.label).toUpperCase());
+    if (!(await this._bringPart({
+      read: () => { const doc = fitPart(part.id); doc.name = name; return doc; },
+      asking: t('「{0}」を開きます', [name]), label: t('「{0}」を開く', [name]), kept: false,
+    }))) return false;
+    this.setMode('part');
+    return true;
+  }
+
+  /** How big the catalogue's parts are cut, and whether in the machine's colours. */
+  setPartFit(fit) {
+    Object.assign(this.editor.partFit, fit);
+    if (this.editor.stampPart) this.editor.armPart(this.editor.stampPart.id);
+  }
+
   renamePart(libraryId, name) {
     if (this.library.rename(libraryId, name)) this.ui.renderLibrary();
   }
@@ -2365,7 +2402,7 @@ export class App {
 
       // A question on the glass has the keyboard, whether or not it has the
       // focus: Delete is not meant for the machine behind it.
-      const asking = [this.ui.ask, this.ui.shelf].find((x) => x.open);
+      const asking = [this.ui.ask, this.ui.shelf, this.ui.catalogue].find((x) => x.open);
       if (asking) {
         if (e.code === 'Escape') { e.preventDefault(); (asking.cancel ?? asking.close).call(asking); }
         return;
@@ -2581,7 +2618,7 @@ export class App {
       this.editor.update(Math.min(elapsed, 1 / 20));
       // Under the shelf it can hold still for the two seconds the pictures
       // take, and they take one instead.
-      const covered = this.ui.shelf.open && this.studio.waiting.length > 0;
+      const covered = (this.ui.shelf.open || this.ui.catalogue.open) && this.studio.waiting.length > 0;
       if (paint && !covered) this.editor.render();
       else this.editor.scene.updateMatrixWorld(true);
       return;

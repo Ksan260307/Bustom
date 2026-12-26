@@ -3,15 +3,18 @@ import {
   BONE_META, BONE_GAUGE, VOX_LEVELS,
   SIZE_MIN, SIZE_MAX, SIZE_STEP,
   BONE_LENGTH_MIN, BONE_LENGTH_MAX, BONE_RADIUS_MIN, BONE_RADIUS_MAX,
-  EQUIP_META, WEAPON_TYPES, SYSTEM_TYPES,
+  EQUIP_META,
   EQUIP_SIZE_MIN, EQUIP_SIZE_MAX, EQUIP_SIZE_STEP,
   SPIN_RPM_MIN, SPIN_RPM_MAX, CUSTOM_WAVES, CUSTOM_SOURCES,
   CIRCLE_RADIUS_MIN, CIRCLE_RADIUS_MAX, CIRCLE_RADIUS_STEP,
   RING_PLANES, RING_PLANE_DEFAULT,
   BONE_GAIN_MAX, BONE_LAG_MAX, LIMIT_MODES, CHAIN_FALLOFF_DEFAULT,
-  BUDGET, BUDGET_LABEL,
+  BUDGET, BUDGET_LABEL, CORE_TRAITS,
 } from '../core/constants.js';
-import { PRESET_LIST, givenName } from '../core/Assembly.js';
+import { PRESET_LIST, givenName, traitOf } from '../core/Assembly.js';
+import {
+  commonTemper, placeOf, TEMPER, TEMPER_DEFAULT, TEMPERS, temperOf, waistJoint,
+} from '../core/Temper.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { SHAPES, SHAPE_GROUPS, SHAPE_DEFAULT } from '../core/Shapes.js';
 import { STANDARD_COLORS, hexToCss } from '../core/Palette.js';
@@ -25,6 +28,11 @@ import { partSketch } from './PartSketch.js';
 import { shapeIcon } from './ShapeIcon.js';
 import { Ask } from './Ask.js';
 import { Shelf } from './Shelf.js';
+import {
+  Catalogue, COUNTS, factsOf, plateIcon, recentPlates, rememberPlate, weaponOptions,
+} from './Catalogue.js';
+import { FIT_SIZES } from '../core/parts/Fit.js';
+import { buildPart } from '../core/parts/index.js';
 import { TitleScreen, ResultScreen } from './Title.js';
 import { SortieScreen } from './Sortie.js';
 import { VersusScreen } from './Versus.js';
@@ -188,6 +196,37 @@ export class EditorUI {
     const fore = Math.abs(b[2]) < 0.05 ? '' : (b[2] > 0 ? t(' / 前に {0}m', [b[2].toFixed(2)]) : t(' / 後ろに {0}m', [(-b[2]).toFixed(2)]));
     el.textContent = t('重心: 高さ {0}m ・ {1}{2}', [b[1].toFixed(2), side, fore]);
     el.classList.remove('hidden');
+    return this;
+  }
+
+  /**
+   * Five ways of moving, to pick one of.
+   *
+   * @param {string|null} now  the one it is set to, or null for one of its own
+   */
+  _temperRow(now, pick) {
+    return [
+      h('h3', { class: 'inline' }, t('動きの型')),
+      h('div', { class: 'equipgrid' }, ...TEMPERS.map(({ id, label, note }) => h('button', {
+        class: id === now ? 'active' : '',
+        'aria-pressed': String(id === now),
+        title: t(note),
+        onClick: () => pick(id),
+      }, t(label)))),
+      h('div', { class: 'note' },
+        t(TEMPERS.find((x) => x.id === now)?.note ?? '一つずつ決めた動き。押すと上書きします')),
+    ];
+  }
+
+  /** The one the next bone gets. Picking one also gives the travel back to it. */
+  syncTemper() {
+    const { editor } = this.app;
+    this.temperBox?.replaceChildren(...this._temperRow(editor.temper ?? TEMPER_DEFAULT, (id) => {
+      editor.temper = id;
+      editor.boneOpts.limit = null;
+      this.boneLimit.set(70);
+      this.syncTemper();
+    }));
     return this;
   }
 
@@ -469,7 +508,11 @@ export class EditorUI {
       if (t(spec.group)) return h('div', { class: 'toolgroup' }, t(spec.group));
       const btn = h('button', {
         class: `toolbtn${spec.wide ? ' wide' : ''}`, style: `--tint:${spec.color}`, title: t(spec.label),
-        onClick: () => app.setTool(spec.tool),
+        onClick: () => {
+          app.setTool(spec.tool);
+          // Nothing to put down yet, so: which.
+          if (spec.tool === TOOL.STAMP && !app.editor.stampSource) this.pickPart();
+        },
       },
         h('span', { class: 'toolname' }, t(spec.short ?? spec.label)),
         spec.key === '—' ? null : h('span', { class: 'key' }, spec.key),
@@ -598,33 +641,31 @@ export class EditorUI {
     );
 
     // --- equipment: pick a plate, then click the machine to stick it on
+    //
+    // The one in the hand, the last few that were, and the way to the rest.
+    // All of them were here while there were twenty-seven. There are a
+    // hundred and fifty.
     this.equipButtons = new Map();
-    const mkEquip = (type) => {
-      const meta = EQUIP_META[type];
-      const plate = h('button', {
-        class: 'equipbtn',
-        title: t(meta.blurb),
-        onClick: () => app.setEquipType(type),
-      },
-      h('span', { class: `equipicon ${meta.category === 'weapon' ? 'round' : 'square'}`,
-        style: `background:${hexToCss(meta.accent)}` }),
-      h('span', {}, t(meta.label)));
-      this.equipButtons.set(type, plate);
-      return plate;
-    };
+    this.equipNow = h('div', { class: 'equipnow' });
+    this.equipRecent = h('div', { class: 'equipgrid' });
 
     this.equipSize = slider(t('プレート径'), {
       min: EQUIP_SIZE_MIN, max: EQUIP_SIZE_MAX, step: EQUIP_SIZE_STEP,
       value: app.editor.newEquipSize, fixed: 2,
     }, (v) => app.setNewEquipSize(v));
 
-    this.equipHint = h('div', { class: 'note' }, t(EQUIP_META[app.editor.equipType].blurb));
-
+    // What is chosen with first, and what was chosen under it: with the
+    // sculpting tools unfolded there is only room for the one of them.
     this.equipBox = h('div', {},
-      h('div', { class: 'equipgrid' }, ...WEAPON_TYPES.map(mkEquip)),
-      h('div', { class: 'equipgrid' }, ...SYSTEM_TYPES.map(mkEquip)),
+      h('div', { class: 'row tight' },
+        h('button', { class: 'primary', onClick: () => this.pickPlate('weapon') },
+          t('武器一覧')),
+        h('button', { class: 'primary', onClick: () => this.pickPlate('plate') },
+          t('装備一覧'))),
+      h('div', { class: 'equiplast' }, t('最近使ったもの')),
+      this.equipRecent,
+      this.equipNow,
       this.equipSize,
-      this.equipHint,
     );
 
     // --- new bone shape
@@ -647,10 +688,15 @@ export class EditorUI {
     );
 
     this.boneLimit = slider(t('可動域'), {
-      min: 10, max: 170, step: 5, value: app.editor.boneOpts.limit, unit: '°',
+      min: 10, max: 170, step: 5, value: app.editor.boneOpts.limit ?? 70, unit: '°',
     }, (v) => { app.editor.boneOpts.limit = v; app.applyBoneOptionToSelection('limit', v); });
 
-    this.boneBox = h('div', {}, this.boneLen, this.gaugeRow, this.boneRadius, this.boneLimit);
+    // What sort of machine it is for. Everything about how a joint moves is
+    // decided by this and by where in the limb it is, and can be changed after.
+    this.temperBox = h('div', {});
+    this.boneBox = h('div', {},
+      this.boneLen, this.gaugeRow, this.boneRadius, this.temperBox, this.boneLimit);
+    this.syncTemper();
 
     // --- sculpt
     this.brushSlider = slider(t('ブラシ'), {
@@ -752,8 +798,30 @@ export class EditorUI {
     this.equipSection = toolSection(t('装備プレート'), this.equipBox);
     this.boneSection = toolSection(t('新規ボーン寸法'), this.boneBox);
     this.sculptSection = toolSection(t('加工設定'), this.sculptBox);
-    this.stampSection = toolSection(t('パーツ配置'),
-      h('div', { class: 'note' }, t('「パーツ庫」の ＜配置＞ で選びます。')));
+
+    // What is being put down, and how it is cut. The parts that came in the
+    // box are cut to the machine they are held up to; somebody's own are put
+    // down the size they were made.
+    this.stampNow = h('div', { class: 'equipnow' });
+    this.fitSize = h('select', { onChange: (e) => { app.setPartFit({ scale: Number(e.target.value) }); this.syncStamp(); } },
+      h('option', { value: '0' }, t('機体に合わせる')),
+      ...FIT_SIZES.map((k) => h('option', { value: k }, `×${k}`)));
+    this.fitPaint = h('input', {
+      type: 'checkbox', checked: 'checked', onChange: (e) => app.setPartFit({ paint: e.target.checked }),
+    });
+    this.fitBox = h('div', {},
+      h('label', { class: 'field' }, h('span', {}, t('大きさ')), this.fitSize),
+      h('label', { class: 'checkline' }, this.fitPaint, t('機体の色に合わせる')),
+      h('button', {
+        class: 'ghost wide', title: t('このパーツをパーツ編集で開き、自分用に作り変える'),
+        onClick: () => app.reworkReady(),
+      }, t('作り変える')));
+    this.stampSection = toolSection(t('パーツ配置'), h('div', {},
+      this.stampNow,
+      h('button', { class: 'primary wide', onClick: () => this.pickPart() },
+        t('カスタムパーツの一覧'), h('span', { class: 'count' }, String(COUNTS.part))),
+      this.fitBox,
+      h('div', { class: 'note' }, t('自分で作ったパーツは、右の「パーツ庫」から置けます。'))));
 
     this.toolSections = [
       this.blockSection, this.equipSection,
@@ -982,6 +1050,7 @@ export class EditorUI {
     this.share = new ShareDialog(app);
     this.ask = new Ask();
     this.shelf = new Shelf(app);
+    this.catalogue = new Catalogue(app);
     this.help = new Help(app);
     this.title = new TitleScreen(app);
     this.sortie = new SortieScreen(app);
@@ -995,7 +1064,7 @@ export class EditorUI {
       this.fieldBar, this.pauseMenu, this.keyConfig.el, this.share.el,
       this.firstRun,
       this.help.el, this.title.el, this.sortie.el, this.versus.el, this.replays.el,
-      this.result.el, this.shelf.el, this.ask.el, this.toast,
+      this.result.el, this.shelf.el, this.catalogue.el, this.ask.el, this.toast,
     );
 
     this._bindGestures();
@@ -1558,6 +1627,7 @@ export class EditorUI {
     if (isSculpt) this.sculptTools.setOpen(true);
 
     this.syncEquipType(this.app.editor.equipType);
+    this.syncStamp();
     this._revealToolSettings();
     this.syncHint();
   }
@@ -1593,9 +1663,9 @@ export class EditorUI {
     if (tool === this._shownTool) return;
     this._shownTool = tool;
     this.leftScroll.scrollTop = 0;
-    if (tool !== TOOL.STAMP) return;
-    // What this one places is picked on the other panel, in a section that
-    // was folded away under the settings of whatever was selected last.
+    if (tool !== TOOL.STAMP || this.app.editor.stampPart) return;
+    // Somebody's own are picked on the other panel, in a section that was
+    // folded away under the settings of whatever was selected last.
     this.librarySection.setOpen(true);
     this.rightScroll.scrollTop += this.librarySection.getBoundingClientRect().top
       - this.rightScroll.getBoundingClientRect().top;
@@ -1716,7 +1786,10 @@ export class EditorUI {
       return;
     }
 
+    const ready = h('button', { class: 'ghost wide', onClick: () => this.pickPart() },
+      t('カスタムパーツの一覧'), h('span', { class: 'count' }, String(COUNTS.part)));
     this.libraryEl.replaceChildren(
+      ready,
       ...items.map((item) => h('div', { class: 'libitem' },
         partSketch(item.json, 56),
         h('div', { class: 'libbody' },
@@ -1755,10 +1828,68 @@ export class EditorUI {
     });
   }
 
-  /** Highlight the armed plate, and say what it does. */
+  /** Show the plate that is in the hand, what it does, and the last few. */
   syncEquipType(type) {
-    for (const [id, b] of this.equipButtons) b.classList.toggle('active', id === type);
-    this.equipHint.textContent = t(EQUIP_META[type]?.blurb ?? '');
+    const meta = EQUIP_META[type];
+    if (!meta) return;
+    this.equipNow.replaceChildren(
+      h('b', {}, plateIcon(meta), t(meta.label)),
+      h('div', { class: 'note' }, t(meta.blurb)),
+      ...[factsOf(type)].filter(Boolean));
+    this.equipButtons.clear();
+    this.equipRecent.replaceChildren(...recentPlates().map((id) => {
+      const m = EQUIP_META[id];
+      const b = h('button', {
+        class: `equipbtn${id === type ? ' active' : ''}`, title: t(m.blurb), onClick: () => this.app.setEquipType(id),
+      }, plateIcon(m), h('span', {}, t(m.label)));
+      this.equipButtons.set(id, b);
+      return b;
+    }));
+  }
+
+  /** All of them, to choose from. What is chosen is in the hand. */
+  pickPlate(kind = null) {
+    const { equipType } = this.app.editor;
+    this.catalogue.show({
+      kind: kind ?? (EQUIP_META[equipType]?.category === 'weapon' ? 'weapon' : 'plate'),
+      current: equipType,
+      onPick: (id) => { rememberPlate(id); this.app.setEquipType(id); },
+    });
+  }
+
+  /** ...to put in place of the one that is there. */
+  swapPlate(part) {
+    this.catalogue.show({
+      kind: EQUIP_META[part.equipType]?.category === 'weapon' ? 'weapon' : 'plate',
+      current: part.equipType,
+      onPick: (id) => { rememberPlate(id); this.app.editor.setEquipTypeSelected(id); },
+    });
+  }
+
+  pickPart() {
+    this.catalogue.show({
+      kinds: ['part'], current: this.app.editor.stampPart?.id ?? null, onPick: (id) => this.app.placeReady(id),
+    });
+  }
+
+  /** What the next click puts down. */
+  syncStamp() {
+    const { editor } = this.app;
+    const part = editor.stampPart;
+    const own = part ? null : editor.stampSource;
+    this.fitBox.classList.toggle('hidden', !part);
+    if (part) {
+      const picture = h('canvas', { width: 1, height: 1 });
+      this.app.studio?.request(() => buildPart(part.id), picture, `ready:${part.id}`);
+      const { block, bone, equip } = editor.stampSource?.usage?.() ?? {};
+      this.stampNow.replaceChildren(picture, h('b', {}, t(part.label)),
+        h('div', { class: 'note' }, t(part.blurb)),
+        h('div', { class: 'note' }, t('ブロック{0}・ボーン{1}・プレート{2}', [block, bone, equip])));
+    } else {
+      this.stampNow.replaceChildren(own ? h('b', {}, own.name)
+        : h('div', { class: 'note' }, t('置くパーツを一覧から選んでください。')));
+    }
+    return this;
   }
 
   /**
@@ -1925,7 +2056,7 @@ export class EditorUI {
     for (const el of [this.leftPanel, this.rightPanel, this.leftTab, this.rightTab, this.hint]) {
       el.classList.toggle('hidden', !editing);
     }
-    if (!editing) { this.ask.cancel(); this.shelf.close(); }
+    if (!editing) { this.ask.cancel(); this.shelf.close(); this.catalogue.close(); }
     this.topbar.classList.toggle('hidden', mode !== 'edit');
     this.partBar.classList.toggle('hidden', !isPart);
     // The control legend is a greeting, not furniture.
@@ -2283,6 +2414,7 @@ export class EditorUI {
 
     // The part itself, and then where it is. It was the other way about, and
     // the size of a block was under eleven rows of coordinates and parents.
+    if (isCore) this._inspectTrait(part, rows);
     if (part.kind === 'bone') this._inspectBone(part, rows);
     else if (part.kind === 'equip') this._inspectPlate(part, rows);
     else this._inspectBlock(part, rows);
@@ -2377,6 +2509,31 @@ export class EditorUI {
     return rows;
   }
 
+  /** What kind of machine this is. Before how big its core is: it decides more. */
+  _inspectTrait(part, rows) {
+    const now = traitOf(part);
+    rows.push(h('h3', { class: 'inline' }, t('特性')));
+    rows.push(h('div', { class: 'row tight' }, ...Object.entries(CORE_TRAITS).map(([id, trait]) => h('button', {
+      class: id === now ? 'active' : '',
+      'aria-pressed': String(id === now),
+      onClick: () => {
+        this.app.editor.setCoreTraitSelected(id);
+        this.renderInspector(this.app.editor.selectedParts());
+      },
+    }, t(trait.label)))));
+    rows.push(h('div', { class: 'note' }, t(CORE_TRAITS[now].blurb)));
+
+    // And how it moves, all of it at once.
+    const moves = commonTemper(this.app.assembly);
+    if (moves !== undefined) {
+      rows.push(...this._temperRow(moves, (id) => {
+        this.app.editor.setTemperSelected(id);
+        this.syncTemper();
+        this.renderInspector(this.app.editor.selectedParts());
+      }));
+    }
+  }
+
   /** A bone: how long, how thick, how far it swings. */
   _inspectBone(part, rows) {
     const app = this.app;
@@ -2399,6 +2556,13 @@ export class EditorUI {
       onClick: () => app.editor.matchBoneSelected(),
     }, t('他のボーンをこれに揃える')));
 
+    if (part.boneType === 'leg' || part.boneType === 'arm') {
+      rows.push(...this._temperRow(temperOf(app.assembly, part), (id) => {
+        app.editor.setTemperSelected(id);
+        this.syncTemper();
+        this.renderInspector(app.editor.selectedParts());
+      }));
+    }
     rows.push(...this._boneTravel(part));
     rows.push(...this._boneMotion(part));
 
@@ -2426,13 +2590,10 @@ export class EditorUI {
     rows.push(h('div', { class: 'note' }, t(meta.blurb)));
 
     rows.push(h('h3', { class: 'inline' }, t('種類')));
-    const swap = (type) => h('button', {
-      class: part.equipType === type ? 'active' : '',
-      title: t(EQUIP_META[type].blurb),
-      onClick: () => app.editor.setEquipTypeSelected(type),
-    }, t(EQUIP_META[type].label));
-    rows.push(h('div', { class: 'equipgrid' }, ...WEAPON_TYPES.map(swap)));
-    rows.push(h('div', { class: 'equipgrid' }, ...SYSTEM_TYPES.map(swap)));
+    rows.push(h('button', { class: 'wide swapplate', title: t('一覧から選んで取り替える'), onClick: () => this.swapPlate(part) },
+      plateIcon(meta), h('span', {}, t(meta.label)), h('span', { class: 'count' }, t('取り替える'))));
+    const facts = factsOf(part.equipType);
+    if (facts) rows.push(facts);
 
     rows.push(h('h3', { class: 'inline' }, t('大きさ')));
     rows.push(slider(t('径'), {
@@ -2682,16 +2843,19 @@ export class EditorUI {
     const rows = [h('h3', { class: 'inline' }, t('可動域'))];
 
     const even = (part.limitBack ?? null) === null;
-    rows.push(slider(t('前へ'), {
+    // Past the first joint of a limb there is no forward and back. There is
+    // the way it shuts.
+    const shuts = (part.boneType === 'leg' || part.boneType === 'arm') && placeOf(app.assembly, part) > 0;
+    rows.push(slider(shuts ? t('曲がる側') : t('前へ'), {
       min: 0, max: 170, step: 5, value: part.limit, unit: '°',
     }, (v) => set({ limit: v })));
     rows.push(h('label', { class: 'checkline' },
       h('input', {
         type: 'checkbox', ...(even ? { checked: 'checked' } : {}),
         onChange: (ev) => { set({ limitBack: ev.target.checked ? null : part.limit }); redraw(); },
-      }), t('前後おなじ')));
+      }), shuts ? t('両側おなじ') : t('前後おなじ')));
     if (!even) {
-      rows.push(slider(t('後ろへ'), {
+      rows.push(slider(shuts ? t('反る側') : t('後ろへ'), {
         min: 0, max: 170, step: 5, value: part.limitBack, unit: '°',
       }, (v) => set({ limitBack: v })));
     }
@@ -2720,7 +2884,7 @@ export class EditorUI {
 
     rows.push(h('h3', { class: 'inline' }, t('追従')));
     rows.push(slider(t('なじみ'), {
-      min: 0, max: 0.6, step: 0.02, value: part.follow?.ease ?? 0, fixed: 2, unit: t(' 秒'),
+      min: 0, max: 0.6, step: 0.01, value: part.follow?.ease ?? 0, fixed: 2, unit: t(' 秒'),
     }, (v) => set({ follow: { ease: v } })));
     rows.push(slider(t('ゆれ戻り'), {
       min: 0.2, max: 1, step: 0.05, value: part.follow?.damping ?? 1, fixed: 2,
@@ -2770,6 +2934,9 @@ export class EditorUI {
     return rows;
   }
 
+  /** What this machine is carrying, first: it is about one of those. */
+  _guns() { return this.app.assembly?.equips?.().map((p) => p.equipType) ?? []; }
+
   /**
    * The weapon bone: the stance a machine takes for the gun in its hands.
    *
@@ -2786,15 +2953,10 @@ export class EditorUI {
 
     rows.push(h('select', { onChange: (ev) => { set({ when: ev.target.value }); redraw(); } },
       h('option', { value: 'any', ...(w.when === 'any' ? { selected: 'selected' } : {}) }, t('どれでも')),
-      ...WEAPON_TYPES.map((kind) => h('option', {
-        value: kind, ...(w.when === kind ? { selected: 'selected' } : {}),
-      }, t(EQUIP_META[kind].label)))));
+      ...weaponOptions(w.when, this._guns())));
 
     rows.push(h('div', { class: 'row tight' },
-      ...['x', 'y', 'z'].map((ax) => h('button', {
-        class: (w.axis ?? 'x') === ax ? 'active' : '',
-        onClick: () => { set({ axis: ax }); redraw(); },
-      }, { x: t('前後'), y: t('ひねり'), z: t('上下') }[ax]))));
+      ...this._axisButtons(w.axis ?? 'x', (axis) => { set({ axis }); redraw(); })));
 
     rows.push(slider(t('しまう角度'), {
       min: -170, max: 170, step: 5, value: w.stowed ?? 0, unit: '°',
@@ -2843,9 +3005,7 @@ export class EditorUI {
         onChange: (ev) => ed.setBonePreview({ weapon: ev.target.value || null }),
       },
       h('option', { value: '' }, t('武器なし')),
-      ...WEAPON_TYPES.map((kind) => h('option', {
-        value: kind, ...(ed.bonePreview.weapon === kind ? { selected: 'selected' } : {}),
-      }, t(EQUIP_META[kind].label)))));
+      ...weaponOptions(ed.bonePreview.weapon, this._guns())));
     }
 
     rows.push(h('button', {
@@ -2867,18 +3027,18 @@ export class EditorUI {
     const rows = [h('h3', { class: 'inline' }, t('関節の効き'))];
 
     rows.push(slider(t('効き'), {
-      min: 0, max: BONE_GAIN_MAX, step: 0.05, value: part.gain ?? 1, fixed: 2,
+      min: 0, max: BONE_GAIN_MAX, step: 0.01, value: part.gain ?? 1, fixed: 2,
     }, (v) => app.editor.setBoneMotionSelected({ gain: v })));
     rows.push(slider(t('ずらし'), {
-      min: 0, max: BONE_LAG_MAX, step: 0.05, value: part.lag ?? 0, fixed: 2,
+      min: 0, max: BONE_LAG_MAX, step: 0.005, value: part.lag ?? 0, fixed: 3,
     }, (v) => app.editor.setBoneMotionSelected({ lag: v })));
 
     const recipe = (label, title, motion) => h('button', {
       title, onClick: () => app.editor.setBoneMotionSelected(motion),
     }, label);
     rows.push(h('div', { class: 'row tight' },
-      recipe(t('肩'), t('アームの根元。振りを抑えて、腕全体の付け根らしく'), { gain: 0.4, lag: 0 }),
-      recipe(t('股関節'), t('レッグの根元。しっかり踏み出す'), { gain: 1, lag: 0 }),
+      recipe(t('肩'), t('アームの根元。脚と逆に、大きく振る'), { gain: TEMPER[app.editor.temper ?? TEMPER_DEFAULT].arm, lag: 0 }),
+      recipe(t('股関節'), t('レッグの根元。しっかり踏み出す'), { gain: TEMPER[app.editor.temper ?? TEMPER_DEFAULT].hip, lag: 0 }),
       recipe(t('しなり'), t('ひと呼吸遅れて追従。先端側に付けるとムチのように動く'), { gain: 0.8, lag: 0.12 }),
       recipe(t('固定'), t('まったく動かさない'), { gain: 0, lag: 0 }),
     ));
@@ -2907,25 +3067,31 @@ export class EditorUI {
     return rows;
   }
 
+  /** The four ways a joint of its own can be turned. */
+  _axisButtons(now, pick) {
+    return ['x', 'z', 's', 'y'].map((ax) => h('button', {
+      class: now === ax ? 'active' : '',
+      onClick: () => pick(ax),
+    }, { x: t('前後'), y: t('ひねり'), z: t('上下'), s: t('左右') }[ax]));
+  }
+
   _customMotion(part) {
     const app = this.app;
     const c = part.custom;
+    const set = (patch) => app.editor.setCustomMotionSelected(patch);
     const rows = [h('h3', { class: 'inline' }, t('カスタム動作'))];
 
     const redraw = () => this.renderInspector(app.editor.selectedParts());
 
     rows.push(h('label', { class: 'field' }, h('span', {}, t('軸'))));
     rows.push(h('div', { class: 'row tight' },
-      ...['x', 'y', 'z'].map((ax) => h('button', {
-        class: c.axis === ax ? 'active' : '',
-        onClick: () => { c.axis = ax; redraw(); },
-      }, { x: t('前後'), y: t('ひねり'), z: t('上下') }[ax]))));
+      ...this._axisButtons(c.axis, (axis) => { set({ axis }); redraw(); })));
 
     rows.push(h('label', { class: 'field' }, h('span', {}, t('動き方'))));
     rows.push(h('div', { class: 'equipgrid' },
       ...Object.entries(CUSTOM_WAVES).map(([k, w]) => h('button', {
         class: c.wave === k ? 'active' : '',
-        onClick: () => { c.wave = k; redraw(); },
+        onClick: () => { set({ wave: k }); redraw(); },
       }, t(w.label)))));
 
     const spins = CUSTOM_WAVES[c.wave]?.spins && !c.bounded;
@@ -2936,33 +3102,33 @@ export class EditorUI {
       rows.push(h('label', { class: 'checkline' },
         h('input', {
           type: 'checkbox', ...(c.bounded ? { checked: 'checked' } : {}),
-          onChange: (ev) => { c.bounded = ev.target.checked; redraw(); },
+          onChange: (ev) => { set({ bounded: ev.target.checked }); redraw(); },
         }), t('可動域で止める')));
     } else {
-      rows.push(slider(t('振幅'), { min: 0, max: 90, step: 5, value: c.amp, unit: '°' },
-        (v) => { c.amp = v; }));
+      rows.push(slider(t('振幅'), { min: 0, max: 90, step: 1, value: c.amp, unit: '°' },
+        (v) => set({ amp: v })));
       if (CUSTOM_WAVES[c.wave]?.spins) {
         rows.push(h('label', { class: 'checkline' },
           h('input', {
             type: 'checkbox', checked: 'checked',
-            onChange: (ev) => { c.bounded = ev.target.checked; redraw(); },
+            onChange: (ev) => { set({ bounded: ev.target.checked }); redraw(); },
           }), t('可動域で止める')));
       }
     }
 
     rows.push(slider(spins ? t('回転速度') : t('速さ'),
-      { min: 0, max: 4, step: 0.1, value: c.freq, fixed: 1, unit: spins ? t(' 回転/秒') : ' Hz' },
-      (v) => { c.freq = v; }));
+      { min: 0, max: 4, step: 0.05, value: c.freq, fixed: 2, unit: spins ? t(' 回転/秒') : ' Hz' },
+      (v) => set({ freq: v })));
 
     rows.push(slider(t('中心角'), { min: -90, max: 90, step: 5, value: c.offset ?? 0, unit: '°' },
-      (v) => { c.offset = v; }));
+      (v) => set({ offset: v })));
     // The resting angle itself can move with the drive: a waist that leans
     // forward the faster you go, rather than only twisting harder.
     rows.push(slider(t('中心角も動かす'), {
       min: -1, max: 1, step: 0.05, value: c.offsetGain ?? 0, fixed: 2,
-    }, (v) => { c.offsetGain = v; }));
+    }, (v) => set({ offsetGain: v })));
     rows.push(slider(t('位相ずらし'), { min: 0, max: 1, step: 0.05, value: c.phase ?? 0, fixed: 2 },
-      (v) => { c.phase = v; }));
+      (v) => set({ phase: v })));
 
     /**
      * A second wave, laid over the first.
@@ -2972,20 +3138,20 @@ export class EditorUI {
      */
     rows.push(h('h3', { class: 'inline' }, t('重ねる動き')));
     rows.push(slider(t('振幅'), { min: 0, max: 45, step: 1, value: c.amp2 ?? 0, unit: '°' },
-      (v) => { c.amp2 = v; redraw(); }));
+      (v) => { set({ amp2: v }); redraw(); }));
     if (c.amp2) {
       rows.push(slider(t('速さ'), {
         min: 0, max: 12, step: 0.5, value: c.freq2 ?? 4, fixed: 1, unit: ' Hz',
-      }, (v) => { c.freq2 = v; }));
+      }, (v) => set({ freq2: v })));
       rows.push(h('div', { class: 'equipgrid' },
         ...Object.entries(CUSTOM_WAVES).map(([k, w]) => h('button', {
           class: (c.wave2 ?? 'sine') === k ? 'active' : '',
-          onClick: () => { c.wave2 = k; redraw(); },
+          onClick: () => { set({ wave2: k }); redraw(); },
         }, t(w.label)))));
     }
 
     rows.push(h('label', { class: 'field' }, h('span', {}, t('駆動ソース'))));
-    rows.push(h('select', { onChange: (ev) => { c.source = ev.target.value; } },
+    rows.push(h('select', { onChange: (ev) => set({ source: ev.target.value }) },
       ...CUSTOM_SOURCES.map(([v, l]) => h('option', {
         value: v, ...(c.source === v ? { selected: 'selected' } : {}),
       }, t(l)))));
@@ -2995,22 +3161,34 @@ export class EditorUI {
     // sliders that would produce it.
     const recipe = (label, title, motion) => h('button', {
       title,
-      onClick: () => { Object.assign(c, motion); redraw(); },
+      onClick: () => { set(motion); redraw(); },
     }, label);
     rows.push(h('div', { class: 'row tight' },
-      recipe(t('腰'), t('歩調に合わせてひねる'), {
+      recipe(t('腰'), t('上半身を支える腰。ひねりも前のめりも機体が自分で決める'), {
+        ...waistJoint().custom, offset: 0, offsetGain: 0, amp2: 0,
+      }),
+      recipe(t('腰ひねり'), t('歩調に合わせてひねる'), {
         axis: 'y', wave: 'sine', amp: 14, freq: 1, source: 'stride', offsetGain: 0,
       }),
       recipe(t('首'), t('ロックオン中だけゆっくり動く'), {
         axis: 'y', wave: 'sine', amp: 10, freq: 0.4, source: 'aim',
       }),
       recipe(t('尾'), t('走るほど大きく揺れる'), {
-        axis: 'x', wave: 'sine', amp: 26, freq: 1.2, source: 'speed', amp2: 6, freq2: 5,
+        axis: 's', wave: 'sine', amp: 14, freq: 1, source: 'speed', offsetGain: 0, amp2: 0,
+      }),
+      recipe(t('翼'), t('ゆっくり羽ばたき、ブーストで開く'), {
+        axis: 'z', wave: 'sine', amp: 5, freq: 0.7, source: 'boost', offsetGain: 1, amp2: 0,
       }),
     ));
     rows.push(h('div', { class: 'row tight' },
       recipe(t('プロペラ'), t('回りっぱなし'), {
         axis: 'y', wave: 'saw', freq: 2, source: 'time', bounded: false,
+      }),
+      recipe(t('車輪'), t('進んだぶんだけ回る。軸を機体の横へ向けて置く'), {
+        axis: 'y', wave: 'saw', freq: 1, source: 'roll', bounded: false,
+      }),
+      recipe(t('傘'), t('宙に浮いている間だけ開く'), {
+        axis: 'z', wave: 'sine', amp: 60, freq: 0, source: 'air', offset: 0, offsetGain: -1, amp2: 0,
       }),
       recipe(t('排熱フィン'), t('ENが減るほど開く'), {
         axis: 'x', wave: 'sine', amp: 0, freq: 0, source: 'energy', offsetGain: 1, amp2: 0,

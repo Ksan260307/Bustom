@@ -17,6 +17,7 @@
 import { Random } from '../core/Random.js';
 import { drawUpgrades, perksOf, tally } from './Upgrades.js';
 import { EQUIP } from '../core/constants.js';
+import { buildKey, kitted } from './Kits.js';
 
 /** The opponents a wave is built from, in the order they get mixed in. */
 /**
@@ -74,11 +75,11 @@ export const REACH = {
  *
  * ---- and which gun it turns up holding
  *
- * `gun` is written down because an opponent never changes weapon: whatever is
- * in its hand when it arrives is the whole of what it shoots. That used to be
+ * `gun` is written down because an opponent never picks a weapon: what it is
+ * sent with is the whole of what it shoots. That used to be
  * "the first plate on the machine", which nobody had chosen — it was the order
- * the parts happened to be bolted on. So rebuilding the twenty-four presets
- * for their looks quietly re-armed the opposition. Measured, one at a time for
+ * the parts happened to be bolted on. So rebuilding the presets, all
+ * twenty-four there were, for their looks quietly re-armed the opposition. Measured, one at a time for
  * a minute against something that keeps moving and never shoots back:
  *
  *   HAULER     sniper to spread, which stops at 49 m, on a machine that
@@ -91,6 +92,9 @@ export const REACH = {
  *
  * A preset may be rebuilt as often as anybody likes now. What this list says
  * it fights with is what it fights with.
+ *
+ * Each of them has another set as well, with another gun in it, and plates.
+ * That is KITS, in Kits.js, and `kitChance` below is how often.
  */
 export const OPPONENTS = [
   // ---- tiny: fast, fragile, and they arrive in numbers
@@ -132,6 +136,18 @@ export const OPPONENTS = [
     preset: 'pip', size: 'small', gun: EQUIP.SNIPER,
     style: 'orbit', range: REACH.far, habit: 'salvo', label: 'PIP',
   },
+  {
+    preset: 'fang', size: 'small', gun: EQUIP.BLADE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'FANG',
+  },
+  {
+    preset: 'kasa', size: 'small', gun: EQUIP.ORBITAL,
+    style: 'flyer', range: REACH.mid, habit: 'steady', label: 'KASA',
+  },
+  {
+    preset: 'rota', size: 'small', gun: EQUIP.CHAKRAM,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'ROTA',
+  },
 
   // ---- large
   {
@@ -164,6 +180,46 @@ export const OPPONENTS = [
     preset: 'turtle', size: 'medium', gun: EQUIP.MAGNUM,
     style: 'rusher', range: REACH.close, habit: 'steady', label: 'TURTLE',
   },
+  {
+    preset: 'sagitta', size: 'medium', gun: EQUIP.SNIPER,
+    style: 'orbit', range: REACH.far, habit: 'salvo', label: 'SAGITTA',
+  },
+  {
+    preset: 'triad', size: 'medium', gun: EQUIP.LASER,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'TRIAD',
+  },
+  {
+    preset: 'raptor', size: 'medium', gun: EQUIP.GRENADE,
+    style: 'rusher', range: REACH.mid, habit: 'salvo', label: 'RAPTOR',
+  },
+  {
+    preset: 'naga', size: 'medium', gun: EQUIP.BEAM,
+    style: 'rusher', range: REACH.close, habit: 'steady', label: 'NAGA',
+  },
+  {
+    preset: 'crane', size: 'medium', gun: EQUIP.SHOT,
+    style: 'orbit', range: REACH.mid, habit: 'peak', label: 'CRANE',
+  },
+  {
+    preset: 'bias', size: 'medium', gun: EQUIP.BLADE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'BIAS',
+  },
+  {
+    preset: 'manus', size: 'medium', gun: EQUIP.WAVE,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'MANUS',
+  },
+  {
+    preset: 'jester', size: 'medium', gun: EQUIP.BOUNCER,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'JESTER',
+  },
+  {
+    preset: 'manta', size: 'medium', gun: EQUIP.MINE,
+    style: 'flyer', range: REACH.contact, habit: 'steady', label: 'MANTA',
+  },
+  {
+    preset: 'scorpio', size: 'medium', gun: EQUIP.PILE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'SCORPIO',
+  },
 
   // ---- large: it looks down at you
   {
@@ -182,6 +238,26 @@ export const OPPONENTS = [
     preset: 'wyvern', size: 'large', gun: EQUIP.BEAM,
     style: 'flyer', range: REACH.mid, habit: 'peak', label: 'WYVERN',
   },
+  {
+    preset: 'asura', size: 'large', gun: EQUIP.BLADE,
+    style: 'rusher', range: REACH.contact, habit: 'closer', label: 'ASURA',
+  },
+  {
+    preset: 'brute', size: 'large', gun: EQUIP.SPREAD,
+    style: 'rusher', range: REACH.close, habit: 'steady', label: 'BRUTE',
+  },
+  {
+    preset: 'gemini', size: 'large', gun: EQUIP.ANCHOR,
+    style: 'rusher', range: REACH.close, habit: 'closer', label: 'GEMINI',
+  },
+  {
+    preset: 'hydra', size: 'large', gun: EQUIP.VORTEX,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'HYDRA',
+  },
+  {
+    preset: 'izba', size: 'large', gun: EQUIP.CLUSTER,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'IZBA',
+  },
 
   // ---- huge: one of these IS the wave
   {
@@ -191,6 +267,14 @@ export const OPPONENTS = [
   {
     preset: 'leviathan', size: 'huge', gun: EQUIP.MISSILE,
     style: 'rusher', range: REACH.mid, habit: 'closer', label: 'LEVIATHAN',
+  },
+  {
+    preset: 'kraken', size: 'huge', gun: EQUIP.LASER,
+    style: 'orbit', range: REACH.close, habit: 'steady', label: 'KRAKEN',
+  },
+  {
+    preset: 'tatsu', size: 'huge', gun: EQUIP.CHARGE,
+    style: 'flyer', range: REACH.mid, habit: 'salvo', label: 'TATSU',
   },
   {
     preset: 'fortress', size: 'huge', gun: EQUIP.BEAM,
@@ -273,6 +357,17 @@ export const THEMES = [
     takes: () => true, count: 0, tough: 3.2,
   },
 ];
+
+/**
+ * How likely each machine in wave `n` is to have its other set on.
+ *
+ * Not on the first two, where there are drones to learn the game on and what
+ * they do ought to be the same every time. After that some of them, and by the
+ * middle most of them; never all, so that seeing the light on one goes on
+ * meaning something.
+ */
+export const KIT_FROM = 3;
+export const kitChance = (n) => (n < KIT_FROM ? 0 : Math.min(0.7, 0.3 + (n - KIT_FROM) * 0.05));
 
 /** How often a wave that could be about something is. */
 const THEME_CHANCE = 0.55;
@@ -681,7 +776,7 @@ export class SoloRun {
     this._lastTheme = theme ?? this._lastTheme;
     const specs = SoloRun.waveSpecs(n, this.difficulty, this.rng, theme);
     this.next = { n, theme, specs };
-    this.field.prepare?.(specs.map((s) => s.preset));
+    this.field.prepare?.(specs.map(buildKey));
     return this.next;
   }
 
@@ -836,8 +931,9 @@ export class SoloRun {
     const order = rng
       ? [...shuffled(pool, rng).filter((o) => o !== lead), ...pool.filter((o) => o === lead)]
       : pool;
-    // From the second place on, a run deals from the top.
-    const from = rng ? -1 : n - 1;
+    // From the second place on, a run deals from the top. The list in the help
+    // goes on by two a wave: by one, each was the last with somebody missing.
+    const from = rng ? -1 : (n - 1) * 2;
 
     const specs = [];
     for (let i = 0; i < count; i++) {
@@ -859,7 +955,15 @@ export class SoloRun {
     } else if (theme?.id === 'duel') {
       specs[0] = { ...specs[0], aggression: 1, ace: true };
     }
-    return specs;
+    if (!rng) return specs;
+    // Whatever leads by being hard has something to be hard with.
+    const chance = kitChance(n);
+    return specs.map((spec) => {
+      const wears = rng.unit() < chance || (spec.ace && n >= KIT_FROM);
+      const other = wears ? kitted(spec) : spec;
+      // A wave of things that charge is made of things that charge.
+      return theme && !theme.takes(other) ? spec : other;
+    });
   }
 
   /**

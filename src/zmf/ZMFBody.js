@@ -6,7 +6,8 @@ import { AngularDynamics } from './AngularDynamics.js';
 import { AssistController } from './AssistController.js';
 import { RelativeSpaceMapper } from './RelativeSpace.js';
 import { EnvironmentInterference } from './EnvInterference.js';
-import { STAGGER, SHOVE, LANDING, DRIFT, FALL, AIR, HOVER } from '../core/constants.js';
+import { STAGGER, SHOVE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, FIGHTER } from '../core/constants.js';
+import { NO_MODS } from '../core/Plates.js';
 
 // ============================================================
 //  ZMF §9 : the update flow, assembled.
@@ -31,6 +32,8 @@ const _tmp = new THREE.Vector3();
 const _flat = new THREE.Vector3();
 const _assist = new THREE.Vector3();
 const _frame = new THREE.Vector3();
+/** The fastest anything can drag a machine, in m/s. */
+const TUG = 34;
 const _shove = new THREE.Vector3();
 
 export class ZMFBody {
@@ -62,6 +65,9 @@ export class ZMFBody {
     this.jumpCooldown = 0;
     this.dashCooldown = 0;
     this.dashFlash = 0;      // 0..1, for feedback
+    /** How many it has made, and which way the last one went, in its own frame. */
+    this.dashes = 0;
+    this.dashDir = new THREE.Vector3();
 
     this.locked = false;
     this.target = null;
@@ -99,6 +105,13 @@ export class ZMFBody {
      */
     this.landing = 0;
     this.landed = 0;
+    /** Seconds it has still to stay down there before it starts back up. */
+    this.landingHold = 0;
+    /** One leg: between one hop and the next, and how long it has stood. */
+    this.hopping = false;
+    this.stood = 0;
+    /** How fast it was falling the last time it came down. */
+    this._fell = 0;
     /**
      * 0..1 — how hard the machine is holding its heading.
      *
@@ -113,7 +126,31 @@ export class ZMFBody {
      */
     this.facing = null;
 
+    /**
+     * What it is fitted with that changes any of this, and what has been done
+     * to it by somebody else. Written by game/Gear.js before every step, and
+     * nothing at all for a machine with neither.
+     */
+    this.mods = NO_MODS;
+    /** How fast it came down, on the step that it did. */
+    this.touched = 0;
+    /** Something has put its thrusters out. */
+    this.jammed = false;
+
     this.setStats(stats, opts.rideHeight ?? 1.0);
+  }
+
+  /**
+   * Somewhere else, all at once, and facing that way. Not a spawn: it is as
+   * tired and as hurt as it was, and it arrives standing still.
+   */
+  blink(to, facing) {
+    this.position.copy(to);
+    this.inertia.velocity.set(0, 0, 0);
+    this.angular.reset(facing);
+    /** How many times. For whoever is looking on, and nothing in the fight. */
+    this.blinks = (this.blinks ?? 0) + 1;
+    return this;
   }
 
   setStats(stats, rideHeight = this.baseRideHeight ?? this.rideHeight) {
@@ -143,6 +180,7 @@ export class ZMFBody {
     this.jumpPower = (legs === 0 ? 6 : legs === 1 ? 15.5 : legs === 2 ? 12 : 9.5) * drive;
     this.groundSpeedCap = 8 + legs * 2.2 * drive + stats.agility * 9;
     this.airSpeedCap = 16 + stats.agility * 24;
+    if (stats.fighter) this.groundSpeedCap = THREE.MathUtils.lerp(this.groundSpeedCap, this.airSpeedCap, FIGHTER.cruise);
     // BOOST plates make a dash bite harder. They stack, deliberately gently.
     // Hard and immediate. A boost you have to wait for is a boost you stop
     // using, so the impulse is big and the cooldown short.
@@ -160,7 +198,7 @@ export class ZMFBody {
      * second of flight, or one dash, COSTS as a share of it — and, in the
      * same proportion, what one second on the ground puts back.
      */
-    this.energyCapacity = Math.max(1, stats.energyCapacity ?? 1);
+    this.energyCapacity = Math.max(0.4, stats.energyCapacity ?? 1);
     this.boosting = false;
     /** 0..1 smoothed, for the flare on the plates. */
     this.boostOutput = 0;
@@ -204,6 +242,8 @@ export class ZMFBody {
     this.boostOutput = 0;
     this.dashCooldown = 0;
     this.dashFlash = 0;
+    this.dashes = 0;
+    this.dashDir.set(0, 0, 0);
     this.jumpCooldown = 0;
     this.locked = false;
     this.stagger = 0;
@@ -215,6 +255,10 @@ export class ZMFBody {
     this.launched = 0;
     this.landing = 0;
     this.landed = 0;
+    this.landingHold = 0;
+    this.hopping = false;
+    this.stood = 0;
+    this._fell = 0;
   }
 
   get velocity() { return this.inertia.velocity; }
@@ -264,13 +308,14 @@ export class ZMFBody {
    * @param {number} power  in full staggers; 1 is as rocked as it gets
    * @param {THREE.Vector3} dir  world direction the machine is thrown
    */
-  applyStagger(power, dir) {
+  applyStagger(power, dir, had = 0) {
     if (!(power > 0)) return this;
     // Weight is what a blow has to move. The same shell knocked a
     // two-hundred-tonne siege frame exactly as far off its feet as a
     // four-tonne drone, which is the sort of thing you only notice as
     // "everything feels the same" rather than as a bug.
-    const braced = power / (1 + (this.stats.weightClass ?? 0) * STAGGER.brace);
+    const brace = (1 + (this.stats.weightClass ?? 0) * STAGGER.brace) / Math.max(0.05, this.mods.poise);
+    const braced = power / brace;
     const a = clamp01(braced);
     // Horizontal to begin with. A machine shot from above should stumble,
     // not be driven into the floor, and one shot from below should stumble
@@ -288,12 +333,17 @@ export class ZMFBody {
     // what turns a shove into being thrown: the feet leave the floor, and
     // everything the machine does from here is decided by where it was
     // pointed when it was hit.
-    const over = clamp01(
-      (braced - STAGGER.launchAt) / (STAGGER.launchFull - STAGGER.launchAt),
-    );
-    this.knockback.copy(_shove).multiplyScalar(STAGGER.knockback * a + STAGGER.launchPush * over);
+    const lift = (n) => clamp01((n - STAGGER.launchAt) / (STAGGER.launchFull - STAGGER.launchAt));
+    const over = lift(braced);
+    // `had` is how much of this same blow has already landed: the pellet
+    // before this one. It is as rocked as the whole of it comes to, and is
+    // pushed by what this one added.
+    const a0 = clamp01(had / brace);
+    const over0 = lift(had / brace);
+    this.knockback.copy(_shove)
+      .multiplyScalar(STAGGER.knockback * (a - a0) + STAGGER.launchPush * (over - over0));
     if (over > 0) {
-      this.knockback.y += STAGGER.launchLift * over;
+      this.knockback.y += STAGGER.launchLift * (over - over0);
       this.downed = Math.max(this.downed, over);
       this.launched = Math.max(this.launched, over);
     }
@@ -317,12 +367,31 @@ export class ZMFBody {
     if (this.env.grounded > 0.5) _shove.y = 0;
     if (_shove.lengthSq() < 1e-8) return 0;
     const room = Math.max(0, 1 - this.shoved / SHOVE.most);
-    const dv = (SHOVE.full * (1 - Math.exp(-damage / SHOVE.soft)) * room)
+    const dv = (SHOVE.full * (1 - Math.exp(-damage / SHOVE.soft)) * room * this.mods.shove)
       / (1 + (this.stats.weightClass ?? 0) * STAGGER.brace);
     if (!(dv > 1e-4)) return 0;
     this.shoved += dv;
     this.inertia.applyImpulse(_shove.normalize().multiplyScalar(dv));
     return dv;
+  }
+
+  /**
+   * Dragged along `dir` by something that has hold of it, by `dv` metres a
+   * second and never to faster than TUG that way.
+   *
+   * Not a shove: nothing about it is remembered, because whatever is pulling
+   * is going to be pulling again on the next step.
+   *
+   * @param {THREE.Vector3} dir  a unit vector
+   * @param {boolean} [weighed]  whoever asked has already allowed for how
+   *   heavy it is
+   */
+  tug(dir, dv, weighed = false) {
+    const brace = weighed ? 1 : 1 + (this.stats.weightClass ?? 0) * STAGGER.brace;
+    const room = Math.max(0, TUG - this.inertia.velocity.dot(dir));
+    const by = Math.min(room, dv / brace);
+    if (by > 0) this.inertia.applyImpulse(_shove.copy(dir).multiplyScalar(by));
+    return by;
   }
 
   /**
@@ -346,13 +415,45 @@ export class ZMFBody {
   _plant(fall) {
     const hard = clamp01((fall - LANDING.speed) / (LANDING.speed * 2));
     if (hard <= 0) return this;
-    const keep = 1 - hard * LANDING.scrub * (0.4 + (this.stats.weightClass ?? 0) * 0.6);
+    const keep = 1 - hard * this.mods.plant * LANDING.scrub * (0.4 + (this.stats.weightClass ?? 0) * 0.6);
     this.inertia.velocity.x *= keep;
     this.inertia.velocity.z *= keep;
     return this;
   }
 
+  /**
+   * One leg, going somewhere: down, off again, and down.
+   *
+   * Not something it is told to do. It is how it walks, so it costs nothing,
+   * it steers as if it were on the floor, and it stops when the stick does. A
+   * hop out of a fall takes some of the fall with it, which is what it says on
+   * the box: the landing is the next jump.
+   */
+  _hop(input, grounded, flying, dt) {
+    if (this.stats.legs !== 1 || this.floating) return;
+    // Both, because the first of them lags: a tenth of a second into a hop it
+    // still says there is a floor there.
+    const down = grounded > 0.6 && Math.abs(this.inertia.velocity.y) < 1.5;
+    // Off a ledge, or thrown, or on its thrusters: that is not a hop.
+    if (flying || this.downed > 0 || this.airborneTime > 1.2) this.hopping = false;
+    if (!down) { this.stood = 0; return; }
+    const asked = Math.hypot(input.move.x, input.move.z) > HOP.from;
+    this.stood += dt;
+    if (this.stood < HOP.stand) return;
+    this.hopping = false;
+    if (!asked || flying || this.jumpCooldown > 0 || this.downed > 0 || this.stagger > 0.3
+      || !(this.world.gravity > 0)) return;
+    const up = Math.min(HOP.most, Math.max(
+      Math.sqrt(2 * this.world.gravity * HOP.height), this._fell * HOP.carry,
+    ));
+    this.inertia.velocity.y = Math.max(this.inertia.velocity.y, up);
+    this.hopping = true;
+    this.stood = 0;
+    this._fell = 0;
+  }
+
   _touchdown(fall) {
+    this._fell = fall;
     this._plant(fall);
     if (!(fall > LANDING.speed)) return 0;
     const hard = clamp01((fall - LANDING.speed) / (LANDING.hard - LANDING.speed));
@@ -362,9 +463,10 @@ export class ZMFBody {
     // A machine that was THROWN here did not choose to land, so it arrives
     // badly however light it is: the weight gate is what tells a step down
     // from a drop, and being blown across the arena is neither.
-    const amount = Math.max(hard * heft, hard * this.downed);
+    const amount = Math.max(hard * heft * this.mods.plant, hard * this.downed);
     if (amount < 0.02) return 0;
     this.landing = Math.max(this.landing, amount);
+    this.landingHold = LANDING.hold;
     this.landed = amount;
     return amount;
   }
@@ -420,7 +522,8 @@ export class ZMFBody {
     // The brace does the same, and the touchdown that caused it is an event
     // rather than a state: it lasts exactly the step it happened on.
     this.landed = 0;
-    if (this.landing > 0) {
+    if (this.landingHold > 0) this.landingHold -= dt;
+    else if (this.landing > 0) {
       this.landing *= Math.exp(-dt / (LANDING.seconds * 0.4));
       if (this.landing < 1e-3) this.landing = 0;
     }
@@ -467,14 +570,17 @@ export class ZMFBody {
     else if (this.energy > 0.25) this.liftLocked = false;
     const hasLift = this.energy > 0.02 && !this.liftLocked;
 
-    const wantsLift = input.isDown('up') && hasLift && !this.noFly;
+    const { mods } = this;
+    this.inertia.mods = mods;
+    this.angular.quick = mods.turn;
+    const wantsLift = input.isDown('up') && hasLift && !this.noFly && !this.jammed;
     const wantsJump = input.isDown('up') && hasLift;
     const wantsDown = input.isDown('down');
     const groundedNow = this.env.grounded;
 
     if (wantsJump && groundedNow > 0.6 && this.jumpCooldown <= 0 && this.stats.legs > 0) {
       // A legged machine leaves the ground by pushing, not by thrusting.
-      this.inertia.velocity.y = Math.max(this.inertia.velocity.y, this.jumpPower);
+      this.inertia.velocity.y = Math.max(this.inertia.velocity.y, this.jumpPower * mods.jump);
       this.jumpCooldown = 0.22;
       this.justJumped = true;
     }
@@ -498,19 +604,23 @@ export class ZMFBody {
     // on the way IN — a thruster takes a moment to build, and takes none at
     // all to stop, because stopping is what happens when nothing is holding
     // the button down.
+    this._hop(input, groundedNow, wantsLift || wantsDown, dt);
     this.hover = wantsLift ? damp(this.hover, 1, 0.09, dt) : 0;
     this.gravityScale = 1 - this.hover * 0.86;
+    // Held up on the way down, unless down is where it is meant to be going.
+    if (mods.fall !== 1 && !wantsDown && this.inertia.velocity.y < 0) this.gravityScale *= mods.fall;
 
     this.airborneTime = groundedNow > 0.5 ? 0 : this.airborneTime + dt;
 
     // ---------------------------------------------- energy
     // Decide whether the boost actually fires BEFORE billing for it: an empty
     // tank should not keep charging you for thrust you are not getting.
-    const boosting = this.canBoost && input.isDown('boost') && this.energy > 0.04;
+    const boosting = this.canBoost && !this.jammed && input.isDown('boost') && this.energy > 0.04;
     this.boosting = boosting;
     // Lights fast, dies slowly: a thruster that snaps off looks switched, not spent.
     this.boostOutput = damp(this.boostOutput, boosting ? 1 : 0, boosting ? 0.018 : 0.09, dt);
-    const burn = this.hover * 0.30 + this.inertia.thrustOutput * 0.11 + (boosting ? 0.34 : 0);
+    const burn = this.hover * 0.30 * mods.liftCost + this.inertia.thrustOutput * 0.11
+      + (boosting ? 0.34 * mods.boostCost : 0);
     /**
      * A thruster that is burning is not a thruster that is charging.
      *
@@ -525,7 +635,8 @@ export class ZMFBody {
      * keeps the old numbers: walk around and you recover quickly, which is
      * what makes spending it a decision rather than a countdown.
      */
-    const regen = boosting ? 0.05 : (groundedNow > 0.5 ? 0.55 : 0.10);
+    const regen = boosting ? 0.05
+      : (groundedNow > 0.5 || this.hopping ? 0.55 * mods.charge : 0.10 + mods.airCharge);
     // Both sides divided by the tank: a bigger one lasts longer AND takes
     // longer to fill, which is what makes it a choice rather than a bonus.
     this.energy = clamp01(this.energy + (regen - burn) / this.energyCapacity * dt);
@@ -538,18 +649,21 @@ export class ZMFBody {
     // A dash costs no energy. Its own cooldown is what limits it, and
     // charging for it too meant a machine low on energy could neither boost
     // nor dodge — the two things you need most at exactly that moment.
-    if (input.dash && this.dashCooldown <= 0) {
+    if (input.dash && this.dashCooldown <= 0 && !this.jammed) {
       _tmp.copy(input.dash.dir).applyQuaternion(this.angular.quaternion);
       if (groundedNow > 0.5) _tmp.y = 0;
       if (_tmp.lengthSq() > 1e-6) {
         // Backwards is a fraction weaker, but still unmistakably a dash.
-        const back = input.dash.dir.z < -0.5 ? 0.9 : 1;
-        this.inertia.applyImpulse(_tmp.normalize().multiplyScalar(this.dashSpeed * back));
+        const { z } = input.dash.dir;
+        const back = z < -0.5 ? 0.9 * mods.dashBack : z > 0.5 ? mods.dashFore : mods.dashSide;
+        this.inertia.applyImpulse(_tmp.normalize().multiplyScalar(this.dashSpeed * back * mods.dash));
         // How soon it can do that again. Weight decides: a siege frame
         // that could sidestep as often as a drone is a siege frame with no
         // weakness worth exploiting.
-        this.dashCooldown = 0.26 * (1 + (this.stats.weightClass ?? 0) * 0.9);
+        this.dashCooldown = 0.26 * (1 + (this.stats.weightClass ?? 0) * 0.9) * mods.dashWait;
         this.dashFlash = 1;
+        this.dashes++;
+        this.dashDir.copy(input.dash.dir);
         input.dash = null;
       }
     }
@@ -560,25 +674,32 @@ export class ZMFBody {
     // has climbed high enough to say "landed" the fall it landed from is
     // long gone — the probe knows on the substep it happens, and only then.
     const sdt = dt / this.substeps;
+    this.env.limp = this.downed;
     let fell = 0;
     for (let i = 0; i < this.substeps; i++) {
       this._substep(input, sdt, boosting, wantsLift, wantsDown);
       fell = Math.max(fell, this.env.landingSpeed);
     }
+    this.touched = fell;
     if (fell > 0) this._touchdown(fell);
     this.facing = null;
 
     // ---------------------------------------------- attitude commit
     this.quaternion.copy(this.angular.quaternion);
+    const climb = this.inertia.velocity.y;
     this.angular.applyCentripetalAssist(
       this.inertia.velocity, dt, 0.45 + this.stats.agility * 0.4, this.env.grounded > 0.5,
     );
+    // Following the nose is not a way up either: see _unheld.
+    this.inertia.velocity.y = climb + this._unheld(this.inertia.velocity.y - climb);
 
     // speed ceilings, expressed as soft drag rather than a hard clamp
     // The ceiling opens up a long way under boost: the whole point of the
     // thruster is that it takes the machine somewhere its cruise cannot.
-    const cap = THREE.MathUtils.lerp(this.airSpeedCap, this.groundSpeedCap, this.env.grounded)
-      * (boosting ? 2.35 : 1) * (1 + this.layers.jerk * 0.12);
+    const footed = this.hopping ? 1 : this.env.grounded;
+    const cap = THREE.MathUtils.lerp(this.airSpeedCap, this.groundSpeedCap, footed)
+      * THREE.MathUtils.lerp(mods.air, mods.ground, footed)
+      * (boosting ? 2.35 * mods.boostCap : 1) * (1 + this.layers.jerk * 0.12);
     const sp = this.speed;
     if (sp > cap) {
       const over = (sp - cap) / cap;
@@ -601,6 +722,13 @@ export class ZMFBody {
       const hold = HOVER.hold * this.hover * idle * (1 - (this.stats.weightClass ?? 0) * 0.6);
       this.inertia.velocity.x *= 1 - clamp01(hold * dt);
       this.inertia.velocity.z *= 1 - clamp01(hold * dt);
+    }
+    // And one that has been given brakes stops in the air because it was let
+    // go of, whether or not it is holding itself up.
+    if (mods.airStop > 0 && this.env.grounded < 0.5 && this.downed <= 0
+      && Math.hypot(input.move.x, input.move.z) < 0.1) {
+      this.inertia.velocity.x *= 1 - clamp01(mods.airStop * dt);
+      this.inertia.velocity.z *= 1 - clamp01(mods.airStop * dt);
     }
 
     /**
@@ -666,10 +794,23 @@ export class ZMFBody {
    */
   _airCut(sp, grounded) {
     if (grounded >= 0.5) return sp;
-    const keep = 1 - (1 - grounded) * AIR.lateral;
+    const keep = 1 - (1 - grounded) * AIR.lateral * (1 - clamp01(this.mods.airSide));
     sp.x *= keep;
     if (sp.z < 0) sp.z *= keep;
     return sp;
+  }
+
+  /**
+   * Up is what the lift key buys, and a boost. Nothing else holds a machine up.
+   *
+   * Locked on to somebody higher, its nose is up at them, and going forward is
+   * going along its nose. So the stick alone held it in the air level with
+   * them, for as long as it was held, on a tank that never went down: measured,
+   * a TITAN that jumped at something eight, twenty or forty metres up was
+   * still there twelve seconds later. Down is left alone. That is a dive.
+   */
+  _unheld(y) {
+    return y > 0 ? y * Math.max(this.hover, this.boostOutput) : y;
   }
 
   _substep(input, dt, boosting, wantsLift, wantsDown) {
@@ -679,6 +820,9 @@ export class ZMFBody {
     _worldCmd.copy(input.move).applyQuaternion(this.angular.quaternion);
     this.env.probe(this.position, this.inertia.velocity, _worldCmd, this.radius, this.rideHeight, dt);
     const grounded = this.env.grounded;
+    // What it has to push against. Half way through a hop that is still the
+    // floor it is about to come down on.
+    const footed = this.hopping ? 1 : grounded;
 
     // -------- build the thrust command in body-local space
     _tmp.copy(input.move);
@@ -687,7 +831,7 @@ export class ZMFBody {
     // On the ground, steering happens in a YAW-ONLY frame. Looking up must
     // not drive the machine into the dirt — and, just as importantly, looking
     // up must not lift it off the floor.
-    const onGround = grounded > 0.5;
+    const onGround = footed > 0.5;
     _flat.copy(this.angular.forward); _flat.y = 0;
     if (_flat.lengthSq() < 1e-5) _flat.set(0, 0, 1); else _flat.normalize();
     // body right = worldUp x forward, for a forward already flattened
@@ -712,6 +856,7 @@ export class ZMFBody {
     // -------- §3.2 opposing-thruster boost, on the world command
     if (_worldCmd.lengthSq() > 0.04) {
       _tmp.copy(_worldCmd).normalize();
+      _tmp.y = this._unheld(_tmp.y);
       this.inertia.tryCounterBoost(_tmp, dt);
     } else {
       this.inertia.tryCounterBoost(_tmp.set(0, 0, 0), dt);
@@ -746,7 +891,7 @@ export class ZMFBody {
       // fly the machine off the ground. Use the yaw-only frame instead, and
       // let the deliberate vertical channel be the only source of lift.
       const sp = _air.copy(this.inertia.spool);
-      this._airCut(sp, grounded);
+      this._airCut(sp, footed);
       _thrust.set(
         _flat.x * sp.z + rightX * sp.x,
         sp.y,
@@ -756,10 +901,14 @@ export class ZMFBody {
       _thrust.copy(_air.copy(this.inertia.spool));
       this._airCut(_thrust, grounded);
       _thrust.applyQuaternion(this.angular.quaternion);
+      _thrust.y = this._unheld(_thrust.y);
     }
     // Legs push against the floor: more of them means more traction, which
     // is where a walker's ground speed advantage over a hover build comes from.
-    _thrust.multiplyScalar((1 + (boosting ? 1.05 : 0)) * (1 + grounded * this.grip * 0.55));
+    _thrust.multiplyScalar((1 + (boosting ? 1.05 : 0)) * (1 + footed * this.grip * 0.55));
+    // Quicker along, and not quicker up: how high a thing climbs is its lift.
+    const go = THREE.MathUtils.lerp(this.mods.air, this.mods.ground, footed) * (boosting ? this.mods.boostCap : 1);
+    if (go !== 1) { _thrust.x *= go; _thrust.z *= go; }
     // Rocked machines do not drive. The thrust goes, not the velocity: a
     // machine staggered at speed keeps sliding, which is what being knocked
     // off your feet looks like from outside.
@@ -769,12 +918,15 @@ export class ZMFBody {
     if (this.downed > 0) _thrust.multiplyScalar(1 - this.downed);
 
     // -------- external accelerations (bypass the mass term)
-    _external.set(0, -this.world.gravity * this.gravityScale * (1 - grounded * 0.9), 0);
+    // Near the floor is on the floor, to a machine that means to stay there.
+    // One in the middle of a hop came down the last half metre on a cushion.
+    const held = this.hopping ? 0 : grounded;
+    _external.set(0, -this.world.gravity * this.gravityScale * (1 - held * 0.9), 0);
     _external.add(this.env.repulsion);
     // Assist is an acceleration nudge, never a position override — and on the
     // ground it is a nudge in the horizontal plane only.
     _assist.copy(this.assist.command);
-    if (onGround) _assist.y = 0;
+    _assist.y = onGround ? 0 : this._unheld(_assist.y);
     _external.addScaledVector(_assist, 0.35);
     // Frame locking: carry a share of the reference frame's motion — but the
     // VERTICAL share only as far as our weight is off the floor. Standing on
@@ -783,7 +935,7 @@ export class ZMFBody {
     // and a ground fight quietly turns into a flight.
     if (this.space.blend > 0) {
       _frame.copy(this.space.frameVelocity);
-      _frame.y *= 1 - grounded;
+      _frame.y = this._unheld(_frame.y * (1 - grounded));
       _external.addScaledVector(_frame, 1.4 * this.space.blend);
     }
 
@@ -798,7 +950,7 @@ export class ZMFBody {
     // A retreat carries. The legs are not walking it, so they are not
     // braking it either — the same reason a lateral dash skates.
     this.env.applyGroundFriction(
-      this.inertia.velocity, input.intensity, this.grip * (1 - this.retreat * 0.72), dt,
+      this.inertia.velocity, input.intensity, this.grip * this.mods.grip * (1 - this.retreat * 0.72), dt,
     );
 
     // -------- attitude
@@ -811,7 +963,7 @@ export class ZMFBody {
       velocity: this.inertia.velocity,
       accel: this.inertia.accel,
       layerTurn: this.layers.turn,
-      grounded,
+      grounded: footed,
       /*
        * Holding a beam on something.
        *

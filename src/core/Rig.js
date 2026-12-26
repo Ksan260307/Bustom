@@ -4,6 +4,8 @@ import {
 } from './constants.js';
 import { fxSprite } from '../game/Kit.js';
 import { burning } from '../game/Glow.js';
+import { drive, pretend } from './Drive.js';
+import { buildShine, runShine } from './Shine.js';
 import { touchesLine } from './Assembly.js';
 import { bakeRig } from './RigBake.js';
 import { armourGeometry } from './Armour.js';
@@ -190,8 +192,17 @@ export class Rig {
     this.joints = [];
     /** every equipment plate, in tree order */
     this.equipNodes = [];
-    /** blocks a ROLLING plate keeps turning */
+    /** blocks a ROLLING plate keeps turning, or any other that moves one */
     this.rollers = [];
+    /** plates that are a light and nothing else: see Shine.js */
+    this.shines = [];
+    /**
+     * What the machine is doing, for whatever on it answers to that: a hatch,
+     * a gun that kicks. Set by whoever is driving it, and made up on the
+     * bench, where nothing is going on. See `pretend`.
+     */
+    this.cue = null;
+    this._bench = 0;
     this.rings = [];
     /** The circle lines a CIRCLE plate draws. Editor only; see _buildRings. */
     this.ringGuides = [];
@@ -711,11 +722,11 @@ export class Rig {
     return found;
   }
 
-  /** The ROLLING plate mounted directly on this part, if any. */
+  /** A plate mounted directly on this part that moves it, if any. */
   _rollerOn(part) {
     for (const id of part.children) {
       const child = this.assembly.get(id);
-      if (child?.kind === 'equip' && child.equipType === 'rolling' && child.spin) return child;
+      if (child?.kind === 'equip' && EQUIP_META[child.equipType]?.drives && child.spin) return child;
     }
     return null;
   }
@@ -793,15 +804,25 @@ export class Rig {
     };
     if (part.equipType === 'blade') node.bladeGlow = this._bladeGlow(part, parentPart, host);
     if (part.equipType === 'boost') node.boostFlare = this._boostFlare(part, group);
+    if (meta.shines) {
+      node.shine = buildShine(meta.shines, node, group, accentColor, this);
+      this.shines.push(node.shine);
+    }
     this.nodes.set(part.id, node);
     this.equipNodes.push(node);
 
     // The plate's own facing IS the axis it turns the block about: where you
     // stuck it decides which way the thing spins, with no extra setting.
     const pnode = parentPart ? this.nodes.get(parentPart.id) : null;
-    if (part.equipType === 'rolling' && part.spin && pnode?.spin) {
+    if (meta.drives && part.spin && pnode?.spin) {
       node.roller = {
         part,
+        host: parentPart,
+        kind: meta.drives,
+        // The first on a block puts it back where it started, and any more
+        // of them carry on from there.
+        first: !this.rollers.some((r) => r.spin === pnode.spin),
+        turns: 0, open: 0, kick: 0,
         spin: pnode.spin,
         axis: new THREE.Vector3(0, 1, 0)
           .applyQuaternion(new THREE.Quaternion().fromArray(part.mount.rot)).normalize(),
@@ -878,7 +899,11 @@ export class Rig {
     // Two loops rather than one over a joined array: the spread allocated a
     // fresh array for every machine on every frame, to iterate a list that
     // is usually empty.
-    for (const r of this.rollers) this._advanceSpin(r, dt);
+    if (this.rollers.length || this.shines.length) {
+      const cue = this.cue ?? pretend(this._bench += dt);
+      for (const r of this.rollers) drive(r, cue, dt);
+      for (const s of this.shines) runShine(s, this, dt, cue);
+    }
     for (const r of this.rings) this._advanceSpin(r, dt);
     return this;
   }
@@ -966,6 +991,15 @@ export class Rig {
 
   /** Does anything on this machine turn under its own power? */
   get hasMovingParts() { return this.rollers.length > 0 || this.rings.length > 0; }
+
+  /** Half as wide as it is, seen from above. */
+  girth() {
+    const { min, max } = this.bounds;
+    return Math.max(0.6, max.x, -min.x, max.z, -min.z);
+  }
+
+  /** How far its feet are below the middle of it. */
+  stands() { return -this.restLowestY; }
 
   /**
    * The flame a BOOST plate throws while the thruster is lit. It fires along
@@ -1442,7 +1476,8 @@ export class Rig {
     // of a gun, which has none, and that threw on every frame after it.
     if ((part.equipType === 'blade') !== !!node.bladeGlow) return false;
     if ((part.equipType === 'boost') !== !!node.boostFlare) return false;
-    if ((part.equipType === 'rolling') !== !!node.roller) return false;
+    if (!!meta.drives !== !!node.roller || (node.roller && node.roller.kind !== meta.drives)) return false;
+    if (meta.shines || node.shine) return false;
     if (!!meta.ring !== !!node.ring) return false;
 
     const round = equipShape(part.equipType) === 'round';

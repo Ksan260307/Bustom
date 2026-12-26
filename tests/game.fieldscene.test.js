@@ -30,7 +30,8 @@ const { hashFight } = await import('../src/net/StateHash.js');
 const { LoopbackHub } = await import('../src/net/Transport.js');
 const { Session } = await import('../src/net/Session.js');
 const { Replay } = await import('../src/game/Replay.js');
-const { WEAPON_TYPES, STEP } = await import('../src/core/constants.js');
+const { EQUIP_META, WEAPON_TYPES, STEP } = await import('../src/core/constants.js');
+const { ARMS } = await import('../src/core/Arms.js');
 
 // ============================================================
 //  The fight.
@@ -374,6 +375,42 @@ describe('the fight screen', () => {
     expect(waiting).toContain(field.spawnEnemy({ preset: 'gnat' }));
   });
 
+  it('does not keep every machine there has ever been', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    field.director = rules();
+    field.retireEnemies();
+    const real = [...field.retired];
+    const gone = [];
+    const old = Array.from({ length: 60 }, (_, i) => ({ presetKey: `old${i}`, dispose() { gone.push(i); } }));
+    field.retired = [...old, ...real];
+    for (const robot of old) field.ais.push({ robot });
+    field.prepare(['old3', real[0].presetKey]);
+    expect(field.retired.length).toBeLessThanOrEqual(40);
+    expect(gone.slice(0, 5), 'the oldest first, and not one that is wanted').toEqual([0, 1, 2, 4, 5]);
+    for (const e of real) expect(field.retired).toContain(e);
+    expect(field.ais.filter((a) => gone.some((i) => a.robot === old[i])), 'and nobody is still thinking for them').toEqual([]);
+    field.retired = real;
+    field.ais = field.ais.filter((a) => !old.includes(a.robot));
+  });
+
+  it('comes with the set it was asked for, and the first of its two in its hand', () => {
+    field.load(PRESETS.biped.build());
+    field.enter();
+    field.director = rules();
+    field.retireEnemies();
+    const plain = field.spawnEnemy({ preset: 'turtle', gun: 'magnum' });
+    const other = field.spawnEnemy({ preset: 'turtle', gun: 'magnum', lead: 'wall', kit: true });
+    const types = (e) => e.weapons.slots.map((s) => s.type);
+    expect(other.presetKey).not.toBe(plain.presetKey);
+    expect(types(plain)).not.toContain('wall');
+    expect(types(other)).toContain('wall');
+    expect(other.weapons.active.type).toBe('magnum');
+    field.retireEnemies();
+    expect(field.spawnEnemy({ preset: 'turtle', gun: 'magnum', kit: true }), 'and off the shelf again').toBe(other);
+    expect(field.spawnEnemy({ preset: 'turtle', gun: 'magnum' })).toBe(plain);
+  });
+
   it('a wave that will not wait still gets its machines, and only once', () => {
     field.load(PRESETS.biped.build());
     field.enter();
@@ -520,6 +557,7 @@ describe('the same fight on every computer', () => {
   const BUILDS = {
     four: ['hopper', 'turtle', 'anvil', 'lance'],
     two: ['spider', 'hopper'],
+    acts: ['tatsu', 'izba', 'scorpio', 'rota'],
   };
   const made = (ids) => ids.map((id) => PRESETS[id].build());
 
@@ -548,12 +586,27 @@ describe('the same fight on every computer', () => {
     expect(forked(pcs)).toBe(-1);
   });
 
-  it('and for four, with every weapon there is', () => {
+  it('and for four, with every weapon that only flies, cuts or blocks', () => {
     const pcs = match(BUILDS.four.map(() => computer()), made(BUILDS.four));
     play(pcs, 600, brawler, noting);
     expect(forked(pcs)).toBe(-1);
     // Or it proves nothing about the ones that stayed in the rack.
-    expect([...fired(pcs[0])].sort()).toEqual([...WEAPON_TYPES].sort());
+    const plain = WEAPON_TYPES.filter((type) => !EQUIP_META[type].act);
+    expect([...fired(pcs[0])].sort()).toEqual([...plain].sort());
+  });
+
+  it('and with every one whose round does something on the way', () => {
+    const builds = made(BUILDS.acts);
+    // Nine of them between the four as they come, and the tenth in place of
+    // the gun the wheel keeps for when its blades are out.
+    builds[3].equips().find((p) => p.equipType === 'shot').equipType = 'bouncer';
+    const pcs = match(BUILDS.acts.map(() => computer()), builds);
+    play(pcs, 600, brawler, noting);
+    expect(forked(pcs)).toBe(-1);
+    const acts = WEAPON_TYPES.filter((type) => EQUIP_META[type].act && !ARMS[type]);
+    expect(acts).toHaveLength(10);
+    const shot = fired(pcs[0]);
+    expect(acts.filter((type) => !shot.has(type)), 'left in the rack').toEqual([]);
   });
 
   it('for a machine with nothing bolted to it, which has a gun all the same', () => {

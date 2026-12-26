@@ -13,6 +13,7 @@ import { LOCK_COLOR, SEAT_CSS } from '../core/constants.js';
  */
 const seatColor = (seat) => SEAT_CSS[seat] ?? LOCK_COLOR;
 import { t } from '../ui/i18n.js';
+import { illsOf } from './Ills.js';
 
 // ============================================================
 //  HUD : the lock-on reticle and the telemetry strip.
@@ -347,6 +348,7 @@ export class Hud {
     this._drawHits(s, ctx, dt);
     this._drawTelemetry(s, ctx);
     this._drawWeapons(s, ctx);
+    this._drawIlls(s, ctx);
     this._drawThreats(s, ctx);
     this._drawMinimap(s, ctx);
     if (s.match) this._drawMatch(s.match, ctx, s.topInset ?? 0);
@@ -709,11 +711,11 @@ export class Hud {
       const k = m.t / m.life;
       // Snaps out and fades: the shape carries the weight, the timing
       // carries the impact.
-      const r = (7 + m.weight * 13) * (0.35 + k * 0.9);
+      const r = (10 + m.weight * 18) * (0.35 + k * 0.9);
       ctx.save();
       ctx.globalAlpha = (1 - k) ** 1.5;
       ctx.strokeStyle = m.killed ? '#ff8a6a' : '#ffffff';
-      ctx.lineWidth = m.killed ? 2.6 : 1.6 + m.weight * 1.4;
+      ctx.lineWidth = m.killed ? 3.2 : 2 + m.weight * 2;
       ctx.lineCap = 'round';
       // Four ticks around the point, angled: a cross reads as a reticle, an
       // X reads as a hit.
@@ -1117,6 +1119,34 @@ export class Hud {
     ctx.restore();
   }
 
+  /**
+   * What is the matter with your own machine, under the middle of the screen.
+   * A dash that will not come is a broken game, unless something says why.
+   */
+  _drawIlls(s, ctx) {
+    const list = illsOf(s.player);
+    if (!list.length) return;
+    ctx.save();
+    ctx.font = type(700, 12);
+    const wide = 84;
+    list.forEach((ill, i) => {
+      this._ill(ctx, ill, this.w / 2 + (i - list.length / 2) * wide + 10, this.h * 0.7);
+    });
+    ctx.restore();
+  }
+
+  /** One of them: a word in its own colour, and how much of it is left. */
+  _ill(ctx, ill, x, y) {
+    const hex = `#${ill.color.toString(16).padStart(6, '0')}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hex;
+    ctx.shadowColor = hex;
+    ctx.shadowBlur = 8;
+    ctx.fillText(t(ill.label), x, y);
+    ctx.shadowBlur = 0;
+    ctx.fillRect(x, y + 4, Math.min(1, ill.left / 3) * 56, 2);
+  }
+
   // ---------------------------------------------------------- reticle
 
   _drawCandidates(s, ctx) {
@@ -1247,6 +1277,22 @@ export class Hud {
       ctx.globalAlpha = ease * 0.5;
       ctx.fillText(`${closing >= 0 ? '-' : '+'}${Math.abs(closing).toFixed(1)}`, p.x + r * 1.16 + 10, p.y + 10);
     }
+
+    // --- what it is holding, if the arena sent it: in a run each of them may
+    // turn up with either of two, and which one decides what to do about it.
+    const holds = target.presetKey ? target.weapons?.active?.meta : null;
+    if (holds) {
+      ctx.globalAlpha = ease * 0.85;
+      ctx.font = type(600, 10);
+      ctx.fillText(holds.en ?? holds.label, p.x + r * 1.16 + 10, p.y + 25);
+    }
+
+    // --- and what is the matter with it, under that
+    const under = holds ? 42 : 27;
+    illsOf(target).forEach((ill, i) => {
+      ctx.globalAlpha = ease * 0.95;
+      this._ill(ctx, ill, p.x + r * 1.16 + 10, p.y + under + i * 16);
+    });
 
     // --- health arc on the target
     if (target.maxHp) {
