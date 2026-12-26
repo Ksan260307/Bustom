@@ -201,7 +201,7 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 | ファイル | 元素材 | ライセンス |
 |---|---|---|
 | `inter-400.woff2` | [Inter](https://github.com/rsms/inter) | SIL OFL 1.1 — [Inter-OFL.txt](public/kit/font/Inter-OFL.txt) |
-| `zen-kaku-gothic-new-400.woff2` `-700` | [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (Yoshimichi Ohira) | SIL OFL 1.1 |
+| `zen-kaku-gothic-new-400.woff2` `-700` | [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (Yoshimichi Ohira) | SIL OFL 1.1 — [ZenKakuGothicNew-OFL.txt](public/kit/font/ZenKakuGothicNew-OFL.txt) |
 | `jetbrains-mono-400.woff2` `-600` | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | SIL OFL 1.1 — [JetBrainsMono-OFL.txt](public/kit/font/JetBrainsMono-OFL.txt) |
 
 ラテン2書体は Google Fonts 経由の woff2（ラテン部分集合）。
@@ -223,7 +223,7 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 字の一覧はソースから毎回作り直すので、**新しい漢字を含むラベルを足しても
 次のbakeで拾われます**（1文字だけ別書体で出る、が起きない）。
 
-OFL はライセンス文の同梱を求めるので、両方の全文を `public/kit/font/` に置いてある。
+OFL はライセンス文の同梱を求めるので、3書体の全文を `public/kit/font/` に置いてある。
 
 ---
 

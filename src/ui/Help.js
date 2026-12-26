@@ -146,7 +146,7 @@ export class Help {
         ...row(t('地面・壁'), 'ambientCG', 'CC0'),
         ...row(t('エフェクト'), 'Kenney', 'CC0'),
         ...row(t('効果音'), 'rubberduck / OpenGameArt', 'CC0'),
-        ...row(t('書体'), 'Inter, JetBrains Mono', 'SIL OFL 1.1'),
+        ...row(t('書体'), 'Inter, JetBrains Mono, Zen Kaku Gothic New', 'SIL OFL 1.1'),
       ),
       para(t('加工の内容と全リンクは、配布物に同梱の LICENSES.md にあります。')),
     ];

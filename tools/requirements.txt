@@ -18,5 +18,10 @@ Pillow>=10.0
 # Python loop over four million of them is not an option.
 numpy>=1.24
 
-# bake-fonts.py subsets the typefaces down to the glyphs the game uses.
+# bake-fonts.py subsets the typefaces down to the glyphs the game uses, and
+# writes them as woff2, which is Brotli inside.
 fonttools>=4.40
+brotli>=1.0
+
+# unpack-sfx.py gets the guns out of a 7z.
+py7zr>=0.20
