@@ -6,7 +6,7 @@ import { WEAPON_GROUPS, pressDamage, weaponReach } from '../core/Arms.js';
 import { PART_GROUPS, PART_LIST, buildPart } from '../core/parts/index.js';
 import { hexToCss } from '../core/Palette.js';
 import { KEYS, readArray, writeJSON } from '../core/Store.js';
-import { walkCards } from './Shelf.js';
+import { Album, plainWord, typedIn, walkCards } from './Browse.js';
 
 // ============================================================
 //  The catalogue: three hundred and fifty things to put on a machine.
@@ -32,13 +32,6 @@ const KINDS = {
   },
   part: { label: 'カスタムパーツ', word: 'カスタムパーツを選ぶ', groups: PART_GROUPS, items: () => PART_LIST },
 };
-
-/** The same word however it was typed: ろけっと, ﾛｹｯﾄ, ROCKET, rocket. */
-export function plainWord(s) {
-  return String(s ?? '').normalize('NFKC').toLowerCase()
-    .replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
-    .replace(/[\s・\-_]/g, '');
-}
 
 /** What somebody might call one of them. */
 function words(item, group) {
@@ -134,7 +127,7 @@ export class Catalogue {
     this.search = h('input', {
       type: 'search', class: 'catsearch', placeholder: t('名前や効果で探す'), 'aria-label': t('名前や効果で探す'),
       onInput: () => this.render(),
-      onKeydown: (e) => this._typed(e),
+      onKeydown: (e) => typedIn(e, this._typing),
     });
     this.tabs = h('div', { class: 'cattabs' });
     this.side = h('div', { class: 'catside' });
@@ -147,6 +140,8 @@ export class Catalogue {
         h('div', { class: 'shelftop' }, this.head, this.tabs, this.search,
           h('button', { class: 'icon', title: t('閉じる'), onClick: () => this.close() }, '✕')),
         h('div', { class: 'catbody' }, this.side, this.list)));
+    this.album = new Album(this.list);
+    this._typing = { search: this.search, list: this.list, render: () => this.render(), close: () => this.close() };
     this.el.addEventListener('keydown', (e) => walkCards(e, this.list));
   }
 
@@ -175,8 +170,7 @@ export class Catalogue {
 
   close() {
     this.el.classList.add('hidden');
-    this._watch?.disconnect();
-    this._watch = null;
+    this.album.clear();
     // Pictures nobody is waiting for any more are not taken.
     this.list.replaceChildren();
     return this;
@@ -213,8 +207,7 @@ export class Catalogue {
       tab(null, t('すべて'), hit.length),
       ...groups.map((g) => tab(g.id, t(g.label), hit.filter((x) => x.group === g.id).length)));
 
-    this._watch?.disconnect();
-    this._watch = null;
+    this.album.clear();
     const rows = groups.filter((g) => at === null || g.id === at)
       .map((g) => [g, hit.filter((x) => x.group === g.id)]).filter(([, items]) => items.length);
     this.list.replaceChildren(...(rows.length ? rows.flatMap(([g, items]) => [
@@ -242,39 +235,8 @@ export class Catalogue {
       factsOf(item.id));
   }
 
-  /**
-   * When it is looked at. Two hundred of them stood up and photographed are
-   * some seconds, and nobody has scrolled past most of them yet.
-   */
   _photograph(canvas, id) {
-    const take = () => this.app.studio?.request(() => buildPart(id), canvas, `ready:${id}`);
-    if (typeof IntersectionObserver === 'undefined') { take(); return; }
-    this._watch ??= new IntersectionObserver((seen) => {
-      for (const s of seen) {
-        if (!s.isIntersecting) continue;
-        this._watch?.unobserve(s.target);
-        s.target.take?.();
-      }
-    }, { root: this.list, rootMargin: '200px' });
-    canvas.take = take;
-    this._watch.observe(canvas);
-  }
-
-  /** From the word to what it found. */
-  _typed(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (this.search.value) { this.search.value = ''; this.render(); } else this.close();
-      return;
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'Enter') return;
-    // Enter is also how a word is finished, in Japanese.
-    if (e.isComposing) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const cards = this.list.querySelectorAll('.shelfcard');
-    if (e.key === 'Enter' && cards.length === 1) cards[0].click(); else cards[0]?.focus();
+    this.album.add(canvas, () => this.app.studio?.request(() => buildPart(id), canvas, `ready:${id}`));
   }
 }
 

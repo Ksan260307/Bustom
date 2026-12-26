@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import {
-  Assembly, computeStats, gaitFor, countLimbs, PRESETS,
-  PRESET_LIST, SIZE_CLASSES, presetsOfSize,
-  defaultMount, faceAnchor, boneAnchor, alignYToFace, _resetIds, PLAIN_LABEL, withinBudget,
+  Assembly, computeStats, gaitFor, countLimbs, defaultMount, faceAnchor, boneAnchor,
+  alignYToFace, _resetIds, PLAIN_LABEL, withinBudget,
 } from '../src/core/Assembly.js';
+import { KINDS, PRESETS, PRESET_LIST, SIZE_CLASSES, presetsOfSize } from '../src/core/Roster.js';
 import {
   BONE, SIZE_MIN, SIZE_MAX, BONE_LENGTH_MAX, BONE_RADIUS_MAX,
   EQUIP, EQUIP_META, EQUIP_SIZE_MIN, EQUIP_SIZE_MAX, equipShape,
@@ -1208,7 +1208,7 @@ describe('which way a circle lies', () => {
 
 describe('the size classes are facts, not labels', () => {
   it('every machine has its own id and a class it belongs to', () => {
-    expect(PRESET_LIST.length, 'the roster').toBeGreaterThanOrEqual(23);
+    expect(PRESET_LIST.length, 'the roster').toBe(100);
     for (const size of SIZE_CLASSES) {
       expect(presetsOfSize(size).length, `${size} has some`).toBeGreaterThanOrEqual(3);
     }
@@ -1217,6 +1217,19 @@ describe('the size classes are facts, not labels', () => {
     // one of them silently passing.
     expect(new Set(PRESET_LIST.map((p) => p.id)).size).toBe(PRESET_LIST.length);
     for (const p of PRESET_LIST) expect(SIZE_CLASSES).toContain(p.size);
+  });
+
+  it('seventy of the hundred are what anybody would call a robot', () => {
+    // What makes the strange ones strange is the rest of them.
+    const of = (kind) => PRESET_LIST.filter((p) => p.kind === kind).length;
+    for (const [kind, many] of Object.entries(KINDS)) expect(of(kind), kind).toBe(many);
+    expect(Object.values(KINDS).reduce((a, b) => a + b)).toBe(PRESET_LIST.length);
+    // And whatever size somebody is looking at, the first thing is one of them.
+    for (const size of SIZE_CLASSES) {
+      const here = PRESET_LIST.filter((p) => p.size === size);
+      expect(here[0].kind, size).toBe('classic');
+      expect(here.filter((p) => p.kind === 'classic').length / here.length, size).toBeGreaterThan(0.45);
+    }
   });
 
   it('every machine says what it is for', () => {

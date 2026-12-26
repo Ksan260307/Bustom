@@ -118,6 +118,7 @@ export function presetRota() {
 export function presetManus() {
   const f = new Frame('MANUS', 1);
   const T = TEMPER.soldier;
+  f.insect();
   const palm = f.hull([2.75, 1.1, 2.25], SHAPE.BEVEL, C.white, 'PALM');
   f.block(palm, [0, -0.35, 0], [2.25, 0.75, 1.75], SHAPE.BEVEL, C.dark, 'HEEL');
   f.plate(palm, 4, EQUIP.WAVE, 0.7);
@@ -275,6 +276,7 @@ export function presetManta() {
 export function presetScorpio() {
   const f = new Frame('SCORPIO', 1);
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([1.5, 1.25, 1.75], SHAPE.BEVEL, C.black, 'SHIELD');
   f.blade(body, [0, 0.4, 1.7], [0, 0.85, -1.3], [1.75, 0.5], C.red, 'CARAPACE', [0, 1, 0]);
   const back = f.block(body, [0, 0, -1.35], [1.25, 1, 1.25], SHAPE.BEVEL, C.black, 'ABDOMEN');
@@ -336,6 +338,7 @@ export function presetScorpio() {
 export function presetGemini() {
   const f = new Frame('GEMINI', 1.3, 1.45);
   const T = TEMPER.soldier;
+  f.beast();
   const pelvis = f.hull([2.25, 1, 1], SHAPE.BEVEL, C.dark, 'PELVIS');
   const pack = f.block(pelvis, [0, 0.1, -0.7], [1, 0.75, 0.5], SHAPE.BEVEL, C.dark, 'PACK');
   f.plate(pack, 5, EQUIP.BOOST, 1);
@@ -388,8 +391,10 @@ export function presetGemini() {
 export function presetHydra() {
   const f = new Frame('HYDRA', 1.7, 1.45);
   const T = TEMPER.heavy;
+  f.beast();
   const body = f.hull([2, 1.5, 2.25], SHAPE.BEVEL, C.dark, 'BODY');
-  const croup = f.block(body, [0, -0.05, -1.7], [1.5, 1.25, 1.5], SHAPE.BEVEL, C.dark, 'CROUP');
+  const loin = f.back(body, [0, -0.05, -0.7], [0, -0.05, -1.4], 0.26, 0.8);
+  const croup = f.block(loin, [0, -0.05, -1.7], [1.5, 1.25, 1.5], SHAPE.BEVEL, C.dark, 'CROUP');
   f.blade(body, [0, 0.8, 1.2], [0, 0.95, -2.6], [1.75, 0.5], C.green, 'BACK', [0, 1, 0]);
   f.blade(body, [0, -0.35, 1.7], [0, -0.9, -1.2], [1.25, 0.5], C.yellow, 'KEEL', [0, 1, 0]);
   f.plate(croup, 5, EQUIP.BOOST, 1);
@@ -498,7 +503,7 @@ export function presetIzba() {
 export function presetTatsu() {
   const f = new Frame('TATSU', 2.4, 2);
   const chest = f.hull([1.75, 1.75, 2], SHAPE.BEVEL, C.dark, 'CHEST');
-  f.blade(chest, [0, 0.8, 1.2], [0, 1.15, -1.4], [1.25, 0.5], C.teal, 'BACK', [0, 1, 0]);
+  f.blade(chest, [0, 0.82, 1.1], [0, 1.13, -1.35], [1.25, 0.5], C.teal, 'BACK', [0, 1, 0]);
   f.blade(chest, [0, -0.6, 1.3], [0, -0.95, -1.2], [1.25, 0.5], C.yellow, 'BELLY', [0, 1, 0]);
   f.plate(chest, 3, EQUIP.FLOAT, 1.2);
 
@@ -506,7 +511,7 @@ export function presetTatsu() {
   f.span(low, [0, 0.4, 0.9], [0, 1.6, 1.9], [1, 1], SHAPE.HEX, C.dark, 'NECK');
   f.blade(low, [0, 0.7, 0.4], [0, 2.4, 1.6], [0.5, 0.75], C.red, 'MANE');
   const head = f.block(high, [0, 1.95, 2.75], [1, 0.75, 1.25], SHAPE.BEVEL, C.dark, 'HEAD');
-  f.blade(high, [0, 1.95, 4.6], [0, 2.45, 2.0], [1, 0.5], C.teal, 'SNOUT', [0, 1, 0]);
+  f.blade(high, [0, 1.95, 4.55], [0, 2.4, 2.03], [1, 0.5], C.teal, 'SNOUT', [0, 1, 0]);
   f.blade(high, [0, 1.45, 4.1], [0, 1.6, 2.5], [0.75, 0.25], C.yellow, 'JAW', [0, 1, 0]);
   f.block(high, [0, 2.2, 3.15], [1, 0.25, 0.25], SHAPE.OCTA, C.glow, 'EYES');
   f.plate(head, 4, EQUIP.CHARGE, 0.9);
@@ -532,11 +537,11 @@ export function presetTatsu() {
     const w = 1.5 - i * 0.16;
     f.span(on, at(i), at(i + 1), [w, w], SHAPE.HEX, C.dark, 'COIL');
     const [[, ay, az], [, by, bz]] = [at(i), at(i + 1)];
-    f.blade(on, [0, ay + w * 0.45, az + 0.35], [0, by + w * 0.5, bz - 0.35], [w * 0.9, 0.5], C.teal, 'SCALE', [0, 1, 0]);
+    if (i < 6) f.blade(on, [0, ay + w * 0.45, az + 0.35], [0, by + w * 0.5, bz - 0.35], [w * 0.9, 0.5], C.teal, 'SCALE', [0, 1, 0]);
     if (i % 2 === 0 && i < 6) f.blade(on, [0, ay + w * 0.5, az], [0, ay + w * 0.6 + 0.95, az - 1.3], [0.25, 0.75], C.red, 'FIN');
     if (i === 1 || i === 3) f.plate(on, 2, EQUIP.BOOST, 0.9);
   }
-  both((s, side) => f.blade(on, side(0.05, 0.1, -9.7), side(0.8, 1.6, -11.9), [0.25, 0.75], C.red, 'PLUME'));
+  both((s, side) => f.blade(on, side(0.05, 0.15, -9.8), side(0.75, 1.5, -11.9), [0.25, 0.75], C.red, 'PLUME'));
 
   // What it stands on, when it has to, and what it keeps the pearl in.
   both((s, side) => {

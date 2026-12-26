@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { testWorld } from './helpers/dom.js';
-import { PRESETS, PRESET_LIST } from '../src/core/Assembly.js';
+import { PRESETS, PRESET_LIST } from '../src/core/Roster.js';
 import { ARMS } from '../src/core/Arms.js';
 import { CUSTOM_SOURCES, EQUIP, EQUIP_META } from '../src/core/constants.js';
 import { Frame } from '../src/core/Frame.js';

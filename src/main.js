@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { Assembly, givenName, PRESETS, PRESET_LIST, starterParts } from './core/Assembly.js';
+import { Assembly, givenName } from './core/Assembly.js';
+import { PRESETS, PRESET_LIST } from './core/Roster.js';
+import { starterParts } from './core/Presets.js';
 import { LoopbackHub } from './net/Transport.js';
 import { Session } from './net/Session.js';
 import { InputFrame } from './net/InputFrame.js';

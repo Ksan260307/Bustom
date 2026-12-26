@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { Robot, SyntheticInput } from '../src/game/Robot.js';
-import { PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
+import { computeStats, _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { EQUIP, EQUIP_META } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 

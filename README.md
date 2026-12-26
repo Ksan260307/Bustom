@@ -84,7 +84,7 @@ npm run game
 
 出撃前に **SORTIE 画面**が開く。ここで決めるのは3つ:
 
-- **どの機体で出るか** — 編集中のもの、保存したもの、収録機体44種から選ぶ
+- **どの機体で出るか** — 編集中のもの、保存したもの、収録機体100種から選ぶ
 - **難易度** — 5段階
 - 行き先（7ステージ）と、自分の機体の HULL / 質量 / 機動 / 武器数の確認
 
@@ -156,6 +156,11 @@ npm run game
 その先かで、関節の設定は自動で入る。収録機体も同じ表を使っているので、同じ組み方なら同じ動きになる。
 コアを選ぶと機体全体を、腕や脚を選ぶとその1本と反対側をまとめて変えられる。
 
+**脚が3本以上ある機体は、コアの「特性」で歩き方を選べる。** 「動物型」は体を揺らして歩き、軽ければ地面を蹴って
+駆け、重ければ一歩ずつ踏みしめる。「虫型」は体を低く保ったまま脚を細かく運び、大きいほど足取りが重くなる。
+「標準」のままなら、4本の脚が体の下に付いていれば動物、それ以外は虫になる。動物型は、前脚と後ろ脚の間の胴を
+カスタムボーンで繋ぐと、走るときに背骨がしなる。
+
 **さらに細かく作るときは、ボーンの「効き」と「ずらし」を使う。**
 効きは0で固定・1で標準・2で大振り、ずらしは歩調1周のうちいつ動くか。先端ほど
 遅らせるとしなる。可動域は前と後ろで別々に決められるので、膝は前にだけ深く曲がる。
@@ -214,20 +219,23 @@ npm run game
 | 宇宙 | **0** | 足場のない広い空間。止まるのも噴射しだい |
 | 月 | **1.6** | 一跳びで建物を越え、落ちてくるまでが長い |
 
-### 収録機体（44）
+### 収録機体（100）
 
-5階級。質量で **4.0 〜 399**、身長で **1.8m 〜 21.7m**。
+5階級。質量で **3.5 〜 398**、身長で **1.5m 〜 21.7m**。系統は3つで、正統派70・変わり種20・奇抜10。
 
-| 階級 | 機体 |
-|---|---|
-| 極小 | GNAT / MITE / SPARK / TICK / QUILL |
-| 小型 | POGO / DART / SCARAB / PIP / FANG / KASA / ROTA |
-| 中型 | VESPER / STRIDER / CRAWLER / FUNNEL / LANCE / TURTLE / SAGITTA / TRIAD / RAPTOR / NAGA / CRANE / BIAS / MANUS / JESTER / MANTA / SCORPIO |
-| 大型 | TITAN / SPIDER / HAULER / WYVERN / ASURA / BRUTE / GEMINI / HYDRA / IZBA / ANVIL / MYRIAPOD |
-| 超大型 | COLOSSUS / LEVIATHAN / KRAKEN / TATSU / FORTRESS |
+| 階級 | 正統派 | 変わり種 | 奇抜 |
+|---|---|---|---|
+| 極小（10） | GNAT / MITE / PICO / SPRITE / WASP / PAWN / HOB | SPARK / TICK / QUILL | |
+| 小型（22） | DART / GRUNT / ROOK / SABRE / KAGE / KITE / SWIFT / RANGER / WARDEN / MASON / MERCY / JOLT / HOPLITE / HARRIER / DUNE / SLED | POGO / SCARAB / PIP / FANG | KASA / ROTA |
+| 中型（38） | VESPER / STRIDER / CRAWLER / LANCE / TURTLE / PALADIN / RONIN / MARSHAL / VULCAN / SCOPE / MAUL / WRAITH / HUSSAR / BASTION / CORSAIR / IGNIS / GLACIER / TEMPEST / SERAPH / ECLIPSE / HOWITZER / BOXER / ORACLE / TRIDENT / PANZER / FALCON / HELIX | FUNNEL / SAGITTA / TRIAD / RAPTOR / NAGA / CRANE / BIAS | MANUS / JESTER / MANTA / SCORPIO |
+| 大型（20） | TITAN / SPIDER / HAULER / ANVIL / GOLIATH / BARON / ARSENAL / SHOGUN / SENTINEL / ATLAS / ARCHON / JUGGERNAUT / CONDOR | WYVERN / ASURA / BRUTE / MYRIAPOD | GEMINI / HYDRA / IZBA |
+| 超大型（10） | COLOSSUS / LEVIATHAN / FORTRESS / EMPEROR / GIGAS / BEHEMOTH / ARMADA | KRAKEN / MAMMOTH | TATSU |
 
-二脚や四脚だけではない。唐傘お化け（KASA）、一輪の車輪（ROTA）、指で歩く手（MANUS）、逆立ちの道化（JESTER）、
-二人三脚の双子（GEMINI）、鶏の脚が生えた家（IZBA）、龍（TATSU）もいる。どれもエディタで同じものが作れる。
+正統派は、人型・戦車・戦闘機・多脚のように、見ただけで何か分かる機体。奇抜なほうには、唐傘お化け（KASA）、
+一輪の車輪（ROTA）、指で歩く手（MANUS）、逆立ちの道化（JESTER）、二人三脚の双子（GEMINI）、鶏の脚が生えた家（IZBA）、
+龍（TATSU）がいる。どれもエディタで同じものが作れる。
+
+機体庫では系統・大きさ・検索で、SORTIE 画面では大きさ・検索で絞り込める。
 
 エディタの出発点にもなり、ソロプレイの相手としても出てくる。序盤のウェーブは極小、
 終盤は超大型が先頭に立つ。
@@ -277,7 +285,7 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # <!-- counted:tests -->2,552件（97ファイル）<!-- /counted:tests -->。約1分
+npm test         # <!-- counted:tests -->2,699件（99ファイル）<!-- /counted:tests -->。約1分
 npm run smoke    # 実物のシェルで<!-- counted:smoke -->81件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
@@ -299,10 +307,10 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 | | |
 |---|---|
 <!-- counted:size -->| アセットキット `public/kit/` | 31.5 MB |
-| ビルド `dist/` | 40.5 MB |
-| うちソースマップ | 7.0 MB |<!-- /counted:size -->
+| ビルド `dist/` | 40.8 MB |
+| うちソースマップ | 7.3 MB |<!-- /counted:size -->
 
-日英の対訳は <!-- counted:strings -->2,282件<!-- /counted:strings -->。
+日英の対訳は <!-- counted:strings -->2,353件<!-- /counted:strings -->。
 `npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
 
 **ブラウザ実行は廃止しています。** Electron が唯一の実行形態です。
@@ -320,9 +328,9 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（<!-- counted:tests -->2,552件（97ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm test`（<!-- counted:tests -->2,699件（99ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
 - **`npm run smoke`（<!-- counted:smoke -->81件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
-  実際のポインタイベントがエディタに届くか、44機のプリセットが本当に立つか、
+  実際のポインタイベントがエディタに届くか、100機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか
 - **`npm run smoke:packaged`** — electron-builder が作った .exe が起動するか。
   上の2つとは別の問いで、パッケージング固有の欠落はここでしか見つからない

@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Projectiles, ROUND_LOOK } from '../src/game/Weapons.js';
 import { Effects } from '../src/game/Effects.js';
 import { Robot, SyntheticInput } from '../src/game/Robot.js';
-import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
+import { Assembly, computeStats, _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import {
   EQUIP, EQUIP_META, WEAPON_TYPES, WEAPON_SLOTS, WEAPON_VOICE, weaponLead,
   WEAPON_SAME_MAX, PROJECTILE_POOL,

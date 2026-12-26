@@ -10,7 +10,8 @@ vi.mock('../src/game/Sky.js', async (importOriginal) => ({
 }));
 
 const { EditorScene } = await import('../src/editor/EditorScene.js');
-const { Assembly, PRESETS } = await import('../src/core/Assembly.js');
+const { Assembly } = await import('../src/core/Assembly.js');
+const { PRESETS } = await import('../src/core/Roster.js');
 
 // ============================================================
 //  Who owns the mouse.

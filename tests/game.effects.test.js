@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Effects } from '../src/game/Effects.js';
 import { SIGN } from '../src/game/Light.js';
 import { Robot } from '../src/game/Robot.js';
-import { PRESETS, _resetIds } from '../src/core/Assembly.js';
+import { _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { Random } from '../src/core/Random.js';
 import { testWorld } from './helpers/dom.js';
 

@@ -4,7 +4,8 @@ import {
   EQUIP_META, WEAPON_TYPES, BUDGET, SEAT_CSS, SEAT_COLORS, balanceStamp, VOX_LEVELS,
 } from '../src/core/constants.js';
 import { ARMS, pressDamage } from '../src/core/Arms.js';
-import { Assembly, PRESETS, computeStats, assemblyFault } from '../src/core/Assembly.js';
+import { Assembly, computeStats, assemblyFault } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { Rig } from '../src/core/Rig.js';
 import { armourGeometry } from '../src/core/Armour.js';
 import { ZMFBody } from '../src/zmf/ZMFBody.js';

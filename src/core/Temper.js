@@ -81,6 +81,12 @@ export const waistJoint = () => ({
   custom: { axis: 'x', wave: 'sine', amp: 2, freq: 0.35, source: 'time' },
 });
 
+/** The joint in the middle of a back, for a body that bends as it runs. */
+export const backJoint = () => ({
+  limit: 40,
+  custom: { axis: 'x', wave: 'sine', amp: 0, freq: 0.35, source: 'time' },
+});
+
 /**
  * How many joints of the same kind there are between this one and the body.
  *
@@ -130,6 +136,16 @@ export function isWaist(assembly, part) {
   return carries(assembly, part, [BONE.ARM, BONE.FACE]) && !carries(assembly, part, [BONE.LEG]);
 }
 
+/**
+ * Whether a joint is a back: there are legs on the far side of it. One going
+ * round and round is a wheel with feet on it, and is left to go round.
+ */
+export function isBack(assembly, part) {
+  if (part?.boneType !== BONE.CUSTOM) return false;
+  const c = part.custom ?? {};
+  return !(c.wave === 'saw' && !c.bounded) && carries(assembly, part, [BONE.LEG]);
+}
+
 /** A bone that has been put down and not touched since. */
 const untouched = (custom) => Object.keys(CUSTOM_DEFAULT).every((k) => custom?.[k] === CUSTOM_DEFAULT[k]);
 
@@ -166,8 +182,9 @@ export function setTemper(assembly, temper, ids = null) {
   } else {
     assembly.walk((p) => {
       if (limb(p)) which.add(p);
-      if (isWaist(assembly, p) && untouched(p.custom)) {
-        const { limit, custom } = waistJoint();
+      const back = isBack(assembly, p);
+      if ((back || isWaist(assembly, p)) && untouched(p.custom)) {
+        const { limit, custom } = back ? backJoint() : waistJoint();
         p.limit = limit;
         p.custom = { ...p.custom, ...custom };
         which.add(p);

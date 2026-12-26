@@ -24,10 +24,13 @@ import { BONE, EQUIP } from './constants.js';
 export function presetFang() {
   const f = new Frame('FANG', 0.8, 1.42);
   const T = TEMPER.scout;
+  f.beast();
   const body = f.hull([0.75, 0.75, 1.25], SHAPE.BEVEL, C.black, 'CHEST');
   f.blade(body, [0, 0.35, 1.0], [0, 0.6, -0.9], [0.75, 0.25], C.steel, 'WITHERS', [0, 1, 0]);
   f.blade(body, [0, -0.1, 1.05], [0, -0.55, -0.3], [0.5, 0.25], C.steel, 'KEEL', [0, 1, 0]);
-  const croup = f.block(body, [0, 0.02, -0.95], [0.5, 0.5, 1], SHAPE.HEX, C.black, 'CROUP', [90, 0, 0]);
+  // It runs with its back as much as with its legs.
+  const loin = f.back(body, [0, 0.02, -0.3], [0, 0.02, -0.9], 0.14);
+  const croup = f.block(loin, [0, 0.02, -0.95], [0.5, 0.5, 1], SHAPE.HEX, C.black, 'CROUP', [90, 0, 0]);
   f.blade(croup, [0, 0.3, -0.4], [0, 0.42, -1.6], [0.5, 0.25], C.steel, 'SADDLE', [0, 1, 0]);
   f.plate(body, 5, EQUIP.BOOST, 0.5);
 
@@ -81,8 +84,10 @@ export function presetFang() {
 export function presetSagitta() {
   const f = new Frame('SAGITTA');
   const T = TEMPER.soldier;
+  f.beast();
   const body = f.hull([1.25, 1.25, 1.75], SHAPE.BEVEL, C.dark, 'BARREL');
-  const croup = f.block(body, [0, 0.05, -1.5], [1, 1, 1.5], SHAPE.BEVEL, C.dark, 'CROUP');
+  const loin = f.back(body, [0, 0.05, -0.55], [0, 0.05, -1.15], 0.22, 0.45);
+  const croup = f.block(loin, [0, 0.05, -1.5], [1, 1, 1.5], SHAPE.BEVEL, C.dark, 'CROUP');
   f.blade(body, [0, 0.7, -0.1], [0, 0.85, -2.9], [1, 0.25], C.white, 'BACK', [0, 1, 0]);
   f.blade(body, [0, 0.75, 1.1], [0, -0.9, 1.0], [1, 0.25], C.white, 'PEYTRAL');
   both((s, at) => f.blade(body, at(0.68, 0.55, 0.7), at(0.85, -0.15, -2.3), [0.25, 0.75], C.violet, 'BARDING', at(1, 0, 0)));
@@ -149,6 +154,7 @@ export function presetSagitta() {
 export function presetTriad() {
   const f = new Frame('TRIAD', 0.9);
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([1.75, 1.25, 1.75], SHAPE.HEX, C.dark, 'HUB');
   f.blade(body, [0, 0.55, 1.6], [0, 1.05, -1.7], [2, 0.5], C.green, 'HOOD', [0, 1, 0]);
   f.blade(body, [0, -0.2, 0], [0, -2.0, 0.2], [0.75, 0.75], C.green, 'STINGER');
@@ -472,6 +478,7 @@ export function presetAsura() {
 export function presetBrute() {
   const f = new Frame('BRUTE', 1.4);
   const T = TEMPER.heavy;
+  f.beast();
   const body = f.hull([2, 1.75, 2], SHAPE.BEVEL, C.dark, 'BELLY');
   const chest = f.block(body, [0, 1.15, 1.35], [3, 2.25, 2], SHAPE.BEVEL, C.dark, 'CHEST', [-24, 0, 0]);
   f.blade(chest, [0, 2.6, 1.5], [0, -0.3, 2.3], [2.5, 0.75], C.brown, 'BREASTPLATE');

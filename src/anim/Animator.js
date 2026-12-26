@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../zmf/math.js';
 import { reachAlong } from '../core/Assembly.js';
 import { seatSocket } from '../core/Rig.js';
-import { carries, isWaist } from '../core/Temper.js';
+import { carries, isBack, isWaist } from '../core/Temper.js';
 import { chase, Sprung } from './Spring.js';
+import {
+  aloftAt, BEAST, dutyAt, jarAt, paceAt, standsLikeABeast, tuckAt, turnAt, weightAt,
+} from './Beast.js';
 import { blankPose, cutAngle, cutAt, LUNGE, mixPoses, POSES } from './Poses.js';
 import {
   SLIDE, RETREAT, RUN, BALL, LEG_SLEW, CHAIN_FALLOFF_DEFAULT,
@@ -55,6 +58,14 @@ const _step = new THREE.Vector3();
 const _evenHip = new THREE.Quaternion();
 const _evenKnee = new THREE.Quaternion();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _pace = { trot: 0, gallop: 0 };
+/** As near as a foot gets to its hip, on a thigh and a shin of these lengths. */
+const leastOf = (a, b) => Math.abs(a - b) + 0.12 * Math.min(a, b);
+const _backQ = new THREE.Quaternion();
+const _thighQ = new THREE.Quaternion();
+const _hipAt = new THREE.Vector3();
+const _upper = new THREE.Vector3();
+const _lower = new THREE.Vector3();
 
 /**
  * Standing on what is there rather than on what the middle of the machine
@@ -390,6 +401,15 @@ const LEVEL = 0.16;
  * SPIDER was up on one row of feet with the other row eight metres in the air.
  */
 const STREAM = { lean: 0.42, tip: 0.24, fore: 36, across: 15, knee: 13 };
+/**
+ * An insect the size of a building. It has the same legs going the same way as
+ * a small one, and there is a great deal more of it to pick up each time: how
+ * heavy it has to be, how much slower its feet go, and how much further it
+ * goes down onto them and over from side to side.
+ */
+const PLOD = { from: [0.45, 0.85], freq: 0.62, sink: 2.4, rock: 2 };
+/** How far an animal's head goes up and down with its front feet, in radians. */
+const NOD = 0.16;
 /** And how far it rocks from one side's feet to the other's, in degrees. */
 const ROCK = { roll: 1.5, pitch: 0.8 };
 /** Arms on a body with more than two legs under it: how much of a stride they take. */
@@ -397,7 +417,7 @@ const RIDER = 0.34;
 /** How much of the gap to the next leg along a foot may use up. */
 const ROOM = 0.85;
 /** Where in the cycle a foot lands, for anything that wants to hear it. */
-export const FOOTFALL = STEP.down;
+const FOOTFALL = STEP.down;
 
 /**
  * Hold a posed joint inside the travel its bone allows.
@@ -610,6 +630,9 @@ export class Animator {
      * the ground it is covering.
      */
     this.glide = 0;
+    this._past = false;
+    /** 0..1, how much of the way down to its feet it is taking step by step. */
+    this._going = 0;
     /** 0..1 — stopping, with a foot out in front. */
     this.skid = 0;
     /** 0..1, how much faster than its own side-step that skate is going. */
@@ -729,6 +752,8 @@ export class Animator {
     this._chest = { pitch: new Sprung(), yaw: new Sprung(), roll: new Sprung() };
     /** The whole carriage as one turn, and how far off its spot it hangs. */
     this.carriage = new THREE.Quaternion();
+    /** The same, and the way the body itself is lying under it. */
+    this._tilt = new THREE.Quaternion();
     this.yaw = 0;
     this.heave = new THREE.Vector3();
     /** Once round, in the cut that goes once round. Radians. */
@@ -737,6 +762,32 @@ export class Animator {
     this.footing = 0;
     this.running = 0;
     this._wasLoad = 0;
+    /**
+     * An animal rather than an insect, and which of its paces it is in: how
+     * much of a trot, how much of a gallop. See Beast.js.
+     */
+    this.beast = false;
+    /** How far round into the way it is going it has turned, in radians. */
+    this.veer = 0;
+    this._floorQ = new THREE.Quaternion();
+    /** The joints in its back, which are the ones with legs beyond them. */
+    this.backs = [];
+    /** The sine of the widest its hips swing. */
+    this.sinSwing = SIN_SWING;
+    /** How far it is from one foot to the next, and how far down it can go on them. */
+    this.nextTo = Infinity;
+    this.inLine = false;
+    this.folds = Infinity;
+    this.trot = 0;
+    this.gallop = 0;
+    /**
+     * What its feet coming down do to the rest of it: how it rocks, how much
+     * of the weight is on the front ones, and how far down on its legs it is.
+     */
+    this.hipGain = 1;
+    this.gaits = { pitch: 0, roll: 0, jar: 0, borne: 0, fore: 0, floor: 0, flex: 0, sway: 0 };
+    /** How quickly a leg goes where it is sent. See `_commit`. */
+    this.slew = LEG_SLEW;
     /** Where it is aiming, in its own carriage. */
     this.aimAt = new THREE.Vector3(0, 0, 1);
     /** Heavier is slower to answer, all over. */
@@ -788,6 +839,8 @@ export class Animator {
     this.slide = 0;
     this.brace = 0;
     this.glide = 0;
+    this._past = false;
+    this._going = 0;
     this._carriedT = 0;
     this.skid = 0;
     this.sideDeep = 0;
@@ -827,6 +880,10 @@ export class Animator {
     this.cutT = 0;
     this.cut = 0;
     this.bodyTwist = 0;
+    this.veer = 0;
+    this.trot = 0;
+    this.gallop = 0;
+    for (const k in this.gaits) this.gaits[k] = 0;
     this.activeWeapon = null;
     this.travel.set(0, 1);
     this.travelBlend = 0;
@@ -982,6 +1039,41 @@ export class Animator {
     }
     this._bindUpper();
     this._assignPhases();
+    this.beast = this.stats.gait === 'multileg' && this.stats.tread !== 'insect'
+      && (this.stats.tread === 'beast' || standsLikeABeast(this.rig.limbs));
+    if (this.beast) {
+      // However far out it stands, an animal goes up with its knees to its chest.
+      for (const limb of this.rig.limbs) limb.under = true;
+      const { limbs } = this.rig;
+      this.hipGain = limbs.reduce((n, l) => n + Animator.gainOf(l.root), 0) / limbs.length;
+      this.sinSwing = Math.sin(Math.min(BEAST.swing[0], BEAST.swing[1] / Math.max(0.2, this.hipGain)) * DEG);
+      this.slew = LEG_SLEW * BEAST.slew;
+      for (const n of this.rig.customBones ?? []) n.isBack = isBack(this.rig.assembly, n.part);
+      for (const limb of limbs) limb.backs = limb.root.over.filter((n) => n.isBack);
+      this.backs = (this.rig.customBones ?? []).filter((n) => n.isBack);
+      for (const n of this.backs) n.axisPitch = BODY_X.clone().applyQuaternion(n.toBone).normalize();
+      this._fallIn();
+    }
+  }
+
+  /** How long a step it takes, at the pace it is in. */
+  _opens(trot, gallop) {
+    const { walk, trot: jog, gallop: run } = BEAST.room;
+    const room = Math.max(
+      this.legReach * 0.12, (this.nextTo * lerp(lerp(walk, jog, trot), run, gallop)) / 2,
+    );
+    this.stepMax = 2 * Math.min(this.legLever * this.sinSwing, room);
+    for (const limb of this.rig.limbs) limb.room = room;
+  }
+
+  /** Which foot follows which, at the pace it is in. */
+  _fallIn() {
+    const { limbs } = this.rig;
+    if (limbs.length === 3) return;
+    for (const limb of limbs) {
+      const { row, rows } = limb.turn;
+      limb.phaseOffset = (3 - turnAt(row, rows, limb.root.side > 0, this.trot, this.gallop)) % 1;
+    }
   }
 
   /**
@@ -1114,11 +1206,13 @@ export class Animator {
       return;
     }
     const rows = Math.max(1, Math.ceil(limbs.length / 2));
+    const all = [0, 1].map((right) => limbs.filter((l) => (l.root.side > 0 ? 1 : 0) === right).length);
     const seen = [0, 0];
     for (const limb of limbs) {
       const right = limb.root.side > 0 ? 1 : 0;
       // left/right alternation on top of a front-to-back sweep
       const row = seen[right]++;
+      limb.turn = { row: all[right] - 1 - row, rows };
       limb.phaseOffset = limbs.length < 2 ? 0 : (row / rows * 0.5 + right * 0.5) % 1;
     }
   }
@@ -1181,7 +1275,9 @@ export class Animator {
     // A step across is shorter than a step forward, and travel is rarely
     // one or the other, so the reach is whatever this direction allows.
     const across = Math.abs(this.travel.x) * this.travelBlend;
-    const reach = lerp(this.stepMax, this.sideStepMax, across);
+    const reach = lerp(
+      this.stepMax, lerp(this.sideStepMax, this.stepMax * BEAST.across, this.gallop), across,
+    );
     // The stride opens over the same FRACTION of its own range whichever
     // way it is pointed. Without this a machine going sideways ran out of
     // step almost at once and made up the difference in cadence — which is
@@ -1197,10 +1293,26 @@ export class Animator {
       ? Math.max(0.2, legs * step)
       : lerp(2.4, 1.0, clamp01((legs - 1) / 4)) * (0.7 + this.stats.extent * 0.35);
     const moving = clamp01(s.planarSpeed / 0.8);
-    const targetFreq = gait === 'hop' ? moving / this.hopEvery : gait === 'multileg'
+    const { beast } = this;
+    const weight = clamp01(this.stats.weightClass ?? 0.3);
+    /** A big one of the other sort goes the same way, and heavily. */
+    const plod = gait === 'multileg' && !beast ? smoothstep(...PLOD.from, weight) : 0;
+    let longest = 0.25;
+    if (beast) {
+      const pace = paceAt(s.planarSpeed * (1 - this.turning), this.legReach, weight, _pace);
+      this.trot = damp(this.trot, pace.trot, 0.1, dt);
+      this.gallop = damp(this.gallop, pace.gallop, 0.14, dt);
+      this._fallIn();
+      this._opens(this.trot, this.gallop);
+      longest = dutyAt(this.trot, this.gallop, s.planarSpeed / Math.max(1, s.walkCap ?? 8));
+    }
+    const targetFreq = gait === 'hop' ? moving / this.hopEvery
+      // By the ground, for as much of the time as there is a foot on it.
+      : beast ? clamp((s.planarSpeed * 2 * longest) / Math.max(0.2, step), 0, RUN.cadence * this.quick)
+        : gait === 'multileg'
       // Multi-leg machines scuttle: a high floor frequency even at a crawl,
       // otherwise four small legs just look like they are vibrating.
-      ? (1.6 + clamp(s.planarSpeed / strideLen, 0, 6) * 1.6) * moving
+      ? (1.6 + clamp(s.planarSpeed / strideLen, 0, 6) * 1.6) * moving * lerp(1, PLOD.freq, plod)
       // Capped, because past this the joint slew eats the swing faster than
       // the extra rate adds to it — see RUN.cadence. Over the cap the legs
       // stop keeping up, which is what the forward skate is for.
@@ -1221,7 +1333,10 @@ export class Animator {
     // Out of leg and out of cadence, there is still being in the air for
     // more of it: the foot comes down later, goes through faster, and the
     // floor it does not touch goes past underneath.
-    this.duty = 0.25 / clamp(this._perStep(s) / Math.max(0.1, this.stepMax), 1, RUN.flight);
+    this.duty = beast
+      ? clamp(Math.max(0.1, reach) / Math.max(1e-3, 4 * this._perStep(s)), BEAST.duty.least, longest)
+      : 0.25 / clamp(this._perStep(s) / Math.max(0.1, this.stepMax), 1, RUN.flight);
+    if (beast) this._weigh(dt, weight, s.grounded * (1 - this.loose));
 
     // ---- body carriage
     // Bob twice per gait cycle regardless of leg count: one bob per leg makes
@@ -1235,9 +1350,9 @@ export class Animator {
     const open = clamp01(s.planarSpeed / openAt);
     this.running = gait === 'walk' && !floating ? smoothstep(0.3, 0.9, open) * clamp01(this.gaitFreq) : 0;
     const spring = gait === 'multileg'
-      ? 0.02 + 0.015 * this.legReach : 0.05 * this.legReach * this.running;
+      ? (0.02 + 0.015 * this.legReach) * lerp(1, PLOD.sink, plod) : 0.05 * this.legReach * this.running;
     const apart = Math.sin(this.gaitPhase * TAU) ** 2;
-    const bounce = striding && !floating
+    const bounce = striding && !floating && !beast
       ? spring * clamp01(this.gaitFreq * 0.8) * s.grounded * apart * (1 - this.loose) * (1 - this.lunge)
       : 0;
 
@@ -1285,7 +1400,8 @@ export class Animator {
       roll = clamp(roll * level, -most(this.stands.x), most(this.stands.x));
       // From one side's feet onto the other's, or the body is a tray being
       // carried along by something else.
-      const rocks = clamp01(this.gaitFreq / 2) * (1 - this.loose) * s.grounded;
+      const rocks = beast ? 0 : clamp01(this.gaitFreq / 2) * (1 - this.loose) * s.grounded
+        * lerp(1, PLOD.rock, plod);
       roll += Math.sin(this.gaitPhase * TAU) * ROCK.roll * DEG * rocks;
       pitch += Math.cos(this.gaitPhase * TAU * 2) * ROCK.pitch * DEG * rocks;
     }
@@ -1374,6 +1490,14 @@ export class Animator {
     quick = lerp(quick, 34, Math.max(this.skid, this.lunge, this.meet * 0.4));
     // Sprung, so a machine that stops does not stop all at once.
     this.bodyLean.set(lean.x.to(pitch, quick, damped, dt), lean.y.to(roll, quick, damped, dt));
+    if (beast) {
+      // On top, and not by the spring: it goes with the feet, and the spring
+      // would have it there as the next one came down.
+      const cos = Math.cos(this.veer);
+      const sin = Math.sin(this.veer);
+      this.bodyLean.x += this.gaits.pitch * cos + this.gaits.roll * sin;
+      this.bodyLean.y += this.gaits.roll * cos - this.gaits.pitch * sin;
+    }
     this._carry(s, dt);
 
     // ---- travel direction
@@ -1381,7 +1505,18 @@ export class Animator {
     // otherwise interpolate through the origin, collapse, and snap back to
     // forward — so walking backwards would never reverse the stride at all.
     const planar = Math.hypot(localVel.x, localVel.z);
-    if (planar > 0.4) _t2.set(localVel.x / planar, localVel.z / planar);
+    // As its feet see it, which on something that turns into the way it is
+    // going is not how the machine does.
+    let sideOn = localVel.x;
+    let headOn = localVel.z;
+    if (beast) {
+      this._veers(planar, weight, floating ? 0 : s.grounded, dt);
+      const cos = Math.cos(this.veer);
+      const sin = Math.sin(this.veer);
+      sideOn = localVel.x * cos - localVel.z * sin;
+      headOn = localVel.x * sin + localVel.z * cos;
+    }
+    if (planar > 0.4) _t2.set(sideOn / planar, headOn / planar);
     else _t2.set(0, 1);
     const cross = this.travel.x * _t2.y - this.travel.y * _t2.x;
     const dot = clamp(this.travel.x * _t2.x + this.travel.y * _t2.y, -1, 1);
@@ -1411,14 +1546,14 @@ export class Animator {
      * that, and until it did it kept walking — taking side-steps longer
      * than the gap between its own feet.
      */
-    const walk = Math.min(s.walkCap ?? 0, this.sideCap);
+    const walk = Math.min(s.walkCap ?? 0, lerp(this.sideCap, this.runCap * 0.5, this.gallop));
     // Fully skating at twice what it can step, or at the dash, whichever
     // comes first. Stretching the hand-over all the way to the dash speed
     // left the machine part-walking at speeds its legs had already given up
     // on, and the walking part is the part that skids.
     const full = Math.min(dash, walk * 2);
     const sideways = full > walk + 1
-      ? clamp01((Math.abs(localVel.x) - walk) / (full - walk))
+      ? clamp01((Math.abs(sideOn) - walk) / (full - walk))
       : 0;
     /**
      * Giving ground with a target held is the same idea, aimed backwards: a
@@ -1439,8 +1574,9 @@ export class Animator {
     // deciding to slide; it is supposed to be a machine that has no choice.
     // And it stays carried until it has properly slowed down, whichever way
     // it has been turned round to since: see CARRIED.
-    const most = Math.min(this.runCap, s.dashSpeed ? s.dashSpeed * 0.88 : Infinity);
-    const over = clamp01((localVel.z - most) / Math.max(1, most * RUN.overrun));
+    // An animal flat out is still running, whatever it could dash at.
+    const most = Math.min(this.runCap, s.dashSpeed && !beast ? s.dashSpeed * 0.88 : Infinity);
+    const over = clamp01((headOn - most) / Math.max(1, most * RUN.overrun));
     if (dt > 0) this._bleed = damp(this._bleed, (this._wasPlanar - planar) / dt, 0.04, dt);
     this._wasPlanar = planar;
     this._steadyT = over <= 0 && Math.abs(this._bleed) < CARRIED.steady ? this._steadyT + dt : 0;
@@ -1450,24 +1586,24 @@ export class Animator {
       this._carriedT = slow ? this._carriedT - dt : Math.max(this._carriedT - dt, 1e-3);
     }
     this.sideDeep = damp(
-      this.sideDeep, clamp01((Math.abs(localVel.x) - full) / Math.max(4, dash - full)), 0.05, dt,
+      this.sideDeep, clamp01((Math.abs(sideOn) - full) / Math.max(4, dash - full)), 0.05, dt,
     );
     const carried = this._carriedT > 0 && planar > 1 ? 1 / planar : 0;
     const along = (v) => smoothstep(0.35, 0.8, v * carried);
-    const want = Math.max(sideways, along(Math.abs(localVel.x))) * s.grounded;
+    const want = Math.max(sideways, along(Math.abs(sideOn))) * s.grounded;
     this.slide = damp(
       this.slide, want,
       want > this.slide ? SLIDE.riseHalfLife : SLIDE.fallHalfLife, dt,
     );
     // Which way the legs plant: into the direction of travel. Only the
     // skate asks, and the skate always has a side.
-    this.slideDir = Math.abs(localVel.x) > 0.05
-      ? Math.sign(localVel.x)
+    this.slideDir = Math.abs(sideOn) > 0.05
+      ? Math.sign(sideOn)
       : (this.slideDir || 1);
 
     // And the retreat, on its own channel. No direction to it: backwards is
     // backwards, which is the whole reason it could not share the skate.
-    const braceWant = Math.max(backing, along(-localVel.z)) * s.grounded;
+    const braceWant = Math.max(backing, along(-headOn)) * s.grounded;
     this.brace = damp(
       this.brace, braceWant,
       braceWant > this.brace ? RETREAT.riseHalfLife : RETREAT.fallHalfLife, dt,
@@ -1487,7 +1623,12 @@ export class Animator {
     // Or most of the way to a dash, if its legs are good for more than its
     // engines are: a dash is carried, however long the legs. Nothing that
     // ships gets past 0.84 of its own dash by running. `over` is up there.
-    const glideWant = Math.max(over, along(localVel.z)) * s.grounded;
+    //
+    // One or the other. Something light enough settles at a speed that is only
+    // just past what its legs can do, and there it stayed, a third of the way
+    // from one to the other: taking steps, on feet that slid.
+    this._past = over > (this._past ? 0.1 : 0.5);
+    const glideWant = Math.max(this._past ? 1 : 0, along(headOn)) * s.grounded;
     this.glide = damp(
       this.glide, glideWant,
       glideWant > this.glide ? RUN.riseHalfLife : RUN.fallHalfLife, dt,
@@ -1503,7 +1644,7 @@ export class Animator {
       switch (gait) {
         case 'hop': this._hop(s, dt); break;
         case 'walk': this._walk(s, dt); break;
-        case 'multileg': this._multileg(s, dt); break;
+        case 'multileg': if (beast) this._beast(s, dt); else this._multileg(s, dt); break;
         default: this._hover(s, dt); break;
       }
       // A walker off its feet is not walking, and it is not sitting down
@@ -1523,6 +1664,10 @@ export class Animator {
     this._links();
     this._recoil(s);
     this._commit(dt);
+    // As it will be seen: how it leans, on top of how it is flying. Going
+    // sideways the second of those is a bank of eleven degrees, and the leg on
+    // the low side of it was half a metre further down than it was taken for.
+    this._tilt.copy(s.bodyQ).multiply(this.carriage);
     this._settle(s, dt, { floating, striding, load, drop, bounce, apart });
   }
 
@@ -1556,10 +1701,16 @@ export class Animator {
     const sure = this._reachT > 0 ? 0 : this.loose * s.grounded;
     const on = this._reachT > 0 ? 1 : s.grounded;
     this.footing = floating || on <= 0.01 ? 0 : this._lowestFoot();
-    const down = this.footing * on;
+    // An animal is not let down by a foot it is only carrying past.
+    const down = (this.beast ? Math.min(this.footing, Math.max(this.gaits.floor, this.footing * (1 - clamp01(this.gaitFreq * 2))))
+      : this.footing) * on;
     const going = striding ? clamp01(this.gaitFreq * 2) * (1 - this.loose) : 0;
     if (load > this._wasLoad + 0.2 && !this._reachT) sink.kick(-3.2 * load * Math.sqrt(this.legReach));
     this._wasLoad = load;
+    // What stepping takes over the spring gives up in the same frame. It had
+    // it for a tenth of a second longer, and the machine was put down twice.
+    sink.x += down * (going - this._going);
+    this._going = going;
     const at = -(down * (1 - going) + drop);
     sink.to(at, lerp(24 * this.heft, 58, sure), lerp(0.66, 1, sure), dt);
     const give = on > 0.95 ? this.legReach * (0.03 + 0.25 * load) : Infinity;
@@ -1807,7 +1958,7 @@ export class Animator {
     // No waist to give it to: some of what the chest is doing goes here.
     const c = this._chest;
     const share = this.spines.length ? 0 : 0.4 * DEG;
-    this.yaw = this.bodyTwist + hips + this.cutSpin + c.yaw.x * share;
+    this.yaw = this.bodyTwist + this.veer + hips + this.cutSpin + c.yaw.x * share;
     _euler.set(
       this.bodyLean.x + c.pitch.x * share + Math.sin(t * 0.97 + 2) * 0.018 * still,
       this.yaw,
@@ -1860,10 +2011,18 @@ export class Animator {
    * where it is being sent (`target`), whose foot has yet to be levelled.
    */
   _soleHeight(limb, key) {
-    const { chain } = limb;
+    const { chain, backs } = limb;
     let flat = 0;
     _bq.identity();
     _foot.copy(chain[0].pivot);
+    if (backs?.length) {
+      _foot.copy(backs[0].pivot);
+      backs.forEach((node, i) => {
+        _bq.multiply(node.boneWorldQ).multiply(node[key] ?? _rest).multiply(node.toBone);
+        _step.subVectors((backs[i + 1] ?? chain[0]).pivot, node.pivot).applyQuaternion(_bq);
+        _foot.add(_step);
+      });
+    }
     for (let i = 0; i < chain.length; i++) {
       const node = chain[i];
       if (node.ankle && key === 'target') { flat = limb.soleAt.y - node.pivot.y; break; }
@@ -1871,7 +2030,7 @@ export class Animator {
       _step.subVectors(chain[i + 1]?.pivot ?? limb.soleAt, node.pivot).applyQuaternion(_bq);
       _foot.add(_step);
     }
-    return _foot.applyQuaternion(this.carriage).y + flat - limb.soleAt.y;
+    return _foot.applyQuaternion(key === 'target' ? this.carriage : this._tilt).y + flat - limb.soleAt.y;
   }
 
   /**
@@ -2194,13 +2353,16 @@ export class Animator {
     const probe = { planarSpeed: 1, grounded: 1, walkCap: 8 };
     // Driven by the machine's OWN gait. A four-legger measured through the
     // two-legged pose would be calibrated against a walk it never runs.
-    const pose = this.stats.gait === 'multileg'
+    const pose = this.beast ? (a, b) => this._beast(a, b) : this.stats.gait === 'multileg'
       ? (a, b) => this._multileg(a, b)
       : (a, b) => this._walk(a, b);
     const swept = limbs.flatMap((l) => l.chain);
     const held = swept.map((n) => n.joint.quaternion.clone());
     const wasFreq = this.gaitFreq;
     this.duty = 0.25;
+    this.nextTo = Infinity;
+    this.inLine = false;
+    this.folds = Infinity;
     const wasPhase = this.gaitPhase;
     this.gaitFreq = probe.planarSpeed / (test * 2);
 
@@ -2208,7 +2370,7 @@ export class Animator {
     // previous build would make the swing being driven disagree with the
     // swing being solved for, and the answer would chase its own tail.
     for (const limb of limbs) { limb.lever = limb.reach ?? 1; limb.room = undefined; }
-    if (this.stats.gait === 'multileg') {
+    if (this.stats.gait === 'multileg' && !this.beast) {
       this._fan(pose, probe);
       this.gaitFreq = probe.planarSpeed / (test * 2);
     }
@@ -2238,13 +2400,24 @@ export class Animator {
       limb.lever = travel > 1e-3 && unit > 1e-3 ? travel / unit : (limb.reach ?? 1);
     });
     this.legLever = limbs.reduce((n, l) => n + l.lever, 0) / legs;
-    this.stepMax = 2 * this.legLever * SIN_SWING;
-    if (this.stats.gait === 'multileg') {
+    if (this.beast) {
+      this.nextTo = this._nextTo();
+      this.folds = Math.min(...limbs.map((l) => Animator.foldOf(l)));
+      for (const limb of limbs) limb.shuts = Math.max(0, BEAST.shut - Animator.bentOf(limb));
+    }
+    this.stepMax = 2 * this.legLever * this.sinSwing;
+    if (this.beast) {
+      // As fast as it goes is at the best of its paces, whichever that is.
+      const weight = this.stats.weightClass ?? 0.3;
+      this._opens(1 - smoothstep(...BEAST.stolid, weight), 1 - smoothstep(...BEAST.grounded, weight));
+    } else if (this.stats.gait === 'multileg') {
       const room = this._room();
       this.stepMax = Math.min(this.stepMax, 2 * room);
       for (const limb of limbs) limb.room = room;
     }
-    this.runCap = this.stepMax * legs * RUN.cadence * this.quick * RUN.flight;
+    this.runCap = this.beast
+      ? (this.stepMax * RUN.cadence * this.quick) / (2 * BEAST.duty.least)
+      : this.stepMax * legs * RUN.cadence * this.quick * RUN.flight;
     if (this.stats.gait === 'walk') this._crouches();
 
     swept.forEach((n, i) => {
@@ -2340,7 +2513,7 @@ export class Animator {
    * constant the slew uses, so the two cannot drift apart.
    */
   _slewPull(dt) {
-    const slew = clamp01(1 - Math.pow(0.0008, dt * LEG_SLEW * this.quick));
+    const slew = clamp01(1 - Math.pow(0.0008, dt * this.slew * this.quick));
     const lag = TAU * this.gaitFreq * (dt / Math.max(1e-4, slew));
     return Math.min(RUN.maxDrive, Math.sqrt(1 + lag * lag));
   }
@@ -2356,7 +2529,7 @@ export class Animator {
    */
   _swingFor(limb, perStep) {
     const lever = Math.max(0.2, limb.lever ?? limb.reach ?? 1);
-    const most = Math.min(SIN_SWING, (limb.room ?? Infinity) / lever);
+    const most = Math.min(this.sinSwing, (limb.room ?? Infinity) / lever);
     return Math.asin(clamp(perStep * this.duty * 4 / (2 * lever), 0, most));
   }
 
@@ -2395,6 +2568,49 @@ export class Animator {
         }
       }
     }
+  }
+
+  /**
+   * How far shut a knee is as it was built, in degrees. One set up over its own
+   * hip like a spider's is most of the way there, and folding it as far as a
+   * straight one put the shin through the thigh and out of the other side.
+   */
+  static bentOf({ chain, soleAt }) {
+    const [hip, knee] = chain;
+    if (!knee || knee.ankle) return 0;
+    const foot = chain.find((n) => n.ankle)?.pivot ?? soleAt;
+    return _upper.subVectors(knee.pivot, hip.pivot).angleTo(_lower.subVectors(foot, knee.pivot)) / DEG;
+  }
+
+  /**
+   * How far a body can come down on a leg before the leg will not fold any
+   * further. A long shin under a short thigh hardly folds at all, and one
+   * asked to do it anyway put its foot out in front of the machine's face.
+   */
+  static foldOf({ chain, soleAt }) {
+    const [hip, knee] = chain;
+    if (!knee || knee.ankle) return Infinity;
+    const foot = chain.find((n) => n.ankle)?.pivot ?? soleAt;
+    const least = leastOf(hip.pivot.distanceTo(knee.pivot), knee.pivot.distanceTo(foot));
+    return Math.max(0, hip.pivot.y - foot.y - Math.sqrt(Math.max(0, least ** 2 - (hip.pivot.x - foot.x) ** 2)));
+  }
+
+  /** How far it is from one foot to the next one behind it, near enough in line. */
+  _nextTo() {
+    let least = Infinity;
+    for (const side of [1, -1]) {
+      const row = this.rig.limbs.filter((l) => l.root.side === side).sort((a, b) => b.soleAt.z - a.soleAt.z);
+      for (let i = 1; i < row.length; i++) {
+        const { x, z } = _v.subVectors(row[i - 1].soleAt, row[i].soleAt);
+        const [across, more] = BEAST.abreast;
+        const by = Math.abs(x) > this.legReach * across;
+        // Two side by side are not one behind the other.
+        if (by && z < this.legReach * across) continue;
+        const far = z * (by ? more : 1);
+        if (far < least) { least = far; this.inLine = !by; }
+      }
+    }
+    return least;
   }
 
   /** Half of the longest step that keeps every foot off the next one along. */
@@ -2724,6 +2940,292 @@ export class Animator {
   }
 
   /**
+   * What the feet of an animal do to the rest of it as they come down.
+   *
+   * It goes down at the end that has just landed and over to that side, and a
+   * heavy one is jarred by every one of them. Worked out from where the feet
+   * are and not from the clock, so it is right at any pace and for as many
+   * legs as there are.
+   */
+  _weigh(dt, weight, down) {
+    const { limbs } = this.rig;
+    const { gaits, trot, gallop } = this;
+    let fore = 0;
+    let aft = 0;
+    let side = 0;
+    let jar = 0;
+    let ends = 0;
+    let flex = 0;
+    let sway = 0;
+    for (const limb of limbs) {
+      const p = this._phaseFor(limb.root, limb.phaseOffset);
+      const w = weightAt(p, this.duty);
+      fore += w * (1 - limb.rear);
+      aft += w * limb.rear;
+      ends += limb.rear;
+      side += w * limb.root.side;
+      jar += jarAt(p, this.duty);
+      const gone = Animator.strideAt(p, this.duty) * limb.rear;
+      flex += gone;
+      sway += gone * limb.root.side;
+    }
+    fore /= Math.max(1, limbs.length - ends);
+    aft /= Math.max(1, ends);
+    const going = clamp01(this.gaitFreq * 1.4) * down;
+    const by = (set) => lerp(
+      lerp(lerp(...set.walk, weight), lerp(...set.trot, weight), trot), set.gallop, gallop,
+    );
+    // As late as the legs are, or the body has gone by the time they get there.
+    const slew = clamp01(1 - Math.pow(0.0008, dt * this.slew * this.quick));
+    const to = (key, x) => { gaits[key] += (x * going - gaits[key]) * slew; };
+    to('fore', fore);
+    to('pitch', (fore - aft) * by(BEAST.pitch) * DEG);
+    to('roll', -(side / limbs.length) * 2 * by(BEAST.roll) * DEG);
+    to('jar', jar);
+    to('flex', flex / Math.max(1, ends));
+    to('sway', sway / Math.max(1, ends));
+    to('borne', clamp01(Math.max(fore, aft)));
+  }
+
+  /** Turns its body into the way it is going, and leaves its head and its guns. */
+  _veers(speed, weight, down, dt) {
+    const { free, aimed, about, half } = BEAST.veer;
+    let to = 0;
+    if (speed > 1.5) {
+      to = Math.atan2(this.localVel.x, this.localVel.z);
+      if (Math.abs(to) > about * DEG) to -= Math.sign(to) * Math.PI;
+      const most = lerp(free, aimed, this.aimBlend) * DEG;
+      to = clamp(to, -most, most) * smoothstep(1.5, 6, speed) * down;
+    }
+    this.veer = damp(this.veer, to, lerp(...half, weight), dt);
+  }
+
+  /**
+   * One foot of an animal, at the height it ought to be off the floor its leg
+   * was drawn on: folded up to it, or stretched down to it.
+   *
+   * In the plane the leg is in, whichever that is. A mammoth's bends fore and
+   * aft and a BEHEMOTH's goes out sideways and then down, and folding that one
+   * like the other left its foot where it was and twisted its knee.
+   *
+   * And where on the floor. Swung from the hip and left at that, a foot goes by
+   * angles, and what those came to depended on how the leg was built and which
+   * way it was being taken. A foot that is down is down.
+   *
+   * @param {number} to how high
+   * @param {THREE.Vector2} off and how far from where it was built to stand
+   * @param {object} by how much of it: `much` of all of it, `down` if down is
+   *   the way it has to go, and `hold` of where on the floor
+   */
+  _stands(limb, to, off, { much, down, hold }) {
+    const { chain, backs } = limb;
+    const [hip, knee] = chain;
+    if (!knee || knee.ankle) return;
+    // Where the hip, the knee and the foot are.
+    const back = _backQ.identity();
+    const from = _hipAt.copy((backs[0] ?? hip).pivot);
+    backs.forEach((node, i) => {
+      back.multiply(node.boneWorldQ).multiply(node.target).multiply(node.toBone);
+      from.add(_step.subVectors((backs[i + 1] ?? hip).pivot, node.pivot).applyQuaternion(back));
+    });
+    const thigh = _thighQ.copy(back).multiply(hip.boneWorldQ).multiply(hip.target).multiply(hip.toBone);
+    const upper = _upper.subVectors(knee.pivot, hip.pivot).applyQuaternion(thigh);
+    const lower = _lower.set(0, 0, 0);
+    let stood = limb.soleAt;
+    _bq.copy(thigh);
+    for (let i = 1; i < chain.length; i++) {
+      const node = chain[i];
+      if (node.ankle) { stood = node.pivot; break; }
+      _bq.multiply(node.boneWorldQ).multiply(node.target).multiply(node.toBone);
+      lower.add(_step.subVectors(chain[i + 1]?.pivot ?? limb.soleAt, node.pivot).applyQuaternion(_bq));
+    }
+    // Where it is, as the floor sees it, and where it ought to be.
+    const goal = _goal.copy(from).add(upper).add(lower).applyQuaternion(this._floorQ);
+    const gap = stood.y + to - goal.y;
+    goal.y += gap * (gap > 0 ? much : much * down);
+    goal.y = lerp(goal.y, Math.min(goal.y, stood.y + to + BEAST.tucked * this.legReach), much);
+    goal.x = lerp(goal.x, stood.x + off.x, hold * much);
+    goal.z = lerp(goal.z, stood.z + off.y, hold * much);
+
+    const a = upper.length();
+    const b = lower.length();
+    if (a < 0.05 || b < 0.05) return;
+    // Nearer to the hip than the leg can fold, it goes round instead of under:
+    // out to the side it is on, as far as it has to.
+    const over = _step.copy(from).applyQuaternion(this._floorQ);
+    const least = leastOf(a, b);
+    const short = least * least - (goal.y - over.y) ** 2;
+    if (short > 0) {
+      const side = limb.root.side || 1;
+      const x = goal.x - over.x;
+      const z = goal.z - over.z;
+      const wide = Math.sqrt(short);
+      const lack = clamp01(1 - Math.hypot(x, z) / wide);
+      const at = x + side * wide * smoothstep(0, 0.5, lack) * 0.5;
+      const far = Math.max(1e-3, Math.hypot(at, z));
+      if (lack > 0) { goal.x = over.x + (at / far) * wide; goal.z = over.z + (z / far) * wide; }
+    }
+
+    // How far shut the knee has to be for it to be there.
+    const want = goal.applyQuaternion(_tq.copy(this._floorQ).invert()).sub(from);
+    const long = Math.min(want.length(), (a + b) * 0.995);
+    const was = Math.acos(clamp(upper.dot(lower) / (a * b), -1, 1));
+    const will = Math.acos(clamp((long * long - a * a - b * b) / (2 * a * b), -1, 1));
+    // About whatever it is bent round already; near enough straight, the way
+    // it was built to go.
+    const axis = _paxis.crossVectors(upper, lower).divideScalar(a * b);
+    const straight = 1 - smoothstep(0.1, 0.25, axis.length());
+    if (straight > 0) axis.lerp(_rate.copy(BODY_X).multiplyScalar(limb.fold), straight);
+    if (axis.lengthSq() < 1e-6) return;
+    axis.normalize();
+    _q.setFromAxisAngle(axis, will - was);
+    lower.applyQuaternion(_q);
+    // The knee turns in the thigh's own frame, and the hip in the back's.
+    _q2.copy(thigh).invert().multiply(_q).multiply(thigh);
+    knee.target.premultiply(_q2.premultiply(knee.toBone).multiply(knee.boneWorldQ));
+    _q.setFromUnitVectors(upper.add(lower).normalize(), want.normalize());
+    _q2.copy(back).invert().multiply(_q).multiply(back);
+    hip.target.premultiply(_q2.premultiply(hip.toBone).multiply(hip.boneWorldQ));
+    limitQuat(hip.target, hip.part, 0, hip);
+    limitQuat(knee.target, knee.part, 0, knee);
+  }
+
+  /**
+   * How a back bends: up in the middle as the hind legs come through under it
+   * and hollow as they push off, and round into whichever way it is turning.
+   */
+  _arch(s, dt, carried) {
+    const { flow, gaits, trot, gallop } = this;
+    const by = (set) => lerp(lerp(set.walk, set.trot, trot), set.gallop, gallop);
+    const on = 1 - carried;
+    // Long and flat going up, and drawn in again to come down.
+    const up = clamp01(flow.rise + flow.forward * 0.8);
+    const loose = this.air * (10 * up - 9 * clamp01(flow.fall + flow.land) * (1 - up)) + 8 * carried * (1 - this.air);
+    const [rate, most] = BEAST.bend;
+    const round = clamp(-this.spin.y * rate, -most, most) * clamp01(s.planarSpeed / 4);
+    const share = 1 / this.backs.length;
+    for (const node of this.backs) {
+      node.arched = (gaits.flex * by(BEAST.flex) * on * (1 - this.air) + loose) * share;
+      node.bent = (gaits.sway * by(BEAST.sway) * on + round) * share;
+      if (s.velocity) this._custom(node, s, dt);
+      else node.target.identity();
+    }
+  }
+
+  /**
+   * An animal's legs. See Beast.js.
+   *
+   * They swing under the body, fore and aft, and what they are folded up by on
+   * the way through is what keeps the foot off the floor. A leg going over a
+   * planted foot is a stilt, up and over, and the other feet are left in the
+   * air by it: so every one that is lower than the body is being carried at
+   * folds, straight up, until it is not.
+   */
+  _beast(s, dt) {
+    const { trot, gallop, duty, gaits } = this;
+    const perStep = this._perStep(s);
+    const pull = this._slewPull(dt);
+    const weight = clamp01(this.stats.weightClass ?? 0.3);
+    const idle = 1 - clamp01(this.gaitFreq * 1.6);
+    const open = Math.max(clamp01((perStep * duty * 4) / Math.max(0.1, this.stepMax)), this.turning * 0.6);
+    const by = (set) => lerp(lerp(set.walk, set.trot, trot), set.gallop, gallop);
+    const tuck = by(BEAST.knee) * lerp(1, 0.72, weight) * lerp(0.55, 1, open);
+    const raise = by(BEAST.raise) * lerp(1, 0.5, weight) * open;
+    const clear = by(BEAST.clear) * lerp(0.5, 1, open) * (1 - idle);
+    const carried = Math.max(this.glide, this.slide, this.brace);
+    const shift = Math.sin(this.time * 1.1);
+    /*
+     * How far down on its legs the body is carried: by as much as they rise
+     * and fall, or most of it, and down again onto each foot as it lands.
+     */
+    const swept = this.legReach * (1 - Math.cos(
+      Math.asin(clamp(perStep * duty * 2 / Math.max(0.2, this.legLever ?? 1), 0, this.sinSwing)) * this.hipGain,
+    ));
+    const floor = (swept * lerp(...BEAST.even, weight)
+      + this.legReach * (lerp(BEAST.crouch.walk, BEAST.crouch.gallop, gallop)
+        + gaits.jar * lerp(...BEAST.dip, weight) * (1 - gallop)
+        + (gaits.borne - 0.5) * by(BEAST.spring))) * (1 - idle);
+    gaits.floor = clamp(floor, 0, this.folds);
+
+    if (this.backs.length) this._arch(s, dt, carried);
+    // How the body lies on the floor, whichever way round it is facing.
+    this._floorQ.copy(this.carriage);
+    if (s.bodyQ) {
+      const nose = _dir.copy(BODY_Z).applyQuaternion(s.bodyQ);
+      this._floorQ.premultiply(s.bodyQ)
+        .premultiply(_tq.setFromAxisAngle(BODY_Y, -this.yaw - Math.atan2(nose.x, nose.z)));
+    }
+
+    const passes = this.inLine
+      ? smoothstep(0.75, 1.3, Math.min(perStep * duty * 4, this.stepMax) / this.nextTo) : 0;
+    for (const limb of this.rig.limbs) {
+      const amp = this._swingFor(limb, perStep);
+      const mirror = limb.root.part.invert ? -1 : 1;
+      const { rear, backs } = limb;
+      // What the back is doing for it is that much less for the hip to do.
+      const lent = backs.reduce((n, b) => n + b.arched * Animator.gainOf(b), 0) * DEG;
+      // Standing about, no two of them are quite square to one another.
+      const stood = idle * (limb.root.side * (rear < 0.5 ? 1 : -1) * 5 + shift * 0.8);
+
+      limb.chain.forEach((node, i) => {
+        if (node.ankle) { node.target.identity(); return; }
+        const g = Animator.gainOf(node);
+        const p = this._phaseFor(node, limb.phaseOffset);
+        const up = tuckAt(p, duty) * (1 - idle);
+        let swing = 0;
+        let bend;
+        if (i === 0) {
+          swing = (Animator.strideAt(p, duty) * amp * pull - (lent * this.travel.y) / Math.max(0.2, g)) * mirror;
+          bend = -(tuck * 0.5 * limb.fold + raise) * up + stood;
+        } else {
+          bend = Math.min(tuck, limb.shuts ?? tuck) * (i === 1 ? 1 : 0.7) * up * node.flex;
+        }
+        _q.setFromAxisAngle(this._strideAxis(node), swing * g);
+        _q.multiply(_q2.setFromAxisAngle(node.axisStride, bend * DEG * pull * mirror * g));
+        if (i === 0 && this.turning > 0.01) this._pivots(limb, node, Animator.strideAt(p, duty), _q);
+        if (carried > 0.01) {
+          // Off its feet and going along on its engines: front ones out ahead
+          // of it, back ones behind.
+          const { front, back } = LEAP.skate;
+          const to = (n) => lerp(front[n], back[n], this.travel.y < 0 ? 1 - rear : rear);
+          const wave = Math.sin(this.time * 5 + limb.index * 1.7) * 4;
+          const along = i === 0 ? to(0) + wave : to(1) * node.flex * (this.travel.y < 0 ? -1 : 1);
+          const over = (i === 0 ? STREAM.across : STREAM.knee) * (1 - clamp01(-this.travel.x * limb.root.side));
+          _q2.setFromAxisAngle(
+            this._strideAxis(node), lerp(along, over, Math.abs(this.travel.x)) * mirror * DEG * g,
+          );
+          _q.slerp(_q2, carried);
+        }
+        node.target.copy(limitQuat(_q, node.part, 0, node));
+      });
+
+      const p = this._phaseFor(limb.root, limb.phaseOffset);
+      const up = aloftAt(p, duty);
+      const to = gaits.floor + (up > 0 ? clear * this.legReach * Math.sin(Math.PI * up) : 0);
+      if (carried > 0.99) continue;
+      const g = smoothstep(0, 0.4, Animator.gainOf(limb.root));
+      // As far from where it was built to stand as the floor has taken it.
+      const lever = Math.max(0.2, limb.lever ?? limb.reach ?? 1);
+      const gone = Animator.strideAt(p, duty) * (1 - idle);
+      const along = -gone * lever * Math.sin(amp);
+      // And by as much as the machine has gone round, over or behind it.
+      const most = 0.3 * this.legReach / Math.max(0.5, Math.hypot(limb.soleAt.x, limb.soleAt.z));
+      const round = clamp((this.spin.y * gone * duty) / Math.max(0.4, this.gaitFreq), -most, most);
+      // The back ones go by outside of the front ones, if they go by at all.
+      const wide = rear > 0.5 ? limb.root.side * BEAST.round * this.legReach * passes : 0;
+      _t2.set(
+        this.travel.x * along - round * limb.soleAt.z + wide * this.travel.y,
+        this.travel.y * along + round * limb.soleAt.x - wide * this.travel.x,
+      );
+      this._stands(limb, to, _t2, {
+        much: 1 - carried,
+        down: clamp01(weightAt(p, duty) * 3) * (1 - idle) * g,
+        hold: (1 - idle) * g * (1 - this.turning) * (s.velocity ? 1 : 0),
+      });
+    }
+  }
+
+  /**
    * Update the pendulum a hanging limb swings on.
    *
    * Two forces, both read off the body's own motion: legs are thrown back
@@ -2760,6 +3262,9 @@ export class Animator {
       for (const limb of this.rig.limbs) limb.chain.forEach((node, i) => this._hang(limb, node, i, much));
     } else this._floatCurl(s, dt, much);
   }
+
+  /** Where in the cycle a foot lands, for anything that wants to hear it. */
+  get footfall() { return this.beast ? 1 - this.duty : FOOTFALL; }
 
   /** Part or all of the way from what a joint was doing to this. */
   _blend(node, q, much, room) {
@@ -2941,9 +3446,17 @@ export class Animator {
     let yaw = pose.yaw * up * (1 - guard * 0.7) + idle * (6 + 6 * guard);
     let roll = pose.roll * up * this.sideWay;
     // Running: against the hips, and down onto each foot as it lands.
-    if (!this.strideWaist) yaw += Math.sin(beat) * 15 * g;
-    pitch += (5 * this.running - Math.cos(beat * 2) * 2.4) * g;
-    roll += Math.sin(beat) * 3 * g;
+    if (this.beast) {
+      // What is on top of an animal rides it: it stays level while the back
+      // goes up and down under it.
+      const ridden = this.spines.length ? 0.6 / DEG : 0;
+      pitch -= this.gaits.pitch * ridden;
+      roll += this.gaits.roll * ridden;
+    } else {
+      if (!this.strideWaist) yaw += Math.sin(beat) * 15 * g;
+      pitch += (5 * this.running - Math.cos(beat * 2) * 2.4) * g;
+      roll += Math.sin(beat) * 3 * g;
+    }
     // The side with the gun in it goes forward.
     yaw -= this._gunSide() * 17 * guard * (1 - this.cut);
     // Late to a push, early to a turn. Not by much: this is the other way to
@@ -3161,6 +3674,8 @@ export class Animator {
         look.x += Math.sin(this.time * (0.9 + i * 0.13) + i * 2.1) * 0.1;
         look.y += Math.sin(this.time * (1.2 + i * 0.17) + i * 1.3) * 0.09;
       }
+      // Down with the front feet, as they take the weight.
+      if (this.beast) look.y += (0.45 - this.gaits.fore) * NOD * clamp01(this.gaitFreq);
       look.applyQuaternion(_bq).normalize();
     }
 
@@ -3184,62 +3699,68 @@ export class Animator {
   }
 
   _customs(s, dt) {
-    for (const node of this.rig.customBones) {
-      const c = node.part.custom ?? {};
-      const axis = this._axisOf(node, c.axis);
-      const drive = this._customDrive(c, s);
-      const gain = Animator.gainOf(node);
+    for (const node of this.rig.customBones) if (!node.isBack) this._custom(node, s, dt);
+  }
 
-      if ((c.wave ?? 'sine') === 'saw' && !c.bounded) {
-        // A continuous turn: the drive scales the SPEED, not the angle, so
-        // easing off does not snap the joint back to where it started.
-        const rate = c.source === 'roll' ? this._rolling(node, c.axis, axis, s, dt) : drive;
-        node.spinPhase = (node.spinPhase ?? c.phase ?? 0)
-          + (c.freq ?? 1) * rate * gain * dt;
-        _q.setFromAxisAngle(axis, node.spinPhase * TAU + (c.offset ?? 0) * DEG);
-        node.target.copy(_q);          // no joint limit: it is a rotation
-        continue;
-      }
+  _custom(node, s, dt) {
+    const c = node.part.custom ?? {};
+    const axis = this._axisOf(node, c.axis);
+    const drive = this._customDrive(c, s);
+    const gain = Animator.gainOf(node);
 
-      // "Stride" locks the wave to the walk cycle instead of a free clock,
-      // which is what a waist has to do: twist in time with the footfalls.
-      const base = c.source === 'stride'
-        ? this._phaseFor(node) * (c.freq ?? 1) + (c.phase ?? 0)
-        : this.time * (c.freq ?? 1) + (c.phase ?? 0);
-
-      /**
-       * A second wave, laid over the first.
-       *
-       * One wave is either slow and wide or quick and small; it cannot be
-       * both, so "sways heavily while trembling" was not expressible at
-       * all. Zero amplitude costs nothing, which is the default.
-       */
-      let swing = waveAt(c.wave, base) * (c.amp ?? 20);
-      if (c.amp2) {
-        const t2 = c.source === 'stride'
-          ? this._phaseFor(node) * (c.freq2 ?? 4) + (c.phase ?? 0)
-          : this.time * (c.freq2 ?? 4) + (c.phase ?? 0);
-        swing += waveAt(c.wave2 ?? 'sine', t2) * c.amp2;
-      }
-
-      // The resting angle itself can move with the drive: a waist that
-      // leans forward the faster you go, rather than only twisting harder.
-      const rest = (c.offset ?? 0) + (c.offsetGain ?? 0) * drive * (c.amp ?? 20);
-      const angle = (rest + swing * drive * gain) * DEG;
-      _q.setFromAxisAngle(axis, limitAngle(angle, node.part, node.wear));
-      if (node.isWaist) {
-        // The chest's own business, on top of whatever the builder gave it.
-        const c2 = this._chest;
-        const share = (DEG * gain) / this.spines.length;
-        _euler.set(c2.pitch.x * share, c2.yaw.x * share, -c2.roll.x * share, 'YXZ');
-        _tq.copy(node.toBone).multiply(_dq.setFromEuler(_euler)).multiply(node.boneWorldQ);
-        limitQuat(_q.premultiply(_tq), node.part, 0, node);
-      } else if (this._drag(node, gain * node.limp, _dq, THROWN.wind)) {
-        // And anything that is not a waist is a wing or a tail, and hangs.
-        limitQuat(_q.premultiply(_dq), node.part, 0, node);
-      }
-      node.target.copy(_q);
+    if ((c.wave ?? 'sine') === 'saw' && !c.bounded) {
+      // A continuous turn: the drive scales the SPEED, not the angle, so
+      // easing off does not snap the joint back to where it started.
+      const rate = c.source === 'roll' ? this._rolling(node, c.axis, axis, s, dt) : drive;
+      node.spinPhase = (node.spinPhase ?? c.phase ?? 0)
+        + (c.freq ?? 1) * rate * gain * dt;
+      _q.setFromAxisAngle(axis, node.spinPhase * TAU + (c.offset ?? 0) * DEG);
+      node.target.copy(_q);          // no joint limit: it is a rotation
+      return;
     }
+
+    // "Stride" locks the wave to the walk cycle instead of a free clock,
+    // which is what a waist has to do: twist in time with the footfalls.
+    const base = c.source === 'stride'
+      ? this._phaseFor(node) * (c.freq ?? 1) + (c.phase ?? 0)
+      : this.time * (c.freq ?? 1) + (c.phase ?? 0);
+
+    /**
+     * A second wave, laid over the first.
+     *
+     * One wave is either slow and wide or quick and small; it cannot be
+     * both, so "sways heavily while trembling" was not expressible at
+     * all. Zero amplitude costs nothing, which is the default.
+     */
+    let swing = waveAt(c.wave, base) * (c.amp ?? 20);
+    if (c.amp2) {
+      const t2 = c.source === 'stride'
+        ? this._phaseFor(node) * (c.freq2 ?? 4) + (c.phase ?? 0)
+        : this.time * (c.freq2 ?? 4) + (c.phase ?? 0);
+      swing += waveAt(c.wave2 ?? 'sine', t2) * c.amp2;
+    }
+
+    // The resting angle itself can move with the drive: a waist that
+    // leans forward the faster you go, rather than only twisting harder.
+    const rest = (c.offset ?? 0) + (c.offsetGain ?? 0) * drive * (c.amp ?? 20);
+    const angle = (rest + swing * drive * gain) * DEG;
+    _q.setFromAxisAngle(axis, limitAngle(angle, node.part, node.wear));
+    if (node.isWaist) {
+      // The chest's own business, on top of whatever the builder gave it.
+      const c2 = this._chest;
+      const share = (DEG * gain) / this.spines.length;
+      _euler.set(c2.pitch.x * share, c2.yaw.x * share, -c2.roll.x * share, 'YXZ');
+      _tq.copy(node.toBone).multiply(_dq.setFromEuler(_euler)).multiply(node.boneWorldQ);
+      limitQuat(_q.premultiply(_tq), node.part, 0, node);
+    } else if (node.isBack) {
+      _q.multiply(_q2.setFromAxisAngle(node.axisPitch, node.arched * DEG * gain));
+      _q.multiply(_q2.setFromAxisAngle(node.axisUp, node.bent * DEG * gain));
+      limitQuat(_q, node.part, 0, node);
+    } else if (this._drag(node, gain * node.limp, _dq, THROWN.wind)) {
+      // And anything that is not a waist is a wing or a tail, and hangs.
+      limitQuat(_q.premultiply(_dq), node.part, 0, node);
+    }
+    node.target.copy(_q);
   }
 
   /**
@@ -3637,7 +4158,7 @@ export class Animator {
   _commit(dt) {
     const walk = clamp01(this.gaitFreq / 2.2) * (1 - this.loose);
     const still = clamp01(1 - Math.pow(0.0008, dt));
-    const stepping = clamp01(1 - Math.pow(0.0008, dt * LEG_SLEW * this.quick));
+    const stepping = clamp01(1 - Math.pow(0.0008, dt * this.slew * this.quick));
     for (const node of this.rig.joints) {
       if (node.ankle) continue;
       const { part } = node;
@@ -3649,9 +4170,9 @@ export class Animator {
       // is a feedback loop with a frame of lag in it, which is a shake.
       const pose = node.poseQ ?? (node.poseQ = node.joint.quaternion.clone());
       const spins = type === 'custom' && part.custom?.wave === 'saw' && !part.custom.bounded;
-      if (part.follow?.ease || spins || type === 'weapon' || part.link?.to
+      if (part.follow?.ease || spins || node.isBack || type === 'weapon' || part.link?.to
         || (type === 'leg' && this.loose < 0.5)) {
-        pose.slerp(node.target, Animator.followOf(node, dt, type === 'leg' ? stepping : still));
+        pose.slerp(node.target, Animator.followOf(node, dt, type === 'leg' || node.isBack ? stepping : still));
         node.vel.set(0, 0, 0);
       } else {
         const deep = (type === 'leg' ? node.chainIndex : node.chainDepth) > 0;
@@ -3699,6 +4220,9 @@ export class Animator {
   _level(limb, read, toe, out) {
     const tip = limb.chain[limb.chain.length - 1];
     _aq.setFromAxisAngle(BODY_Y, -this.yaw).multiply(this.carriage);
+    for (const node of limb.backs ?? []) {
+      _aq.multiply(node.boneWorldQ).multiply(read(node)).multiply(node.toBone);
+    }
     for (const node of limb.chain) {
       if (node === tip) break;
       _aq.multiply(node.boneWorldQ).multiply(read(node)).multiply(node.toBone);
@@ -3716,7 +4240,12 @@ export class Animator {
     // comes down in front.
     const p = this._phaseFor(limb.root, limb.phaseOffset);
     const going = clamp01(this.gaitFreq) * (1 - this.loose);
-    const toe = going * lerp(0.4, 1, this.running) * (
+    const up = this.beast ? aloftAt(p, this.duty) : 0;
+    const toe = this.beast ? going * lerp(0.6, 1, this.gallop) * (
+      up < 0 ? 30 * smoothstep(0.4, 1, ((p + 0.5) % 1 - 0.5) / this.duty)
+        : 30 + 34 * Math.sin(Math.PI * clamp01(up / 0.7)) - 42 * smoothstep(0.45, 0.85, up)
+          + 12 * smoothstep(0.85, 1, up)
+    ) : going * lerp(0.4, 1, this.running) * (
       38 * smoothstep(0.04, 0.2, p) * (1 - smoothstep(0.28, 0.52, p))
       - 15 * smoothstep(0.52, 0.64, p) * (1 - smoothstep(0.68, 0.76, p)));
     this._level(limb, (n) => n.poseQ ?? _rest, toe * DEG, _q);

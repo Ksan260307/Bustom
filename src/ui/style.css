@@ -1721,13 +1721,13 @@ button:disabled:hover { background: rgba(255, 255, 255, 0.045); border-color: va
 }
 
 /* The catalogue: the same window, with what there is down the left of it. */
-#catalogue .shelfbox { width: min(1180px, 96%); height: min(820px, 92%); }
-#catalogue .shelftop { gap: 14px; justify-content: flex-start; }
-#catalogue .drafthead { flex: 0 0 auto; }
+:is(#catalogue, #shelf) .shelfbox { width: min(1180px, 96%); height: min(820px, 92%); }
+:is(#catalogue, #shelf) .shelftop { gap: 14px; justify-content: flex-start; }
+:is(#catalogue, #shelf) .drafthead { flex: 0 0 auto; }
 .cattabs { display: flex; gap: 4px; flex: 0 0 auto; }
 .cattabs button.active { border-color: var(--accent); color: var(--accent); }
-#catalogue .catsearch { flex: 1 1 auto; min-width: 90px; max-width: 340px; padding: 7px 10px; font-size: 12px; }
-#catalogue .shelftop .icon { flex: 0 0 auto; margin-left: auto; }
+:is(#catalogue, #shelf) .catsearch { flex: 1 1 auto; min-width: 90px; max-width: 340px; padding: 7px 10px; font-size: 12px; }
+:is(#catalogue, #shelf) .shelftop .icon { flex: 0 0 auto; margin-left: auto; }
 .catbody { display: flex; flex: 1 1 auto; min-height: 0; }
 .catside {
   display: flex;
@@ -1751,13 +1751,15 @@ button:disabled:hover { background: rgba(255, 255, 255, 0.045); border-color: va
 }
 .cattab.active { border-color: var(--accent); background: rgba(95, 240, 220, 0.12); }
 .cattab:disabled { opacity: 0.35; }
-#catalogue .count, .panel button .count {
+.cathead { margin: 12px 10px 4px; font-size: 9.5px; letter-spacing: 0.14em; color: var(--dim); }
+#shelf .shelfcard b { display: flex; align-items: baseline; gap: 7px; }
+:is(#catalogue, #shelf) .count, .panel button .count {
   margin-left: 7px;
   font-family: var(--mono);
   font-size: 9.5px;
   color: var(--dim);
 }
-#catalogue .count { color: inherit; opacity: 0.7; }
+:is(#catalogue, #shelf) .count { color: inherit; opacity: 0.7; }
 .panel button.primary .count { color: inherit; opacity: 0.75; }
 .shelfhead small { letter-spacing: 0; font-size: 10px; color: var(--dim); }
 .shelfrow.wide { grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); }
@@ -2154,6 +2156,12 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .sortiesource {
   font-size: 9px; letter-spacing: 0.16em; opacity: 0.62; margin-bottom: 2px;
 }
+/* Which of the hundred: by size, or by a word. */
+.sortiefind { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 7px; }
+.sortiesizes { display: flex; gap: 4px; }
+.sortiesizes button { padding: 4px 9px; font-size: 10.5px; }
+.sortiesizes button.active { border-color: var(--accent); color: var(--accent); }
+.sortiefind .catsearch { flex: 1 1 110px; min-width: 90px; padding: 4px 9px; font-size: 11px; }
 .sortiepicker {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
   gap: 5px; max-height: 188px; overflow-y: auto; padding-right: 4px;
@@ -2175,12 +2183,12 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 /* The three numbers a machine is chosen by, on the tile.
 
    The spec panel only ever described the machine that was open on the
-   bench, so comparing eight saved slots and twenty-three presets meant
+   bench, so comparing eight saved slots and a hundred presets meant
    opening them one at a time and remembering. This screen is where the
    choice is made, so this is where they belong.
 
-   The heading spans the whole grid, because it is a heading and not a
-   twenty-fourth machine. */
+   The heading spans the whole grid, because it is a heading and not one
+   more machine. */
 /* Named apart from `.sortiehead`, which is the SCREEN's header and was
    already taken. Two unrelated components under one class name is two sets
    of rules taking turns, and this one was quietly widening the other. */

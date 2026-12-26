@@ -11,7 +11,8 @@ vi.mock('../src/game/Sky.js', async (importOriginal) => ({
 const THREE = await import('three');
 const { installDom, testWorld } = await import('./helpers/dom.js');
 const { EditorScene } = await import('../src/editor/EditorScene.js');
-const { Assembly, PRESETS, PRESET_LIST, computeStats } = await import('../src/core/Assembly.js');
+const { Assembly, computeStats } = await import('../src/core/Assembly.js');
+const { PRESETS, PRESET_LIST } = await import('../src/core/Roster.js');
 const { History } = await import('../src/editor/History.js');
 const {
   commonTemper, isWaist, jointFor, placeOf, setTemper, temperOf, TEMPERS,

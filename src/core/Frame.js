@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { Assembly } from './Assembly.js';
 import { SHAPE } from './Shapes.js';
-import { BONE, CORE_TRAIT } from './constants.js';
-import { armJoint, legJoint, waistJoint } from './Temper.js';
+import { BONE, CORE_TRAIT, SIZE_MAX, SIZE_STEP } from './constants.js';
+import { armJoint, backJoint, legJoint, waistJoint } from './Temper.js';
 
 // ============================================================
 //  What a preset is drawn with.
@@ -59,6 +59,69 @@ const FILLS_ITS_BOX = new Set([
   SHAPE.BOX, SHAPE.BEVEL, SHAPE.HEX, SHAPE.CYLINDER, SHAPE.SPHERE,
 ]);
 
+/** The ones that are the same all the way along, and so can be laid end to end. */
+const RUNS_ON = {
+  [SHAPE.BOX]: [0, 1, 2], [SHAPE.BEVEL]: [0, 1, 2],
+  [SHAPE.HEX]: [1], [SHAPE.CYLINDER]: [1], [SHAPE.CAPSULE]: [1],
+};
+
+/**
+ * What one drawn thing is really made of.
+ *
+ * No block is longer than `SIZE_MAX`, and asking for a longer one got you
+ * that much of it and no word said: every sword, wing and keel on the big
+ * machines was four metres long and hung in the air in the middle of where
+ * it was drawn. Anybody building one by hand lays two end to end. So does
+ * this.
+ *
+ * @param {number[]} size   in metres, scale and all
+ * @param {boolean} [middle] there has to be one ON the middle, not a seam
+ * @returns {{ off: number[], size: number[], shape: string }[]} nearest the
+ *   middle first
+ */
+function laid(size, shape, middle = false) {
+  const one = [{ off: [0, 0, 0], size, shape }];
+  if (size.every((d) => d <= SIZE_MAX + SIZE_STEP / 2)) return one;
+
+  if (shape === SHAPE.OCTA) {
+    // A point at each end, and between the two fattest places what is as wide
+    // as they are. It comes out as a sword does.
+    // Anything only a little too long is let off: it is two blocks more for
+    // a point nobody will miss.
+    const [w, l, d] = size;
+    if (l <= SIZE_MAX * 1.3) return one;
+    const gap = l - SIZE_MAX;
+    const body = laid([w, gap + SIZE_STEP, d], SHAPE.HEX);
+    const tip = (s) => ({ off: [0, (s * gap) / 2, 0], size: [w, SIZE_MAX, d], shape });
+    return [...body, tip(1), tip(-1)];
+  }
+
+  const way = RUNS_ON[shape] ?? [];
+  const n = size.map((d, i) => {
+    const k = way.includes(i) ? Math.ceil((d - SIZE_STEP / 2) / SIZE_MAX) : 1;
+    return middle && k % 2 === 0 ? k + 1 : k;
+  });
+  const out = [];
+  for (let x = 0; x < n[0]; x++) {
+    for (let y = 0; y < n[1]; y++) {
+      for (let z = 0; z < n[2]; z++) {
+        const i = [x, y, z];
+        out.push({
+          off: i.map((k, a) => ((k + 0.5) / n[a] - 0.5) * size[a]),
+          // A little into the next one, or there is daylight between them.
+          size: size.map((d, a) => (n[a] > 1 ? Math.min(SIZE_MAX, d / n[a] + SIZE_STEP) : d)),
+          shape,
+        });
+      }
+    }
+  }
+  const far = ({ off }) => Math.hypot(...off);
+  return out.sort((a, b) => far(a) - far(b));
+}
+
+/** Which way each face of a block looks: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z. */
+const LOOKS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
 /**
  * A machine under construction, laid out where it stands.
  *
@@ -78,6 +141,8 @@ export class Frame {
     if (core !== 1) this.a.setSize(this.core.id, [core, core, core]);
     /** Where each part is, in the machine's frame. */
     this.at = new Map([[this.core.id, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]]);
+    /** What anything too long for one block was made of instead. */
+    this.runs = new Map();
   }
 
   _mount(host, p, q) {
@@ -92,13 +157,19 @@ export class Frame {
   /** It flies. See CORE_TRAITS. */
   fighter() { this.a.setCoreTrait(CORE_TRAIT.FIGHTER); }
 
+  /** It goes on its legs the way an animal does, or the way an insect does. */
+  beast() { this.a.setCoreTrait(CORE_TRAIT.BEAST); }
+
+  insect() { this.a.setCoreTrait(CORE_TRAIT.INSECT); }
+
   _keep(part, p, q) {
     this.at.set(part.id, { p, q });
     return part;
   }
 
   /**
-   * A block.
+   * A block. Or a row of them, if one would not reach: what comes back is the
+   * one in the middle, and a plate put on the end of it goes on the end.
    *
    * @param {object} host  what it is stuck to
    * @param {number[]} at  where its middle goes
@@ -108,15 +179,20 @@ export class Frame {
    * @param {string} label
    * @param {number[]|THREE.Quaternion} [rot] degrees, or a turn
    */
-  block(host, at, size, shape, color, label, rot = null) {
+  block(host, at, size, shape, color, label, rot = null, middle = false) {
     const p = vec(at).multiplyScalar(this.scale);
     const q = !rot ? new THREE.Quaternion()
       : Array.isArray(rot) ? turned(...rot) : rot.clone();
-    return this._keep(
-      this.a.addBlock(host.id, this._mount(host, p, q), color, {
-        size: size.map((d) => d * this.scale), shape, label,
-      }), p, q,
-    );
+    const run = laid(size.map((d) => d * this.scale), shape, middle).map((piece) => {
+      const on = vec(piece.off).applyQuaternion(q).add(p);
+      const part = this.a.addBlock(host.id, this._mount(host, on, q), color, {
+        size: piece.size, shape: piece.shape, label,
+      });
+      this._keep(part, on, q);
+      return { part, off: piece.off };
+    });
+    if (run.length > 1) this.runs.set(run[0].part.id, run);
+    return run[0].part;
   }
 
   /**
@@ -133,7 +209,7 @@ export class Frame {
         + 'Wrap the core in a box-filling shape and put the taper on top of it.',
       );
     }
-    return this.block(this.core, [0, 0, 0], size, shape, color, label);
+    return this.block(this.core, [0, 0, 0], size, shape, color, label, null, true);
   }
 
   /**
@@ -206,6 +282,11 @@ export class Frame {
     }))[0];
   }
 
+  /** The joint a back bends at: whatever is hung off it has the hind legs on. */
+  back(host, at, toward, radius, gain = 1) {
+    return this.limb(host, BONE.CUSTOM, [at, toward], [radius], () => ({ ...backJoint(), gain }))[0];
+  }
+
   neck(host, at, radius = 0.12) {
     return this.limb(host, BONE.FACE, [at, [at[0], at[1] + 1, at[2]]], [radius])[0];
   }
@@ -219,7 +300,13 @@ export class Frame {
 
   /** A plate on one of a block's own faces: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z. */
   plate(host, face, type, size, opts = {}) {
-    return this.a.addEquipOnFace(host.id, face, type, { size, ...opts });
+    // On the end of the row that looks that way, and as near the middle of
+    // that end as there is one.
+    const run = this.runs.get(host.id) ?? [{ part: host, off: [0, 0, 0] }];
+    const out = ({ off }) => off.reduce((n, v, i) => n + v * LOOKS[face][i], 0);
+    const end = Math.max(...run.map(out));
+    const { part } = run.find((r) => out(r) > end - 1e-6);
+    return this.a.addEquipOnFace(part.id, face, type, { size, ...opts });
   }
 
   /**

@@ -3,7 +3,7 @@ import { installDom } from './helpers/dom.js';
 import { VersusScreen } from '../src/ui/Versus.js';
 import { KEYS } from '../src/core/Store.js';
 import { ARENA_ORDER } from '../src/game/Arenas.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { balanceStamp } from '../src/core/constants.js';
 import { LoopbackHub } from '../src/net/Transport.js';
 import { Session, PHASE } from '../src/net/Session.js';

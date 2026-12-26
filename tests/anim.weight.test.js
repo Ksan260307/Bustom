@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { testWorld } from './helpers/dom.js';
-import { PRESETS, computeStats } from '../src/core/Assembly.js';
+import { computeStats } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { Rig } from '../src/core/Rig.js';
 import { Animator } from '../src/anim/Animator.js';
 import { CUTS } from '../src/anim/Poses.js';
@@ -215,9 +216,12 @@ describe('the floor coming up', () => {
       m.step(0.5);
       m.input.hold('up', false);
       let was = null;
-      for (let i = 0; i < 60 * 6 && !(m.body.grounded > 0.5 && was); i++) {
+      for (let i = 0; i < 60 * 6; i++) {
         m.step(DT);
         if (m.body.grounded > 0.5) break;
+        // Touched, and not told yet: the legs are taking it by now, and how
+        // many steps that lasts is a matter of where in a step it came down.
+        if (m.body.velocity.y > -2) continue;
         const hip = m.robot.rig.limbs[0].chain[0].joint.getWorldPosition(new THREE.Vector3());
         const [a, b] = m.soles();
         was = { meet: m.an.meet, hips: m.hips(), ahead: Math.max(a.z, b.z) - hip.z, reach: m.an.legReach };
@@ -250,14 +254,36 @@ describe('going sideways on more legs than two', () => {
       m.input.dash = null;
       let top = 0;
       let carried = 0;
+      let round = 0;
       m.step(0.7, () => {
         top = Math.max(top, ...m.soles().map((f) => f.y));
         carried = Math.max(carried, m.an.slide);
+        round = Math.max(round, m.an.veer * DEG);
       });
-      expect(carried, `${id} is being carried`).toBeGreaterThan(0.8);
+      // An insect is carried. An animal turns and runs that way.
+      if (m.an.beast) expect(round, `${id} turns to go there`).toBeGreaterThan(25);
+      else expect(carried, `${id} is being carried`).toBeGreaterThan(0.8);
       expect(top / m.an.legReach, `${id}, in lengths of its own leg`).toBeLessThan(1);
     }
   });
+});
+
+describe('running on two, whichever way', () => {
+  // Across, the body banks into it, and where the feet were was worked out
+  // without the bank: the low side went a third of a metre into the floor.
+  // What `_settle` allows is three hundredths of a leg, for as long as it is
+  // going over from being carried to stepping.
+  for (const id of ['biped', 'titan', 'boxer']) {
+    it(`${id} keeps its feet on top of the floor`, () => {
+      for (const deg of [0, 45, 90, 135, 180]) {
+        const m = drive(id).step(0.6);
+        let low = 0;
+        m.go(Math.sin(deg / DEG), Math.cos(deg / DEG)).step(1.6)
+          .step(2.4, () => { low = Math.min(low, ...m.soles().map((p) => p.y)); });
+        expect(low, `${id} going ${deg}`).toBeGreaterThan(-0.03 * m.an.legReach);
+      }
+    });
+  }
 });
 
 describe('what a weapon does to whoever is holding it', () => {

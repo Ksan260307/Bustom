@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Projectiles } from '../src/game/Weapons.js';
 import { Gear, ILLS, WHEN, blow } from '../src/game/Gear.js';
 import { Robot, SyntheticInput } from '../src/game/Robot.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { EQUIP, EQUIP_META, SYSTEM_TYPES } from '../src/core/constants.js';
 import {
   LESS, MOD_LABEL, NO_MODS, PLATES, PLATE_GROUPS, WHEN_LABEL, addMods, holdMods, plateLines,

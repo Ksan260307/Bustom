@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { Assembly, assemblyFault, PRESETS, PRESET_LIST } from '../src/core/Assembly.js';
+import { Assembly, assemblyFault } from '../src/core/Assembly.js';
+import { PRESETS, PRESET_LIST } from '../src/core/Roster.js';
 import { BUDGET, EQUIP_META, SIZE_MAX, SIZE_MIN } from '../src/core/constants.js';
 import { STANDARD_COLORS } from '../src/core/Palette.js';
 import { C } from '../src/core/Frame.js';
@@ -87,7 +88,12 @@ describe('every one of them', () => {
       // The ends of it: everything between them is between them.
       for (const scale of [FIT_SIZES[0], FIT_SIZES.at(-1)]) {
         const doc = fitPart(p.id, { scale });
-        expect(doc.usage(), `${p.id} at ${scale}`).toEqual(buildPart(p.id).usage());
+        const { block, voxel: _cells, ...rest } = doc.usage();
+        const { block: drawn, voxel: _drawnCells, ...asDrawn } = buildPart(p.id).usage();
+        expect(rest, `${p.id} at ${scale}`).toEqual(asDrawn);
+        // What comes out longer than a block may be is laid as several.
+        if (scale > 1) expect(block, `${p.id} at ${scale}`).toBeGreaterThanOrEqual(drawn);
+        else expect(block, `${p.id} at ${scale}`).toBe(drawn);
         doc.walk((b) => {
           if (b.kind !== 'block') return;
           for (const v of b.size) expect(v >= SIZE_MIN && v <= SIZE_MAX, `${p.id} at ${scale}: ${v}`).toBe(true);

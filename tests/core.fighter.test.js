@@ -1,9 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { installDom, testWorld } from './helpers/dom.js';
-import {
-  Assembly, PRESETS, computeStats, traitOf,
-} from '../src/core/Assembly.js';
+import { Assembly, computeStats, traitOf } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { CORE_TRAIT, CORE_TRAITS, EQUIP } from '../src/core/constants.js';
 import { encodeShare, decodeShare } from '../src/core/Share.js';
 import { Robot, SyntheticInput } from '../src/game/Robot.js';
@@ -32,7 +31,7 @@ const { History } = await import('../src/editor/History.js');
 
 const DT = 1 / 60;
 const TAU = Math.PI * 2;
-const JETS = ['gnat', 'dart', 'manta', 'wyvern'];
+const JETS = ['gnat', 'wasp', 'dart', 'harrier', 'falcon', 'manta', 'condor', 'wyvern'];
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const fly = (id) => {

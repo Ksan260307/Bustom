@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Random } from '../src/core/Random.js';
 import { Robot } from '../src/game/Robot.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { EQUIP } from '../src/core/constants.js';
 import { Projectiles } from '../src/game/Weapons.js';
 import { testWorld, stripEquips } from './helpers/dom.js';

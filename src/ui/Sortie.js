@@ -1,5 +1,6 @@
 import { h } from './dom.js';
-import { Assembly, computeStats, PRESET_LIST, PRESETS } from '../core/Assembly.js';
+import { Assembly, computeStats } from '../core/Assembly.js';
+import { PRESETS, SIZE_CLASSES } from '../core/Roster.js';
 import { machinePortrait } from './PartSketch.js';
 import {
   DIFFICULTIES, DIFFICULTY_ORDER, SOLO_STAGES, SOLO_WAVES, powerAt,
@@ -7,7 +8,8 @@ import {
 import { ARENAS } from '../game/Arenas.js';
 import { EQUIP_META } from '../core/constants.js';
 import { t, num } from './i18n.js';
-import { SIZE_LABEL } from './Shelf.js';
+import { plainWord } from './Browse.js';
+import { KIND_LABEL, SIZE_LABEL, machinesLike } from './Shelf.js';
 
 // ============================================================
 //  The last screen before a run.
@@ -54,6 +56,17 @@ export class SortieScreen {
     this.portraitEl = h('div', { class: 'sortieportrait' });
     this.machineEl = h('div', { class: 'sortiecol' });
     this.pickerEl = h('div', { class: 'sortiepicker' });
+    /**
+     * Which of the hundred are in the list. A size at a time: all of them at
+     * once is fifteen rows of tiles in a window that shows two, and a second
+     * and a half of putting machines together before the screen comes up.
+     */
+    this.size = 'medium';
+    this.sizesEl = h('div', { class: 'sortiesizes' });
+    this.search = h('input', {
+      type: 'search', class: 'catsearch', placeholder: t('名前や特徴で探す'), 'aria-label': t('名前や特徴で探す'),
+      onInput: () => this._list(),
+    });
     this.statsEl = h('div', { class: 'sortiestats' });
     this.warnEl = h('div', { class: 'sortiewarn hidden' });
     this.diffEl = h('div', { class: 'sortiediffs' });
@@ -84,6 +97,7 @@ export class SortieScreen {
             ),
             this.warnEl,
             h('h3', {}, 'SELECT'),
+            h('div', { class: 'sortiefind' }, this.sizesEl, this.search),
             this.pickerEl,
           ),
           h('div', { class: 'sortiecol' },
@@ -113,6 +127,7 @@ export class SortieScreen {
     // is a machine you did not pick going out under your name.
     this.picked = null;
     this.pickedFrom = 'bench';
+    this.search.value = '';
     this.render();
     this.el.classList.remove('hidden');
     this.open = true;
@@ -181,6 +196,13 @@ export class SortieScreen {
   _key(e) {
     if (!this.open) return;
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // Somebody typing a name with an S in it is not asking for HARD.
+    if (e.target === this.search) {
+      if (e.code !== 'Escape' && (e.code !== 'Enter' || e.isComposing)) return;
+      take();
+      if (e.code === 'Escape' && this.search.value) { this.search.value = ''; this._list(); } else this.search.blur();
+      return;
+    }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { take(); this.move(-1); }
     else if (e.code === 'ArrowDown' || e.code === 'KeyS') { take(); this.move(1); }
     else if (e.code === 'Enter' || e.code === 'Space') { take(); this.launch(); }
@@ -246,16 +268,38 @@ export class SortieScreen {
       );
     }));
 
+    this._list();
+
+    // The road THIS run will walk, drawn when this screen opened. It used
+    // to be the module's fixed ladder, which was also the only ladder there
+    // was; now that the order is drawn, showing anything but the actual
+    // draw would be showing a route nobody is going to take.
+    const road = this.app.soloRoad ?? SOLO_STAGES;
+    this.stagesEl.replaceChildren(...road.map((st, i) => h('div', { class: 'sortiestage' },
+      h('span', { class: 'sn' }, String(i + 1).padStart(2, '0')),
+      h('span', { class: 'sl' }, t(ARENAS[st.arena].label)),
+      h('span', { class: 'sw' }, `${st.waves}W`))));
+    return this;
+  }
+
+  /** What there is to choose from, or what there is of it that was asked for. */
+  _list() {
     // Everything that could go out: what is on the bench, what has been
     // saved, and everything the game ships.
     const slots = this.app.slots();
+    const typed = this.search.value.trim();
+    const like = machinesLike(typed);
+    this.sizesEl.replaceChildren(...SIZE_CLASSES.map((id) => h('button', {
+      class: !typed && id === this.size ? 'active' : '',
+      onClick: () => { this.size = id; this.search.value = ''; this._list(); this.pickerEl.scrollTop = 0; },
+    }, t(SIZE_LABEL[id]))));
     /*
      * ---- and what each of them IS
      *
      * The spec panel showed one machine: whichever was open on the bench.
-     * Eight saved slots and twenty-three presets, and the only way to find
-     * out which was heavy and which was quick was to open them one at a
-     * time and remember. That is the exact question this screen exists to
+     * Eight saved slots and every preset, and the only way to find out
+     * which was heavy and which was quick was to open them one at a time
+     * and remember. That is the exact question this screen exists to
      * answer, and it was showing a picture and a size class.
      *
      * Three numbers, because three is what fits and because these are the
@@ -267,7 +311,7 @@ export class SortieScreen {
      * ---- and what it cost, which I did not measure the first time
      *
      * This screen redraws on every machine picked and every difficulty
-     * changed. Each redraw was:
+     * changed. With twenty-three of them, each redraw was:
      *
      *     23 presets, build()                    670 ms
      *     fromJSON + computeStats, per row       241 ms
@@ -340,27 +384,17 @@ export class SortieScreen {
       ),
       entry(this.app.mainAssembly.name, t('編集中'), this.app.mainAssembly.toJSON(), 'bench',
         this.pickedFrom === 'bench'),
-      ...slots.map((sl) => entry(sl.name, t('保存'), sl.json, 'slot',
+      ...slots.filter((sl) => plainWord(sl.name).includes(plainWord(typed))).map((sl) => entry(sl.name, t('保存'), sl.json, 'slot',
         this.pickedFrom === 'slot' && this.picked?.name === sl.json.name)),
-      ...PRESET_LIST.map((p) => {
-        // Built once. Twenty-three machines is 670 ms of assembling parts,
-        // and this screen redraws on every click.
+      ...like.filter((p) => typed || p.size === this.size).map((p) => {
+        // Built once, and only if it is looked at: this screen redraws on
+        // every click.
         if (!this._presetDocs.has(p.id)) this._presetDocs.set(p.id, PRESETS[p.id].build().toJSON());
         const json = this._presetDocs.get(p.id);
-        return entry(t(p.label), t(SIZE_LABEL[p.size] ?? ''), json, 'preset',
+        return entry(t(p.label), t(typed ? SIZE_LABEL[p.size] : KIND_LABEL[p.kind]), json, 'preset',
           this.pickedFrom === 'preset' && this.picked?.name === json.name);
       }),
     );
-
-    // The road THIS run will walk, drawn when this screen opened. It used
-    // to be the module's fixed ladder, which was also the only ladder there
-    // was; now that the order is drawn, showing anything but the actual
-    // draw would be showing a route nobody is going to take.
-    const road = this.app.soloRoad ?? SOLO_STAGES;
-    this.stagesEl.replaceChildren(...road.map((st, i) => h('div', { class: 'sortiestage' },
-      h('span', { class: 'sn' }, String(i + 1).padStart(2, '0')),
-      h('span', { class: 'sl' }, t(ARENAS[st.arena].label)),
-      h('span', { class: 'sw' }, `${st.waves}W`))));
     return this;
   }
 

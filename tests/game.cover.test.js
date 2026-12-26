@@ -157,7 +157,8 @@ describe('the arena stops rounds', () => {
 
 describe('what the machine is made of', () => {
   it('says where the weight sits, not just how much of it there is', async () => {
-    const { PRESETS, computeStats } = await import('../src/core/Assembly.js');
+    const { computeStats } = await import('../src/core/Assembly.js');
+const { PRESETS } = await import('../src/core/Roster.js');
     const { Rig } = await import('../src/core/Rig.js');
     const a = PRESETS.biped.build();
     const s = computeStats(a, new Rig(a));
@@ -169,7 +170,8 @@ describe('what the machine is made of', () => {
   });
 
   it('and says nothing rather than guessing without a rig', async () => {
-    const { PRESETS, computeStats } = await import('../src/core/Assembly.js');
+    const { computeStats } = await import('../src/core/Assembly.js');
+const { PRESETS } = await import('../src/core/Roster.js');
     expect(computeStats(PRESETS.biped.build()).balance).toBe(null);
   });
 
