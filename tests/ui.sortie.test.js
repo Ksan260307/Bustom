@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { installDom } from './helpers/dom.js';
 import { SortieScreen } from '../src/ui/Sortie.js';
-import { Assembly, PRESETS } from '../src/core/Assembly.js';
+import { Assembly } from '../src/core/Assembly.js';
+import { PRESETS, PRESET_LIST } from '../src/core/Roster.js';
 import { DIFFICULTY_ORDER } from '../src/game/SoloRun.js';
 
 // ============================================================
@@ -94,6 +95,31 @@ describe('the sortie screen', () => {
     expect(panel._stats.size, 'the memo grew on a list that did not change')
       .toBe(after1);
     expect(after1, 'nothing was remembered at all').toBeGreaterThan(0);
+  });
+
+  it('lists one size of them at a time, and builds no more than that', () => {
+    // A hundred of them is a second and a half of putting machines together
+    // before anything is on the screen, for two rows of tiles.
+    const names = () => panel.pickerEl.querySelectorAll('.sortiepick').map((b) => b.querySelector('.pl').textContent);
+    const of = (size) => PRESET_LIST.filter((p) => p.size === size).map((p) => p.label);
+    expect(names()).toEqual([app.mainAssembly.name, ...of('medium')]);
+    expect(panel._presetDocs.size).toBe(of('medium').length);
+    panel.sizesEl.querySelectorAll('button')[4].click();
+    expect(names()).toEqual([app.mainAssembly.name, ...of('huge')]);
+  });
+
+  it('and finds one by a word, whatever size it is', () => {
+    panel.search.value = 'ronin';
+    panel._list();
+    expect(panel.pickerEl.textContent).toContain('RONIN');
+    expect(panel.pickerEl.querySelectorAll('.sortiepick').length).toBe(2);
+    // Typing it is not steering the menu: there is an S in half of them.
+    panel.show();
+    const before = panel.index;
+    const key = (code) => panel._key({ code, target: panel.search, preventDefault() {}, stopImmediatePropagation() {} });
+    for (const code of ['KeyS', 'KeyW', 'Space', 'ArrowDown']) key(code);
+    expect(panel.index).toBe(before);
+    expect(app.launched).toEqual([]);
   });
 
   it('says a machine cannot fight before the run rather than during it', () => {

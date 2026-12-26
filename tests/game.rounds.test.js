@@ -4,7 +4,7 @@ import { Projectiles } from '../src/game/Weapons.js';
 import { ACTS } from '../src/game/Rounds.js';
 import { ARMS } from '../src/core/Arms.js';
 import { Robot, SimpleAI } from '../src/game/Robot.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { EQUIP, EQUIP_META, WEAPON_TYPES, STAGGER } from '../src/core/constants.js';
 import { hashProjectiles } from '../src/net/StateHash.js';
 import { testWorld, stripEquips } from './helpers/dom.js';

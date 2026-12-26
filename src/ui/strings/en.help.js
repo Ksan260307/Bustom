@@ -217,6 +217,12 @@ export const HELP = {
     'The leg bone past it. A little lag and the shin swings',
   '脚より上に、腕や頭を載せたカスタムボーン。載せるだけで腰として動く':
     'A custom bone above the legs with the arms or the head on it. That is all it takes',
+  '前脚と後ろ脚の間で胴を分け、カスタムボーンで繋ぐ。動物型が走ると、ここでしなる':
+    'Split the body between the front legs and the hind ones and join it with a custom bone. An Animal bends there as it runs',
+  '脚が3本以上あるときは、コアの「特性」で': 'With three legs or more, the core’s Trait chooses between ',
+  '動物型 / 虫型': 'Animal / Insect',
+  'を選べます。標準のままなら、脚の付き方から決まります。':
+    '. Left at Standard, it goes by how the legs are put on.',
   '「選んだパーツ」に ': '“Selected part” has one-click ',
   '肩 / 股関節 / しなり / 固定': 'Shoulder / Hip / Whip / Fixed',
   ' のワンクリック設定があります。': ' settings.',

@@ -8,7 +8,7 @@ import { buildKey } from '../src/game/Kits.js';
 import { Projectiles } from '../src/game/Weapons.js';
 import { Robot } from '../src/game/Robot.js';
 import { Random } from '../src/core/Random.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { EQUIP, EQUIP_META } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PRESETS, Assembly } from '../src/core/Assembly.js';
+import { Assembly } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 
 // ============================================================
 //  The picture of a machine, on the screens where one is chosen.

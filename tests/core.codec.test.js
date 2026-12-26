@@ -3,7 +3,8 @@ import {
   packDoc, unpackDoc, isPacked, DOC_PREFIX, DOC_PREFIX_RAW,
   toBase64Url, fromBase64Url, wireSize,
 } from '../src/core/Codec.js';
-import { Assembly, PRESETS } from '../src/core/Assembly.js';
+import { Assembly } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 
 /**
  * The codec exists because of one measured number: a machine built inside

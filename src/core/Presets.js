@@ -1,13 +1,4 @@
-import { Assembly } from './Assembly.js';
 import { C, Frame, both } from './Frame.js';
-import {
-  presetAsura, presetBias, presetBrute, presetCrane, presetFang,
-  presetKraken, presetNaga, presetRaptor, presetSagitta, presetTriad,
-} from './PresetsOdd.js';
-import {
-  presetGemini, presetHydra, presetIzba, presetJester, presetKasa,
-  presetManta, presetManus, presetRota, presetScorpio, presetTatsu,
-} from './PresetsStrange.js';
 import { SHAPE } from './Shapes.js';
 import { TEMPER } from './Temper.js';
 import { BONE, EQUIP } from './constants.js';
@@ -22,9 +13,12 @@ import { t } from '../ui/i18n.js';
 //  and as opponents they gave a run nothing to escalate WITH, because the
 //  thing that makes a fight feel different is how big the other thing is.
 //
-//  So: forty-four, across five size classes from a drone you could pick up
+//  So: a hundred, across five size classes from a drone you could pick up
 //  to a frame the size of a building. A run climbs them; the editor offers
-//  them all as starting points.
+//  them all as starting points. Roster.js has the list. These are the first
+//  twenty-four, and the rest are by how they are made: people (PresetsLine,
+//  PresetsBig), vehicles (PresetsWheels), and what is neither (PresetsOdd,
+//  PresetsStrange).
 //
 //  ---- what a preset owes the player
 //
@@ -56,19 +50,22 @@ export function presetGnat() {
   const f = new Frame('GNAT');
   f.fighter();
   const pod = f.hull([1.25, 1.25, 1.25], SHAPE.BEVEL, C.dark, 'POD');
-  f.blade(pod, [0, 0.42, 1.3], [0, 0.85, -1.35], [0.75, 0.25], C.blue, 'SHELL', [0, 1, 0]);
-  const lens = f.block(pod, [0, -0.05, 0.7], [0.5, 0.5, 0.25], SHAPE.HEX, C.glow, 'LENS', [90, 0, 0]);
+  // A hood pulled down over one eye, and a tail to steer with: from any side
+  // of it there is a front.
+  f.blade(pod, [0, 0.05, 1.45], [0, 0.95, -1.3], [1.5, 0.75], C.blue, 'SHELL', [0, 1, 0]);
+  const lens = f.block(pod, [0, -0.1, 0.72], [0.75, 0.5, 0.75], SHAPE.CYLINDER, C.glow, 'LENS', [90, 0, 0]);
   // One gun, and that is the whole machine. GNAT carries the least of
   // anything in the game and is the only preset for which "and nothing
   // else" is the point rather than an omission.
   f.plate(lens, 2, EQUIP.SHOT, 0.35);
   f.plate(pod, 5, EQUIP.BOOST, 0.45);
   f.plate(pod, 3, EQUIP.FLOAT, 0.6);
+  f.blade(pod, [0, 0.15, -0.4], [0, 0.35, -2.1], [0.5, 0.5], C.silver, 'TAIL', [0, 1, 0]);
   both((s, at) => {
-    const wing = f.vane(pod, at(0.6, 0.2, -0.15), at(1.4, 0.75, -0.95), 0.08, { amp: 9, freq: 3.1 });
-    const sail = f.blade(wing, at(0.5, 0.15, -0.05), at(1.65, 1.0, -1.25), [0.25, 0.5], C.blue, 'WING');
+    const wing = f.vane(pod, at(0.6, 0.35, -0.05), at(1.4, 0.75, -0.65), 0.08, { amp: 9, freq: 3.1 });
+    const sail = f.blade(wing, at(0.45, 0.3, 0.1), at(2.35, 1.15, -1.15), [0.25, 0.75], C.blue, 'WING');
     f.plate(sail, 5, EQUIP.BOOST, 0.3);
-    f.blade(pod, at(0.35, -0.3, 0.35), at(0.15, -0.7, 1.45), [0.25, 0.25], C.silver, 'FANG');
+    f.blade(pod, at(0.5, -0.2, 0.5), at(0.2, -0.75, 1.5), [0.25, 0.25], C.silver, 'FANG');
   });
   return f.a;
 }
@@ -78,22 +75,24 @@ export function presetMite() {
   const f = new Frame('MITE');
   const T = TEMPER.scout;
   const body = f.hull([1.25, 1.25, 1.25], SHAPE.BEVEL, C.dark, 'BODY');
-  f.blade(body, [0, 0.3, 1.35], [0, 0.6, -1.0], [1.25, 0.25], C.white, 'BROW', [0, 1, 0]);
-  f.block(body, [0, 0.1, 0.62], [0.75, 0.25, 0.25], SHAPE.BEVEL, C.glow, 'VISOR');
+  // All helmet: what there is of it is under a peak.
+  f.blade(body, [0, 0.3, 1.5], [0, 0.75, -1.2], [1.75, 0.5], C.white, 'BROW', [0, 1, 0]);
+  f.block(body, [0, 0.08, 0.62], [1, 0.25, 0.25], SHAPE.BEVEL, C.glow, 'VISOR');
+  f.block(body, [0, -0.5, 0.35], [1, 0.5, 0.75], SHAPE.BEVEL, C.white, 'JAW');
   // A scout carries a gun and an answer, not a gun and nothing.
-  const chin = f.span(body, [0, -0.35, 0.3], [0, -0.45, 1.25], [0.25, 0.25], SHAPE.HEX, C.steel, 'CHIN');
+  const chin = f.span(body, [0, -0.5, 0.5], [0, -0.55, 1.5], [0.25, 0.25], SHAPE.HEX, C.steel, 'CHIN');
   f.plate(chin, 2, EQUIP.SHOT, 0.35);
   f.plate(body, 2, EQUIP.LASER, 0.5);
   f.plate(body, 5, EQUIP.BOOST, 0.6);
   both((s, at) => {
-    f.blade(body, at(0.35, 0.5, -0.2), at(0.75, 1.35, -1.1), [0.25, 0.25], C.white, 'EAR');
-    const hip = f.block(body, at(0.7, -0.2, 0.05), [0.25, 0.5, 0.5], SHAPE.SPHERE, C.steel, 'HIP');
+    f.blade(body, at(0.55, 0.35, 0.1), at(1.0, 1.6, -1.1), [0.25, 0.25], C.white, 'EAR');
+    const hip = f.block(body, at(0.72, -0.2, 0.05), [0.5, 0.5, 0.5], SHAPE.SPHERE, C.dark, 'HIP');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(0.74, -0.2, 0.1), at(0.8, -0.85, -0.45), at(0.82, -1.6, 0.05), at(0.82, -2, 0.05)], [0.13, 0.12, 0.1], T,
+      hip, [at(0.78, -0.2, 0.1), at(0.92, -0.85, -0.45), at(1.0, -1.6, 0.05), at(1.0, -2, 0.05)], [0.13, 0.12, 0.1], T,
     );
-    f.blade(thigh, at(0.78, 0.05, 0.3), at(0.82, -1.0, -0.6), [0.25, 0.5], C.white, 'THIGH');
-    f.span(shin, at(0.8, -0.9, -0.4), at(0.82, -1.5, 0), [0.25, 0.25], SHAPE.HEX, C.dark, 'SHIN');
-    f.foot(ankle, at(0.82, -1.9, 0.2), [0.25, 0.25, 0.75], C.white);
+    f.blade(thigh, at(0.78, 0.15, 0.35), at(0.95, -1.05, -0.65), [0.5, 0.75], C.white, 'THIGH');
+    f.blade(shin, at(0.92, -0.65, -0.35), at(1.0, -1.75, 0.2), [0.5, 0.25], C.steel, 'SHIN');
+    f.foot(ankle, at(1.0, -1.9, 0.3), [0.5, 0.25, 1], C.white);
   });
   return f.a;
 }
@@ -134,9 +133,13 @@ export function presetTick() {
   const f = new Frame('TICK');
   const T = TEMPER.scout;
   const body = f.hull([1.25, 1.25, 1.25], SHAPE.BEVEL, C.dark, 'BODY');
-  f.blade(body, [0, 0.52, 1.1], [0, 0.66, -0.9], [1, 0.25], C.orange, 'SHELL', [0, 1, 0]);
+  both((s, at) => {
+    // Split down the back, like anything else that means to grow.
+    f.blade(body, at(0.3, 0.35, 1.25), at(0.5, 0.65, -1.4), [0.75, 0.5], C.orange, 'SHELL', at(0.35, 1, 0));
+    f.blade(body, at(0.62, 0.35, 0.75), at(0.68, -0.35, -1.15), [0.25, 1], C.orange, 'FLANK');
+  });
   const tail = f.vane(body, [0, 0.1, -0.6], [0, 0.45, -1.6], 0.1, { axis: 'x', amp: 6, freq: 0.9 });
-  f.blade(tail, [0, 0.05, -0.55], [0, 0.95, -2.2], [0.5, 0.25], C.orange, 'TAIL', [0, 1, 0]);
+  f.blade(tail, [0, 0.05, -0.45], [0, 1.05, -2.5], [0.75, 0.5], C.orange, 'TAIL', [0, 1, 0]);
   f.block(body, [0, 0.05, 0.62], [0.75, 0.25, 0.25], SHAPE.OCTA, C.glow, 'EYES');
   f.plate(body, 5, EQUIP.BOOST, 0.7);
   both((s, at) => {
@@ -150,11 +153,11 @@ export function presetTick() {
 
     const hip = f.block(body, at(0.66, -0.35, -0.1), [0.25, 0.5, 0.5], SHAPE.SPHERE, C.dark, 'HIP');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(0.7, -0.4, 0), at(0.82, -0.8, -0.55), at(0.85, -1.45, -0.05), at(0.85, -1.8, -0.05)], [0.12, 0.11, 0.09], T,
+      hip, [at(0.7, -0.4, 0), at(0.88, -0.8, -0.55), at(0.98, -1.45, -0.05), at(0.98, -1.8, -0.05)], [0.12, 0.11, 0.09], T,
     );
-    f.blade(thigh, at(0.74, -0.15, 0.25), at(0.83, -0.95, -0.7), [0.25, 0.5], C.orange, 'THIGH');
-    f.blade(shin, at(0.82, -0.65, -0.65), at(0.85, -1.6, 0.05), [0.25, 0.25], C.dark, 'SHIN');
-    f.foot(ankle, at(0.85, -1.7, 0.12), [0.25, 0.25, 0.75], C.orange);
+    f.blade(thigh, at(0.76, -0.05, 0.35), at(0.92, -1.0, -0.75), [0.5, 0.5], C.orange, 'THIGH');
+    f.blade(shin, at(0.88, -0.65, -0.65), at(0.98, -1.6, 0.05), [0.25, 0.5], C.dark, 'SHIN');
+    f.foot(ankle, at(0.98, -1.7, 0.2), [0.25, 0.25, 1], C.orange);
   });
   return f.a;
 }
@@ -173,6 +176,7 @@ export function presetTick() {
 export function presetQuill() {
   const f = new Frame('QUILL', 0.6);
   const T = TEMPER.scout;
+  f.beast();
   const body = f.hull([1, 0.75, 2], SHAPE.BEVEL, C.dark, 'BODY');
   f.blade(body, [0, 0.25, 1.5], [0, 0.45, -1.3], [0.75, 0.25], C.pink, 'BACK', [0, 1, 0]);
   const neck = f.limb(body, BONE.FACE, [[0, 0.2, 0.85], [0, 0.55, 1.5]], [0.09])[0];
@@ -265,17 +269,18 @@ export function presetDart() {
   f.fighter();
   const body = f.hull([1.25, 1.25, 2.5], SHAPE.BEVEL, C.dark, 'FUSELAGE');
   // Two prongs and a gun between them, so there is no doubt about the front.
-  const nose = f.blade(body, [0, 0.1, 0.6], [0, -0.05, 2.9], [0.75, 0.25], C.white, 'NOSE', [0, 1, 0]);
+  const nose = f.blade(body, [0, 0.1, 0.1], [0, -0.1, 3.3], [1.25, 0.5], C.white, 'NOSE', [0, 1, 0]);
   f.plate(nose, 2, EQUIP.BEAM, 0.4);
-  f.blade(body, [0, 0.55, 1.1], [0, 0.7, -1.1], [0.5, 0.25], C.glow, 'CANOPY', [0, 1, 0]);
+  f.blade(body, [0, 0.3, 1.9], [0, 0.7, -0.5], [0.5, 0.5], C.glow, 'CANOPY', [0, 1, 0]);
+  f.blade(body, [0, 0.6, 0.3], [0, 0.65, -2.2], [0.75, 0.5], C.white, 'SPINE', [0, 1, 0]);
   f.plate(body, 3, EQUIP.FLOAT, 0.55);
   f.plate(body, 5, EQUIP.BOOST, 0.7);
   both((s, at) => {
     f.blade(body, at(0.5, -0.05, -0.2), at(0.62, -0.25, 3.7), [0.5, 0.25], C.blue, 'PRONG', [0, 1, 0]);
     const wing = f.vane(body, at(0.6, 0, -0.5), at(2, -0.35, -1.3), 0.12, { amp: 4, freq: 0.8 }, 40);
-    const main = f.blade(wing, at(0.4, 0.05, -0.2), at(2.7, -0.5, -1.7), [0.25, 1], C.blue, 'WING');
+    const main = f.blade(wing, at(0.4, 0.05, -0.1), at(3, -0.55, -1.75), [0.25, 1.5], C.blue, 'WING');
     f.plate(main, 0, EQUIP.MISSILE, 0.35);
-    const nacelle = f.span(body, at(0.65, 0.2, 0.1), at(0.75, 0.25, -1.5), [0.75, 0.75], SHAPE.HEX, C.dark, 'NACELLE');
+    const nacelle = f.span(body, at(0.65, 0.2, 0.1), at(0.75, 0.25, -1.5), [0.75, 0.5], SHAPE.HEX, C.dark, 'NACELLE');
     f.plate(nacelle, 2, EQUIP.BOOST, 0.45);
     f.blade(nacelle, at(0.7, 0.3, -0.5), at(1.3, 1.45, -1.9), [0.25, 0.75], C.white, 'FIN');
   });
@@ -286,6 +291,7 @@ export function presetDart() {
 export function presetScarab() {
   const f = new Frame('SCARAB');
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([1.75, 1.25, 2], SHAPE.BEVEL, C.dark, 'BODY');
   both((s, at) => {
     const wing = f.vane(body, at(0.25, 0.55, 0.6), at(0.45, 0.6, -0.4), 0.1, {
@@ -398,14 +404,14 @@ export function presetBiped() {
     const hip = f.block(pelvis, at(0.6, -0.4, 0), [0.5, 0.75, 0.75], SHAPE.SPHERE, C.dark, 'HIP');
     f.blade(hip, at(0.8, 0.3, 0), at(1.15, -1.3, -0.05), [0.25, 0.75], C.white, 'SKIRT');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(0.64, -0.5, 0), at(0.78, -2.05, 0.2), at(0.82, -3.75, -0.08), at(0.82, -4.4, -0.08)], [0.25, 0.23, 0.17], T,
+      hip, [at(0.66, -0.5, 0), at(0.86, -2.05, 0.2), at(0.98, -3.75, -0.08), at(0.98, -4.4, -0.08)], [0.25, 0.23, 0.17], T,
     );
-    f.span(thigh, at(0.65, -0.6, 0.02), at(0.77, -1.95, 0.18), [0.5, 0.75], SHAPE.HEX, C.dark, 'THIGH');
-    f.blade(thigh, at(0.7, -0.6, 0.35), at(0.8, -2.0, 0.5), [0.5, 0.25], C.white, 'CUISSE');
-    f.blade(shin, at(0.79, -1.55, 0.55), at(0.8, -2.6, 0.35), [0.5, 0.5], C.orange, 'KNEE');
-    f.span(shin, at(0.79, -2.1, 0.12), at(0.82, -3.65, -0.08), [0.5, 0.75], SHAPE.HEX, C.white, 'GREAVE');
-    f.foot(ankle, at(0.82, -4.25, 0.25), [0.5, 0.5, 1.25], C.white);
-    f.blade(ankle, at(0.82, -4.1, -0.05), at(0.82, -4.05, -0.8), [0.25, 0.25], C.dark, 'HEEL');
+    f.span(thigh, at(0.67, -0.6, 0.02), at(0.85, -1.95, 0.18), [0.5, 0.75], SHAPE.HEX, C.dark, 'THIGH');
+    f.blade(thigh, at(0.74, -0.5, 0.35), at(0.88, -2.0, 0.5), [0.5, 0.25], C.white, 'CUISSE');
+    f.blade(shin, at(0.86, -1.45, 0.55), at(0.9, -2.7, 0.35), [0.5, 0.5], C.orange, 'KNEE');
+    f.span(shin, at(0.87, -2.1, 0.12), at(0.97, -3.65, -0.08), [0.5, 0.75], SHAPE.HEX, C.white, 'GREAVE');
+    f.foot(ankle, at(0.98, -4.25, 0.25), [0.5, 0.5, 1.5], C.white);
+    f.blade(ankle, at(0.98, -4.1, -0.05), at(0.98, -4.05, -0.9), [0.25, 0.25], C.dark, 'HEEL');
   });
   return f.a;
 }
@@ -503,6 +509,7 @@ export function presetVesper() {
 export function presetMultileg() {
   const f = new Frame('CRAWLER');
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([2, 1.25, 2.75], SHAPE.BEVEL, C.dark, 'BODY');
   f.blade(body, [0, 0.45, 2.1], [0, 0.95, -1.9], [1.75, 0.5], C.red, 'BACK', [0, 1, 0]);
   both((s, at) => f.blade(body, at(0.8, 0.2, 1.7), at(1.1, 0.45, -1.8), [0.25, 0.75], C.white, 'FLANK', at(0.8, 1, 0)));
@@ -657,13 +664,14 @@ export function presetLance() {
     const hip = f.block(pelvis, at(0.6, -0.4, 0), [0.5, 0.75, 0.75], SHAPE.SPHERE, C.dark, 'HIP');
     f.blade(hip, at(0.8, 0.3, 0.1), at(1.3, -1.7, -0.1), [0.25, 0.75], C.blue, 'SKIRT');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(0.62, -0.5, 0), at(0.74, -2.0, 0.22), at(0.78, -3.7, -0.1), at(0.78, -4.3, -0.1)], [0.25, 0.22, 0.17], T,
+      hip, [at(0.65, -0.5, 0), at(0.87, -2.0, 0.22), at(1.0, -3.7, -0.1), at(1.0, -4.3, -0.1)], [0.25, 0.22, 0.17], T,
     );
-    f.span(thigh, at(0.63, -0.6, 0.02), at(0.73, -1.9, 0.2), [0.5, 0.5], SHAPE.HEX, C.dark, 'THIGH');
-    f.blade(shin, at(0.75, -1.35, 0.6), at(0.76, -2.75, 0.25), [0.5, 0.5], C.white, 'KNEE');
-    f.span(shin, at(0.75, -2.0, 0.15), at(0.78, -3.65, -0.1), [0.75, 0.75], SHAPE.HEX, C.blue, 'GREAVE');
-    f.foot(ankle, at(0.78, -4.2, 0.3), [0.5, 0.5, 1.5], C.white);
-    f.blade(ankle, at(0.78, -3.4, -0.4), at(0.78, -4.15, -0.65), [0.25, 0.25], C.white, 'SPUR');
+    f.span(thigh, at(0.67, -0.6, 0.02), at(0.86, -1.9, 0.2), [0.5, 0.5], SHAPE.HEX, C.dark, 'THIGH');
+    f.blade(thigh, at(0.75, -0.45, 0.3), at(0.9, -2.0, 0.45), [0.5, 0.25], C.white, 'CUISSE');
+    f.blade(shin, at(0.88, -1.35, 0.6), at(0.92, -2.75, 0.25), [0.5, 0.5], C.white, 'KNEE');
+    f.span(shin, at(0.88, -2.0, 0.15), at(1.0, -3.65, -0.1), [0.75, 0.75], SHAPE.HEX, C.blue, 'GREAVE');
+    f.foot(ankle, at(1.0, -4.2, 0.3), [0.5, 0.5, 1.5], C.white);
+    f.blade(ankle, at(1.0, -3.4, -0.4), at(1.0, -4.15, -0.65), [0.25, 0.25], C.white, 'SPUR');
   });
   return f.a;
 }
@@ -672,6 +680,7 @@ export function presetLance() {
 export function presetTurtle() {
   const f = new Frame('TURTLE');
   const T = TEMPER.heavy;
+  f.beast();
   const body = f.hull([2.5, 1.5, 2.75], SHAPE.BEVEL, C.dark, 'BODY');
   // Three slabs, each overlapping the one behind it, the way armour is hung.
   f.block(body, [0, 0.85, 0.85], [2.75, 0.5, 1.5], SHAPE.BEVEL, C.green, 'SLAB', [14, 0, 0]);
@@ -719,25 +728,27 @@ export function presetTurtle() {
 export function presetTitan() {
   const f = new Frame('TITAN');
   const T = TEMPER.heavy;
+  // Grey on black was a machine nobody could find the edges of.
+  const armour = f.a.palette.ensure(0x3e66b0);
   const pelvis = f.hull([2.5, 1.75, 2.25], SHAPE.BEVEL, C.dark, 'PELVIS');
-  f.blade(pelvis, [0, 0.8, 1.1], [0, -2.6, 1.6], [1.5, 0.5], C.steel, 'TASSET');
+  f.blade(pelvis, [0, 0.8, 1.1], [0, -2.6, 1.6], [1.5, 0.5], armour, 'TASSET');
   f.plate(pelvis, 4, EQUIP.SPREAD, 0.7);
 
   const spine = f.waist(f.core, [0, 1.15, 0], 0.45);
   f.block(spine, [0, 1.6, 0], [2, 1.25, 1.75], SHAPE.HEX, C.dark, 'BELLY');
   const chest = f.block(spine, [0, 3.4, 0.1], [4, 2.5, 3], SHAPE.BEVEL, C.dark, 'CHEST');
-  f.blade(chest, [0, 4.6, 0.9], [0, 1.9, 1.8], [2.5, 0.75], C.steel, 'PROW');
+  f.blade(chest, [0, 4.6, 0.9], [0, 1.9, 1.8], [2.5, 0.75], armour, 'PROW');
   f.block(chest, [0, 3.5, 2.0], [0.5, 1, 0.25], SHAPE.OCTA, C.glow, 'VENT', [-18, 0, 0]);
   both((s, at) => {
-    f.block(chest, at(1.25, 4.1, 1.3), [1.5, 1.25, 1], SHAPE.WEDGE, C.steel, 'BREAST', [0, s * 12, 0]);
-    f.blade(chest, at(0.6, 4.7, 1.1), at(2.0, 5.6, -1.6), [0.25, 1.25], C.steel, 'COLLAR');
+    f.block(chest, at(1.25, 4.1, 1.3), [1.5, 1.25, 1], SHAPE.WEDGE, armour, 'BREAST', [0, s * 12, 0]);
+    f.blade(chest, at(0.6, 4.7, 1.1), at(2.0, 5.6, -1.6), [0.25, 1.25], armour, 'COLLAR');
     f.blade(chest, at(0.7, 2.7, 1.5), at(1.9, 1.8, 0.9), [0.5, 0.75], C.orange, 'RIB');
   });
 
   // Sunk between the shoulders: there is nothing up there it needs to see over.
   const neck = f.neck(chest, [0, 4.75, 0.7], 0.25);
   const skull = f.block(neck, [0, 5.2, 0.9], [1, 0.75, 1], SHAPE.BEVEL, C.dark, 'HEAD');
-  f.blade(neck, [0, 5.35, 2.0], [0, 5.65, 0.0], [1, 0.5], C.steel, 'MASK', [0, 1, 0]);
+  f.blade(neck, [0, 5.35, 2.0], [0, 5.65, 0.0], [1, 0.5], armour, 'MASK', [0, 1, 0]);
   f.block(skull, [0, 5.2, 1.4], [1, 0.25, 0.25], SHAPE.OCTA, C.glow, 'EYES');
   f.blade(neck, [0, 5.4, 1.2], [0, 6.6, -0.4], [0.25, 0.75], C.orange, 'CREST');
 
@@ -749,18 +760,18 @@ export function presetTitan() {
   f.plate(pack, 3, EQUIP.TANK, 0.8);
   both((s, at) => {
     const tower = f.span(pack, at(1.2, 3.2, -1.7), at(1.7, 6.2, -2.4), [1, 1], SHAPE.HEX, C.dark, 'TOWER');
-    f.blade(tower, at(1.6, 2.3, -2.1), at(2.2, 7.3, -2.9), [0.25, 1.25], C.steel, 'FIN');
+    f.blade(tower, at(1.6, 2.3, -2.1), at(2.2, 7.3, -2.9), [0.25, 1.25], armour, 'FIN');
     f.plate(tower, 2, s > 0 ? EQUIP.MISSILE : EQUIP.GRENADE, 0.9);
   });
 
   both((s, at) => {
     const ball = f.block(chest, at(2.35, 3.9, 0), [1.25, 1.5, 1.5], SHAPE.SPHERE, C.dark, 'SHOULDER');
     f.block(ball, at(2.85, 4.3, 0), [1.25, 1.5, 2], SHAPE.BEVEL, C.dark, 'YOKE', [0, 0, s * 24]);
-    f.blade(ball, at(2.3, 6.1, 0), at(4.2, 2.3, 0.1), [1.5, 2.75], C.steel, 'PAULDRON');
+    f.blade(ball, at(2.3, 6.1, 0), at(4.2, 2.3, 0.1), [1.5, 2.75], armour, 'PAULDRON');
     f.blade(ball, at(3.0, 5.5, 1.2), at(4.1, 3.8, -2.2), [0.25, 0.75], C.orange, 'EDGE');
     const [upper, fore] = f.arm(ball, [at(2.7, 3.6, 0), at(3.1, 1.6, -0.2), at(3.2, -0.8, 0.2)], [0.36, 0.32], T);
     f.span(upper, at(2.72, 3.4, 0), at(3.07, 1.7, -0.18), [1, 1], SHAPE.HEX, C.dark, 'UPPER ARM');
-    f.span(fore, at(3.1, 1.6, -0.2), at(3.2, -0.6, 0.15), [1.25, 1.5], SHAPE.HEX, C.steel, 'FOREARM');
+    f.span(fore, at(3.1, 1.6, -0.2), at(3.2, -0.6, 0.15), [1.25, 1.5], SHAPE.HEX, armour, 'FOREARM');
     f.blade(fore, at(3.6, 3.0, -0.6), at(3.75, -1.0, 0.1), [0.25, 1], C.orange, 'GAUNTLET');
     const gun = f.span(fore, at(3.2, -0.3, 0.3), at(3.25, -2.0, 0.55), [0.75, 0.75], SHAPE.HEX, C.dark, 'GUN');
     f.plate(gun, 2, s > 0 ? EQUIP.GATLING : EQUIP.BEAM, 0.9);
@@ -768,15 +779,15 @@ export function presetTitan() {
 
   both((s, at) => {
     const hip = f.block(pelvis, at(1.2, -0.6, 0), [1.25, 1.25, 1.25], SHAPE.SPHERE, C.dark, 'HIP');
-    f.blade(hip, at(1.6, 0.8, 0.1), at(2.3, -2.6, -0.1), [0.25, 1.75], C.steel, 'SKIRT');
+    f.blade(hip, at(1.6, 0.8, 0.1), at(2.3, -2.6, -0.1), [0.25, 1.75], armour, 'SKIRT');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(1.25, -0.8, 0), at(1.5, -3.2, 0.4), at(1.6, -5.9, -0.15), at(1.6, -7, -0.15)], [0.39, 0.37, 0.32], T,
+      hip, [at(1.25, -0.8, 0), at(1.65, -3.2, 0.4), at(1.9, -5.9, -0.15), at(1.9, -7, -0.15)], [0.39, 0.37, 0.32], T,
     );
-    f.span(thigh, at(1.27, -1.0, 0.04), at(1.48, -3.1, 0.38), [1.25, 1.25], SHAPE.HEX, C.dark, 'THIGH');
-    f.blade(shin, at(1.5, -2.2, 1.2), at(1.55, -4.3, 0.75), [1, 0.75], C.orange, 'KNEE');
-    f.block(shin, at(1.56, -4.6, 0.15), [1.25, 2.5, 1.5], SHAPE.BEVEL, C.steel, 'GREAVE', [11, 0, 0]);
-    f.foot(ankle, at(1.6, -6.9, 0.4), [1.25, 1, 2.75], C.steel);
-    f.blade(ankle, at(1.6, -6.5, -0.4), at(1.6, -6.5, -2.0), [0.5, 0.5], C.dark, 'HEEL');
+    f.span(thigh, at(1.29, -1.0, 0.04), at(1.63, -3.1, 0.38), [1.25, 1.25], SHAPE.HEX, C.dark, 'THIGH');
+    f.blade(shin, at(1.65, -2.2, 1.2), at(1.72, -4.3, 0.75), [1, 0.75], C.orange, 'KNEE');
+    f.span(shin, at(1.66, -3.4, 0.36), at(1.88, -5.95, -0.1), [1.25, 1.5], SHAPE.BEVEL, armour, 'GREAVE');
+    f.foot(ankle, at(1.9, -6.9, 0.4), [1.25, 1, 2.75], armour);
+    f.blade(ankle, at(1.9, -6.5, -0.4), at(1.9, -6.5, -2.0), [0.5, 0.5], C.dark, 'HEEL');
   });
   return f.a;
 }
@@ -785,6 +796,7 @@ export function presetTitan() {
 export function presetSpider() {
   const f = new Frame('SPIDER');
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([2.75, 1.75, 3.25], SHAPE.BEVEL, C.dark, 'BODY');
   f.blade(body, [0, 0.6, 2.2], [0, 1.0, -2.2], [2, 0.5], C.violet, 'BACK', [0, 1, 0]);
   const tail = f.vane(body, [0, 0.2, -1.6], [0, 0.6, -3], 0.3, { axis: 'x', amp: 3, freq: 0.5 }, 30);
@@ -990,6 +1002,7 @@ export function presetAnvil() {
 export function presetMyriapod() {
   const f = new Frame('MYRIAPOD', 1.8);
   const T = TEMPER.crawler;
+  f.insect();
   const body = f.hull([2.75, 2.5, 3], SHAPE.BEVEL, C.dark, 'BODY');
   // No block is longer than four metres, so a long machine is a row of them,
   // and a row of them is what a centipede is.
@@ -1055,7 +1068,7 @@ export function presetColossus() {
   const f = new Frame('COLOSSUS');
   const T = TEMPER.siege;
   const pelvis = f.hull([4, 2.75, 3.5], SHAPE.BEVEL, C.dark, 'PELVIS');
-  f.blade(pelvis, [0, 1.4, 1.9], [0, -4.0, 2.7], [2.5, 0.75], C.white, 'TASSET');
+  f.blade(pelvis, [0, 1.3, 1.9], [0, -3.8, 2.6], [2.5, 0.75], C.white, 'TASSET');
   f.blade(pelvis, [0, 1.2, -1.9], [0, -3.6, -3.0], [2.5, 0.75], C.white, 'TAIL');
 
   const spine = f.waist(f.core, [0, 1.9, 0], 0.6);
@@ -1072,7 +1085,7 @@ export function presetColossus() {
     f.blade(breast, at(1.0, 7.0, 1.9), at(3.0, 4.4, 1.9), [1.5, 0.75], C.red, 'LAPEL');
     f.blade(chest, at(0.9, 7.3, 1.2), at(3.0, 9.6, -2.0), [0.75, 1.75], C.white, 'COLLAR');
     // Two spires, because from the ground it is a cathedral.
-    const spire = f.span(pack, at(1.6, 5.0, -2.8), at(2.2, 9.6, -3.6), [1.5, 1.5], SHAPE.HEX, C.dark, 'SPIRE');
+    const spire = f.span(pack, at(1.65, 5.5, -2.85), at(2.15, 9.4, -3.55), [1.5, 1.5], SHAPE.HEX, C.dark, 'SPIRE');
     f.blade(spire, at(2.2, 7.8, -3.5), at(2.6, 11.6, -4.1), [0.75, 1.5], C.white, 'STEEPLE');
     f.plate(spire, 5, EQUIP.MISSILE, 1);
   });
@@ -1088,12 +1101,11 @@ export function presetColossus() {
     // A wall on each arm, as high as a STRIDER.
     f.block(ball, at(4.7, 6.4, 0), [1.5, 2.5, 3], SHAPE.BEVEL, C.dark, 'YOKE', [0, 0, s * 14]);
     f.blade(ball, at(4.6, 8.6, 0), at(6.2, 4.7, 0), [2, 4], C.white, 'PAULDRON');
-    f.blade(ball, at(5.3, 6.6, 0), at(6.6, 2.8, 0), [0.75, 3], C.white, 'LAMES');
-    f.blade(ball, at(5.2, 8.4, 1.6), at(6.4, 5.6, -3.0), [0.5, 1], C.red, 'EDGE');
+    f.blade(ball, at(5.2, 8.3, 1.4), at(6.3, 5.8, -2.9), [0.5, 1], C.red, 'EDGE');
     const [upper, fore] = f.arm(ball, [at(4.2, 5.7, 0), at(4.8, 2.6, -0.3), at(5.0, -1.2, 0.4)], [0.55, 0.5], T);
     f.span(upper, at(4.25, 5.4, 0), at(4.75, 2.7, -0.28), [1.5, 1.5], SHAPE.HEX, C.dark, 'UPPER ARM');
     f.span(fore, at(4.8, 2.7, -0.3), at(5.0, -1.0, 0.35), [2, 2.25], SHAPE.HEX, C.white, 'FOREARM');
-    f.blade(fore, at(5.8, 4.6, -0.9), at(6.0, -1.4, 0.3), [0.5, 1.5], C.red, 'GAUNTLET');
+    f.blade(fore, at(5.8, 4.2, -0.8), at(6.0, -0.9, 0.2), [0.5, 1.5], C.red, 'GAUNTLET');
     const gun = f.span(fore, at(5.0, -0.5, 0.4), at(5.1, -3.4, 0.9), [1.25, 1.25], SHAPE.HEX, C.dark, 'GUN');
     f.plate(gun, 2, s > 0 ? EQUIP.GATLING : EQUIP.SNIPER, 1.3);
     // One hand carries something that ends an argument at arm's length.
@@ -1102,15 +1114,14 @@ export function presetColossus() {
 
   both((s, at) => {
     const hip = f.block(pelvis, at(2.0, -1.0, 0), [2, 2, 2], SHAPE.SPHERE, C.dark, 'HIP');
-    f.blade(hip, at(2.6, 1.4, 0.2), at(3.8, -4.4, -0.2), [0.75, 2.75], C.white, 'SKIRT');
+    f.blade(hip, at(2.65, 1.0, 0.2), at(3.7, -4.0, -0.2), [0.75, 2.75], C.white, 'SKIRT');
     const [thigh, shin, ankle] = f.leg(
-      hip, [at(2.1, -1.3, 0), at(2.5, -4.8, 0.6), at(2.65, -8.7, -0.2), at(2.65, -10, -0.2)], [0.5, 0.48, 0.42], T,
+      hip, [at(2.1, -1.3, 0), at(2.7, -4.8, 0.6), at(3.05, -8.7, -0.2), at(3.05, -10, -0.2)], [0.5, 0.48, 0.42], T,
     );
-    f.span(thigh, at(2.13, -1.6, 0.05), at(2.48, -4.7, 0.57), [2, 2], SHAPE.HEX, C.dark, 'THIGH');
-    f.blade(shin, at(2.5, -3.4, 1.9), at(2.55, -6.6, 1.2), [1.5, 1], C.red, 'KNEE');
-    f.block(shin, at(2.6, -6.9, 0.25), [2, 3.75, 2.25], SHAPE.BEVEL, C.white, 'GREAVE', [11, 0, 0]);
-    f.foot(ankle, at(2.65, -10.0, 0.6), [2, 1.5, 4], C.white);
-    f.blade(ankle, at(2.65, -9.4, -0.6), at(2.65, -9.4, -3.2), [0.75, 0.75], C.dark, 'HEEL');
+    f.span(thigh, at(2.15, -1.6, 0.05), at(2.68, -4.7, 0.57), [2, 2], SHAPE.HEX, C.dark, 'THIGH');
+    f.blade(shin, at(2.7, -3.4, 1.9), at(2.8, -6.6, 1.2), [1.5, 1], C.red, 'KNEE');
+    f.span(shin, at(2.72, -5.05, 0.55), at(3.03, -8.8, -0.15), [2, 2.25], SHAPE.BEVEL, C.white, 'GREAVE');
+    f.foot(ankle, at(3.05, -10.0, 0.6), [2, 1.5, 4], C.white);
   });
   return f.a;
 }
@@ -1119,6 +1130,7 @@ export function presetColossus() {
 export function presetLeviathan() {
   const f = new Frame('LEVIATHAN');
   const T = TEMPER.siege;
+  f.insect();
   const body = f.hull([4, 2.75, 4], SHAPE.BEVEL, C.dark, 'BODY');
   const bow = f.block(body, [0, 0, 3.6], [3.5, 2.5, 3.75], SHAPE.BEVEL, C.dark, 'BOW');
   const stern = f.block(body, [0, 0.1, -3.6], [3.5, 2.5, 3.75], SHAPE.BEVEL, C.dark, 'STERN');
@@ -1126,7 +1138,7 @@ export function presetLeviathan() {
   f.blade(body, [0, 1.4, 3.2], [0, 2.4, -4.6], [3.25, 0.75], C.teal, 'DECK', [0, 1, 0]);
   f.blade(bow, [0, -0.3, 8.6], [0, -1.7, 1.0], [1.25, 1], C.white, 'RAM', [0, 1, 0]);
   both((s, at) => {
-    f.blade(bow, at(1.4, 0.2, 7.6), at(2.3, 0.7, 0.4), [0.25, 1.75], C.white, 'BULWARK', at(1, 0.8, 0));
+    f.blade(bow, at(1.5, 0.3, 6.6), at(2.2, 0.7, 1.5), [0.25, 1.75], C.white, 'BULWARK', at(1, 0.8, 0));
     f.blade(stern, at(1.4, 0.5, 0.2), at(2.2, 1.6, -7.2), [0.25, 1.75], C.teal, 'QUARTER', at(1, 0.8, 0));
     const pod = f.span(stern, at(1.2, 0.2, -4.6), at(1.3, 0.2, -6.4), [1.25, 1.25], SHAPE.HEX, C.steel, 'NOZZLE');
     f.blade(pod, at(1.4, 0.8, -4.2), at(2.4, 3.8, -8.0), [0.25, 1.5], C.white, 'RUDDER');
@@ -1139,7 +1151,6 @@ export function presetLeviathan() {
   const bridge = f.neck(bow, [0, 1.5, 3.0], 0.4);
   const turret = f.block(bridge, [0, 2.2, 3.1], [1.75, 1, 2], SHAPE.BEVEL, C.dark, 'BRIDGE');
   const barrel = f.span(bridge, [0, 2.2, 3.6], [0, 2.2, 6.4], [0.75, 0.75], SHAPE.HEX, C.steel, 'BARREL', [0, 1, 0]);
-  f.blade(bridge, [0, 2.7, 4.6], [0, 3.1, 1.4], [1.5, 0.5], C.teal, 'HOOD', [0, 1, 0]);
   f.plate(barrel, 2, EQUIP.BEAM, 0.9);
   f.plate(turret, 5, EQUIP.LASER, 0.8);
   f.plate(bow, 4, EQUIP.SPREAD, 1);
@@ -1158,10 +1169,11 @@ export function presetLeviathan() {
       const [thigh, shin] = f.leg(
         hip, [at(2.2, -0.1, z), at(4.6, 2.0, z + out), at(6.4, -6, z + out * 1.7)], [0.48, 0.44], T,
       );
-      f.span(thigh, at(2.3, 0, z), at(4.5, 1.9, z + out * 0.95), [0.75, 0.75], SHAPE.HEX, C.dark, 'THIGH');
-      f.blade(thigh, at(1.9, 0.2, z), at(5.3, 3.1, z + out * 1.2), [0.5, 1.25], C.teal, 'CUISSE');
-      f.blade(shin, at(4.2, 3.9, z + out * 0.85), at(5.5, -2.2, z + out * 1.35), [0.5, 1.25], C.teal, 'GREAVE');
-      f.blade(shin, at(4.7, 1.4, z + out), at(6.42, -6.05, z + out * 1.7), [0.5, 0.75], C.white, 'TALON');
+      f.span(thigh, at(2.2, 0, z), at(4.9, 2.3, z + out * 1.08), [0.75, 1.1], SHAPE.HEX, C.teal, 'THIGH');
+      f.blade(shin, at(4.35, 3.4, z + out * 0.9), at(5.4, -1.6, z + out * 1.3), [0.5, 1.25], C.teal, 'GREAVE');
+      // As wide as it is going to be, and then a point: eight metres of leg.
+      f.span(shin, at(5.05, -0.1, z + out * 1.13), at(5.95, -4.05, z + out * 1.51), [0.5, 0.75], SHAPE.HEX, C.white, 'TALON');
+      f.blade(shin, at(5.5, -2.1, z + out * 1.33), at(6.42, -6.05, z + out * 1.7), [0.5, 0.75], C.white, 'TALON');
     });
   });
   return f.a;
@@ -1221,226 +1233,3 @@ export function starterParts() {
   take(biped, 'CHEST', t('上半身 UPPER BODY'));
   return out;
 }
-
-// ============================================================
-//  The catalogue.
-// ============================================================
-
-/**
- * Everything the game ships, with the one thing about each that the editor
- * and the run both need: how big it is.
- *
- * `size` is a class, not a measurement — the real height comes off the built
- * machine. It is here so a run can escalate by scale rather than only by
- * numbers, and so the preset menu can be read in an order that means
- * something.
- *
- * `blurb` says what the machine is FOR. Weapons carry a line of prose,
- * arenas carry one, bones carry one, difficulties carry one — the machines,
- * which are the thing this entire game is about choosing between, carried
- * none, so a player looking at twenty silhouettes had to fly each of them to
- * find out which one answered the question they had. One line, about the
- * job rather than the parts: the picture already covers the parts.
- */
-export const PRESET_LIST = [
-  {
-    id: 'gnat', label: 'GNAT', size: 'tiny', build: presetGnat,
-    blurb: '最小。銃1つと推進だけ。当てられなければ勝てる',
-  },
-  {
-    id: 'mite', label: 'MITE', size: 'tiny', build: presetMite,
-    blurb: '二脚の斥候。軽く、素直に歩く',
-  },
-  {
-    id: 'spark', label: 'SPARK', size: 'tiny', build: presetSpark,
-    blurb: '球体の周りをビットが回る。脚は無い',
-  },
-  {
-    id: 'tick', label: 'TICK', size: 'tiny', build: presetTick,
-    blurb: 'ブレードだけ。近づけなければ何もできない',
-  },
-
-  {
-    id: 'quill', label: 'QUILL', size: 'tiny', build: presetQuill,
-    blurb: 'コアが小さい。同じ重さで最も脆く、最も身軽',
-  },
-  {
-    id: 'hopper', label: 'POGO', size: 'small', build: presetHopper,
-    blurb: '一本脚で跳ねる。着地の勢いがそのまま次の跳躍になる',
-  },
-  {
-    id: 'dart', label: 'DART', size: 'small', build: presetDart,
-    blurb: '翼のある高速機。地上に降りない',
-  },
-  {
-    id: 'scarab', label: 'SCARAB', size: 'small', build: presetScarab,
-    blurb: '四脚で低く構える。転びにくい',
-  },
-  {
-    id: 'pip', label: 'PIP', size: 'small', build: presetPip,
-    blurb: '動かない砲台。射線を通せる場所を選ぶ機体',
-  },
-  {
-    id: 'fang', label: 'FANG', size: 'small', build: presetFang,
-    blurb: '狼。脚が体の真下にあり、走って斬り抜ける',
-  },
-  {
-    id: 'kasa', label: 'KASA', size: 'small', build: presetKasa,
-    blurb: '唐傘お化け。一本脚で跳び、宙に浮くと傘が開く',
-  },
-  {
-    id: 'rota', label: 'ROTA', size: 'small', build: presetRota,
-    blurb: '一輪の車輪。転がった分だけ回り、円盤を投げる',
-  },
-
-  {
-    id: 'vesper', label: 'VESPER', size: 'medium', build: presetVesper,
-    blurb: '足を着けない細身の高機動機。斬って撃てる。迷ったらこれ',
-  },
-  {
-    id: 'biped', label: 'STRIDER', size: 'medium', build: presetBiped,
-    blurb: '標準的な二脚。歩いて撃ち合う',
-  },
-  {
-    id: 'multileg', label: 'CRAWLER', size: 'medium', build: presetMultileg,
-    blurb: '四脚の中型。安定と速さの中間',
-  },
-  {
-    id: 'bits', label: 'FUNNEL', size: 'medium', build: presetBits,
-    blurb: '浮遊ビットが自分で撃つ。本体は逃げに徹する',
-  },
-  {
-    id: 'lance', label: 'LANCE', size: 'medium', build: presetLance,
-    blurb: '突撃用の二脚。前に出るためだけの形',
-  },
-  {
-    id: 'turtle', label: 'TURTLE', size: 'medium', build: presetTurtle,
-    blurb: '厚い甲羅の四脚。削られながら前に出る',
-  },
-  {
-    id: 'sagitta', label: 'SAGITTA', size: 'medium', build: presetSagitta,
-    blurb: '四脚の上に上半身。走る向きと撃つ向きが別',
-  },
-  {
-    id: 'triad', label: 'TRIAD', size: 'medium', build: presetTriad,
-    blurb: '三本脚で高く立つ。見下ろしてレーザーを撃つ',
-  },
-  {
-    id: 'raptor', label: 'RAPTOR', size: 'medium', build: presetRaptor,
-    blurb: '恐竜。前傾で走り、背中の迫撃砲を起こして撃つ',
-  },
-  {
-    id: 'naga', label: 'NAGA', size: 'medium', build: presetNaga,
-    blurb: '下半身が蛇。脚が無いので転ばず、滑って寄る',
-  },
-  {
-    id: 'crane', label: 'CRANE', size: 'medium', build: presetCrane,
-    blurb: '四つ折りの長い脚。背は高いが胴は小さい',
-  },
-  {
-    id: 'bias', label: 'BIAS', size: 'medium', build: presetBias,
-    blurb: '左右非対称。右腕のドリルと、左の小さな盾',
-  },
-  {
-    id: 'manus', label: 'MANUS', size: 'medium', build: presetManus,
-    blurb: '巨大な手。五本の指で歩き、地を這う波を放つ',
-  },
-  {
-    id: 'jester', label: 'JESTER', size: 'medium', build: presetJester,
-    blurb: '逆立ちの道化。手で歩き、足の裏から撃つ',
-  },
-  {
-    id: 'manta', label: 'MANTA', size: 'medium', build: presetManta,
-    blurb: 'エイ。大きく羽ばたいて飛び、腹から機雷をまく',
-  },
-  {
-    id: 'scorpio', label: 'SCORPIO', size: 'medium', build: presetScorpio,
-    blurb: 'サソリ。爪で引き寄せ、尾の杭でとどめを刺す',
-  },
-
-  {
-    id: 'titan', label: 'TITAN', size: 'large', build: presetTitan,
-    blurb: '重二脚。踏み出しは遅いが、当たれば終わる',
-  },
-  {
-    id: 'spider', label: 'SPIDER', size: 'large', build: presetSpider,
-    blurb: '六脚。足場を選ばず、どこでも立てる',
-  },
-  {
-    id: 'hauler', label: 'HAULER', size: 'large', build: presetHauler,
-    blurb: '大型の浮遊機。積載を火力に置き換えた形',
-  },
-  {
-    id: 'wyvern', label: 'WYVERN', size: 'large', build: presetWyvern,
-    blurb: '飛行大型機。真上から撃つ',
-  },
-  {
-    id: 'asura', label: 'ASURA', size: 'large', build: presetAsura,
-    blurb: '四本腕。上の二本で斬り、下の二本で撃つ',
-  },
-  {
-    id: 'brute', label: 'BRUTE', size: 'large', build: presetBrute,
-    blurb: '前腕で歩く類人猿型。前が長く、後ろが短い',
-  },
-  {
-    id: 'gemini', label: 'GEMINI', size: 'large', build: presetGemini,
-    blurb: '上半身が二つ、脚は三本。二人三脚で歩く',
-  },
-  {
-    id: 'hydra', label: 'HYDRA', size: 'large', build: presetHydra,
-    blurb: '三つ首。それぞれ別の武器をくわえ、別々に動く',
-  },
-  {
-    id: 'izba', label: 'IZBA', size: 'large', build: presetIzba,
-    blurb: '鶏の脚が生えた家。煙突から子弾をばらまく',
-  },
-  {
-    id: 'anvil', label: 'ANVIL', size: 'large', build: presetAnvil,
-    blurb: 'ほぼコアだけの二脚。同じ重さで最も硬い',
-  },
-  {
-    id: 'myriapod', label: 'MYRIAPOD', size: 'large', build: presetMyriapod,
-    blurb: '八脚の長胴。作れる上限に近い一機',
-  },
-
-  {
-    id: 'colossus', label: 'COLOSSUS', size: 'huge', build: presetColossus,
-    blurb: '最重量の二脚。近づかれるまでは無敵',
-  },
-  {
-    id: 'leviathan', label: 'LEVIATHAN', size: 'huge', build: presetLeviathan,
-    blurb: '八脚の巨体。歩く要塞',
-  },
-  {
-    id: 'kraken', label: 'KRAKEN', size: 'huge', build: presetKraken,
-    blurb: '六本の触手を垂らして浮く。どの腕も武器になる',
-  },
-  {
-    id: 'tatsu', label: 'TATSU', size: 'huge', build: presetTatsu,
-    blurb: '長い胴をうねらせて飛ぶ龍。ためて、一気に吐く',
-  },
-  {
-    id: 'fortress', label: 'FORTRESS', size: 'huge', build: presetFortress,
-    blurb: '不動の要塞。四隅の砲塔で全周を撃つ',
-  },
-];
-
-/** The size classes, smallest first. */
-export const SIZE_CLASSES = ['tiny', 'small', 'medium', 'large', 'huge'];
-
-/** Which machines are in a class. */
-export function presetsOfSize(size) {
-  return PRESET_LIST.filter((p) => p.size === size).map((p) => p.id);
-}
-
-/**
- * Keyed by id, the shape everything already asks for.
- *
- * `core` is not a machine — it is the empty starting point the editor
- * offers, and it belongs in this list because that is where somebody looks
- * for it.
- */
-export const PRESETS = Object.fromEntries([
-  ...PRESET_LIST.map((p) => [p.id, { label: p.label, size: p.size, build: p.build }]),
-  ['core', { label: 'コアのみ', size: 'tiny', build: () => Assembly.createDefault() }],
-]);

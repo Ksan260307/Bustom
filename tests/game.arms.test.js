@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Projectiles } from '../src/game/Weapons.js';
 import { TRICKS } from '../src/game/Tricks.js';
 import { Robot } from '../src/game/Robot.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { ARMS, WEAPON_GROUPS, pressDamage, weaponReach } from '../src/core/Arms.js';
 import { EQUIP, EQUIP_META, WEAPON_TYPES, WEAPON_VOICE } from '../src/core/constants.js';
 import { hashFight } from '../src/net/StateHash.js';

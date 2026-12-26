@@ -226,6 +226,9 @@ export const EDITOR2 = {
     'Set one joint at a time. Picking one of these writes over it',
   '上半身を支える腰。ひねりも前のめりも機体が自分で決める':
     'What a chest stands on. The machine does the turning and the leaning itself',
+  '背骨': 'Spine',
+  '先に脚の付いた胴の継ぎ目。動物型の機体が走ると、ここでしなる':
+    'A join in the body with legs beyond it. An Animal bends here as it runs',
   '腰ひねり': 'Waist twist',
   翼: 'Wing',
   'ゆっくり羽ばたき、ブーストで開く': 'Beats slowly, and opens on the boost',
@@ -361,6 +364,14 @@ export const EDITOR2 = {
   'この機体の武器': 'On this machine',
   '名前や効果で探す': 'Search by name or effect',
   '「{0}」に合うものはありません': 'Nothing here matches "{0}"',
+
+  // ---- src/ui/Shelf.js, src/ui/Sortie.js: which of the hundred
+  '名前や特徴で探す': 'Search by name or what it is',
+  '系統': 'KIND',
+  '正統派': 'Classic',
+  '変わり種': 'Offbeat',
+  '奇抜': 'Wild',
+  'この組み合わせの機体はありません': 'There is no machine like that',
   '装備中 ×{0}': 'On it ×{0}',
   '装備中': 'On it',
   '武器を選ぶ': 'Choose a weapon',

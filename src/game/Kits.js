@@ -5,10 +5,10 @@ import { EQUIP, EQUIP_META, FACE_NORMAL } from '../core/constants.js';
 // ============================================================
 //  Kits : what else an opponent may turn up with.
 //
-//  Every machine a run sends had one gun, and always the same one. There are
-//  fifty guns and a hundred plates now, and twenty-seven of the hundred and
-//  fifty were ever met by anybody. So each of them has a second set, and a
-//  run draws which of the two it is this time. See `waveSpecs`.
+//  Every machine a run sends has one gun it was drawn round. There are fifty
+//  guns and a hundred plates, and with only that one, most of them would never
+//  be met by anybody. So each machine has a second set, and a run draws which
+//  of the two it is this time. See `waveSpecs`.
 //
 //    gun     what it fights with
 //    lead    something it uses first, when it has it, and then goes back to
@@ -45,6 +45,11 @@ export const KITS = {
   spark: { gun: E.CHAIN, taps: 2, fits: [E.AIRCHARGE, E.BEACON] },
   tick: { gun: E.TIMEBOMB, fits: [E.QUICKDASH, E.BEACON], habit: 'steady' },
   quill: { gun: E.NEEDLE, fits: [E.GIANTKILLER, E.STREAMER] },
+  pico: { gun: E.MAGNUM, fits: [E.QUICKDRAW, E.CREST] },
+  sprite: { gun: E.BITS, fits: [E.AIRSTEP, E.AURA] },
+  wasp: { gun: E.FLAK, taps: 5, fits: [E.HIVELOCITY, E.STREAMER] },
+  pawn: { gun: E.GRENADE, fits: [E.BALLAST, E.SMOKER] },
+  hob: { gun: E.FLAME, fits: [E.BLOODFUEL, E.SMOKER], habit: 'steady' },
 
   // ---- small
   hopper: { gun: E.SPLITTER, taps: 2, fits: [E.TRAMPOLINE, E.DIVER, E.BOB, E.CREST] },
@@ -54,6 +59,21 @@ export const KITS = {
   fang: { gun: E.BLADE, lead: E.WARP, fits: [E.BACKSTAB, E.SPRINT, E.STREAMER] },
   kasa: { gun: E.ORBITAL, lead: E.REPULSE, fits: [E.AIRBRAKE, E.LIFTER, E.AURA] },
   rota: { gun: E.SAWRING, fits: [E.GYRO, E.STRIDE, E.CREST], style: 'rusher', range: TOUCH },
+  grunt: { gun: E.NAPALM, taps: 2, fits: [E.STARTER, E.SMOKER] },
+  rook: { gun: E.MAGNUM, lead: E.WALL, fits: [E.EDGEGUARD, E.LAMP] },
+  sabre: { gun: E.BLADE, lead: E.PARRY, fits: [E.STREAK, E.CREST] },
+  kage: { gun: E.TIMEBOMB, lead: E.WARP, fits: [E.BACKSTAB, E.SMOKER], habit: 'steady' },
+  kite: { gun: E.SPLITTER, taps: 2, fits: [E.AIRCHARGE, E.STREAMER], range: CLOSE },
+  swift: { gun: E.CHAKRAM, fits: [E.SPRINT, E.CREST] },
+  ranger: { gun: E.SNIPER, fits: [E.LONGBARREL, E.BEACON] },
+  warden: { gun: E.CHAIN, taps: 2, lead: E.REPULSE, fits: [E.PAYBACK, E.BEACON] },
+  mason: { gun: E.ROLLER, taps: 2, fits: [E.STOMP, E.LAMP], habit: 'steady' },
+  mercy: { gun: E.ORBITAL, fits: [E.SIPHON, E.AURA], range: CLOSE },
+  jolt: { gun: E.DRAIN, fits: [E.CONVERTER, E.AURA] },
+  hoplite: { gun: E.SPREAD, fits: [E.FRONTGUARD, E.CREST], range: CLOSE },
+  harrier: { gun: E.BURST, fits: [E.GLIDER, E.STREAMER], range: CLOSE },
+  dune: { gun: E.GRENADE, fits: [E.SPRINT, E.SMOKER] },
+  sled: { gun: E.SWEEP, fits: [E.SIDESTEP, E.LAMP], range: CLOSE },
 
   // ---- medium
   biped: { gun: E.BURST, lead: E.EMP, fits: [E.JUSTDODGE, E.QUICKDRAW, E.HATCH, E.AURA] },
@@ -73,6 +93,28 @@ export const KITS = {
   jester: { gun: E.REMOTE, fits: [E.BACKSTEP, E.AFTERIMAGE, E.OPENER, E.CREST], range: CONTACT },
   manta: { gun: E.SWEEP, fits: [E.GLIDER, E.REGENBRAKE, E.STREAMER], range: CLOSE },
   scorpio: { gun: E.NEEDLE, fits: [E.THORNS, E.CHOKE, E.BEACON], range: CLOSE, habit: 'steady' },
+  paladin: { gun: E.WAVE, fits: [E.LASTSTAND, E.AURA], style: 'orbit', range: CLOSE, habit: 'steady' },
+  ronin: { gun: E.BLADE, lead: E.WARP, fits: [E.QUICKDRAW, E.STREAMER] },
+  marshal: { gun: E.LASER, lead: E.MARKER, fits: [E.OPENER, E.AURA], range: CLOSE },
+  vulcan: { gun: E.FLAK, taps: 5, fits: [E.RELOADER, E.SMOKER] },
+  scope: { gun: E.RAILCANNON, fits: [E.LONGBARREL, E.LAMP] },
+  maul: { gun: E.FIST, lead: E.EMP, fits: [E.BRUISER, E.SMOKER], range: CLOSE, habit: 'steady' },
+  wraith: { gun: E.DRAIN, lead: E.WARP, fits: [E.AFTERIMAGE, E.AURA] },
+  hussar: { gun: E.BURST, fits: [E.LONGDASH, E.STREAMER], range: CLOSE },
+  bastion: { gun: E.MAGNUM, lead: E.WALL, fits: [E.CRUST, E.LAMP], habit: 'steady' },
+  corsair: { gun: E.MAGNUM, lead: E.REPULSE, fits: [E.SCAVENGER, E.SMOKER], habit: 'steady' },
+  ignis: { gun: E.NAPALM, taps: 2, fits: [E.HIEXPLOSIVE, E.SMOKER], range: CLOSE },
+  glacier: { gun: E.NEEDLE, lead: E.FREEZE, fits: [E.PULSE, E.CREST] },
+  tempest: { gun: E.VORTEX, fits: [E.OVERCLOCK, E.BEACON] },
+  seraph: { gun: E.BITS, fits: [E.AIRCHARGE, E.AURA] },
+  eclipse: { gun: E.SAWRING, fits: [E.GYRO, E.CREST], style: 'rusher', range: TOUCH },
+  howitzer: { gun: E.BARRAGE, taps: 2, fits: [E.STABILIZER, E.BEACON], range: CLOSE },
+  boxer: { gun: E.HAMMER, fits: [E.COUNTERSTEP, E.CREST], range: CONTACT, habit: 'closer' },
+  oracle: { gun: E.ORBITAL, fits: [E.SOLAR, E.BEACON], range: MID, habit: 'steady' },
+  trident: { gun: E.WHIP, fits: [E.DIVER, E.STREAMER], style: 'rusher', range: CONTACT },
+  panzer: { gun: E.ROLLER, taps: 2, fits: [E.BALLAST, E.SMOKER] },
+  falcon: { gun: E.CHAIN, taps: 2, fits: [E.CRUISER, E.STREAMER], range: CLOSE },
+  helix: { gun: E.TIMEBOMB, taps: 2, fits: [E.HIEXPLOSIVE, E.LAMP] },
 
   // ---- large
   anvil: {
@@ -92,6 +134,17 @@ export const KITS = {
   gemini: { gun: E.SPREAD, lead: E.WARP, fits: [E.CONVERTER, E.DASHBOMB, E.BACKSTAB, E.STREAMER], habit: 'steady' },
   hydra: { gun: E.NAPALM, fits: [E.MENDER, E.SCAVENGER, E.THROB, E.THORNS, E.SMOKER] },
   izba: { gun: E.TURRET, fits: [E.BRACER, E.PULSE, E.AUTOBARRIER, E.LAMP], habit: 'planted' },
+  goliath: { gun: E.CLUSTER, fits: [E.BERSERK, E.SPIKE, E.LASTROUND, E.SMOKER], range: CLOSE, habit: 'steady' },
+  baron: { gun: E.WHIP, fits: [E.KILLRUSH, E.STREAK, E.BLOODFUEL, E.CREST], habit: 'steady' },
+  arsenal: { gun: E.BARRAGE, taps: 2, fits: [E.EXTRAMAG, E.HIEXPLOSIVE, E.STABILIZER, E.BEACON], range: CLOSE },
+  shogun: { gun: E.SPLITTER, lead: E.PARRY, fits: [E.PHOENIX, E.STREAK, E.FLANKGUARD, E.STREAMER] },
+  sentinel: { gun: E.CHARGE, fits: [E.FLANKGUARD, E.AUTOBARRIER, E.QUICKCHARGE, E.AURA], range: MID },
+  atlas: { gun: E.GRENADE, fits: [E.STABILIZER, E.HEAVYROUND, E.BRACER, E.SMOKER], range: MID },
+  archon: { gun: E.TIMEBOMB, taps: 2, fits: [E.SOLAR, E.CONVERTER, E.AIRBRAKE, E.AURA] },
+  juggernaut: {
+    gun: E.RAILCANNON, fits: [E.BULKHEAD, E.EXTRAMAG, E.LONGBARREL, E.LAMP], range: MID, habit: 'planted',
+  },
+  condor: { gun: E.TIMEBOMB, taps: 2, fits: [E.GLIDER, E.AIRBRAKE, E.BLASTGUARD, E.SMOKER] },
 
   // ---- huge
   colossus: {
@@ -106,6 +159,13 @@ export const KITS = {
   tatsu: { gun: E.CHARGE, lead: E.CHAIN, fits: [E.AIRCHARGE, E.CRUISER, E.OVERCLOCK, E.STABILIZER, E.AURA], range: CLOSE },
   fortress: {
     gun: E.RAILCANNON, fits: [E.SOLAR, E.BRACER, E.STABILIZER, E.AUTOBARRIER, E.PISTON, E.LAMP], habit: 'planted',
+  },
+  emperor: { gun: E.SPLITTER, taps: 2, lead: E.REPULSE, fits: [E.LASTSTAND, E.STABILIZER, E.OVERCLOCK, E.AURA] },
+  gigas: { gun: E.SWEEP, fits: [E.STOMP, E.BERSERK, E.BRUISER, E.BULKHEAD, E.SMOKER] },
+  behemoth: { gun: E.BARRAGE, taps: 2, fits: [E.STABILIZER, E.BRACER, E.STOMP, E.AUTOBARRIER, E.LAMP], range: CLOSE },
+  armada: { gun: E.FLAK, taps: 5, fits: [E.EXTRAMAG, E.SOLAR, E.BEAMCOAT, E.STABILIZER, E.BEACON], range: CLOSE },
+  mammoth: {
+    gun: E.WAVE, lead: E.FREEZE, fits: [E.SPIKE, E.BALLAST, E.PHOENIX, E.HEAVYROUND, E.CREST], range: CLOSE,
   },
 };
 

@@ -1692,6 +1692,8 @@ export function computeStats(assembly, rig = null) {
     ...meshCost(rig),
     ...loadout,
     fighter,
+    /** Whose legs they are, if somebody has said: see CORE_TRAITS. */
+    tread: [CORE_TRAIT.BEAST, CORE_TRAIT.INSECT].includes(traitOf(core)) ? traitOf(core) : null,
     hoverHeight: fighter
       ? Math.max(loadout.hoverHeight, FIGHTER.hover + extent * FIGHTER.clear) : loadout.hoverHeight,
   };
@@ -1806,19 +1808,3 @@ export function countLimbs(assembly) {
 }
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
-
-// ============================================================
-//  Presets — the editor ships with something already walking.
-// ============================================================
-
-/**
- * The machines that come with the game.
- *
- * They live in `Presets.js` — twenty of them across five size classes, and
- * a file of build recipes is a different kind of thing from the model they
- * are built with. Re-exported here because everything already asks Assembly
- * for them.
- */
-export {
-  PRESETS, PRESET_LIST, SIZE_CLASSES, presetsOfSize, starterParts,
-} from './Presets.js';

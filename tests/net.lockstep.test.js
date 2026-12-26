@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Robot } from '../src/game/Robot.js';
 import { Projectiles } from '../src/game/Weapons.js';
 
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { Random } from '../src/core/Random.js';
 import { EQUIP, ACTION_BITS, LOOK_SCALE, STEP } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';

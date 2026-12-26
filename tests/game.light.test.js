@@ -5,7 +5,7 @@ import { Barriers } from '../src/game/Barrier.js';
 import { Ribbon } from '../src/game/Glow.js';
 import { Wake } from '../src/game/Wake.js';
 import { Rig } from '../src/core/Rig.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 
 // ============================================================
 //  The light itself: the buffers it is written into, the shell a barrier is,

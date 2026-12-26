@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { Debris } from '../src/game/Debris.js';
 import { Robot } from '../src/game/Robot.js';
-import { Assembly, PRESETS, computeStats, _resetIds } from '../src/core/Assembly.js';
-import { PRESET_LIST } from '../src/core/Presets.js';
+import { Assembly, computeStats, _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
+import { PRESET_LIST } from '../src/core/Roster.js';
 import { EQUIP, EQUIP_META } from '../src/core/constants.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 

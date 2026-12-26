@@ -1134,13 +1134,20 @@ export const STAGGER = {
  * work it out from, and it is true of a fortress, a cargo lifter and a ball
  * with guns going round it, none of which ought to do a barrel roll.
  */
-export const CORE_TRAIT = { PLAIN: 'plain', FIGHTER: 'fighter' };
+export const CORE_TRAIT = { PLAIN: 'plain', FIGHTER: 'fighter', BEAST: 'beast', INSECT: 'insect' };
 export const CORE_TRAITS = {
   [CORE_TRAIT.PLAIN]: {
-    label: '標準', blurb: '脚があれば歩き、無ければ浮いて滑る',
+    label: '標準',
+    blurb: '脚があれば歩き、無ければ浮いて滑る。4本の脚が体の下に付いていれば動物、それ以外の多脚は虫の歩き方になる',
   },
   [CORE_TRAIT.FIGHTER]: {
     label: '戦闘機', blurb: '床に降りず、少し浮いて飛ぶ。旋回で機体を傾け、ダッシュでローリングする',
+  },
+  [CORE_TRAIT.BEAST]: {
+    label: '動物型', blurb: '3本以上の脚で動物のように歩く。軽い機体は地面を蹴って駆け、重い機体は一歩ずつ踏みしめる',
+  },
+  [CORE_TRAIT.INSECT]: {
+    label: '虫型', blurb: '3本以上の脚を細かく運び、体を揺らさず這う。大きい機体ほど足取りが重くなる',
   },
 };
 export const isCoreTrait = (v) => typeof v === 'string' && Object.hasOwn(CORE_TRAITS, v);
@@ -2156,8 +2163,12 @@ function numbersIn(value, out) {
  *      weapons
  *  13  a machine can be slowed, jammed, set alight and marked, and what its
  *      plates do depends on what is going on: see Gear.js
+ *  14  an animal on more than two legs walks, trots or gallops, and turns into
+ *      the way it is going, guns and all; a big insect treads slower; a core
+ *      says which of the two it is; and most of the machines there were are
+ *      built a little differently
  */
-const RULES = 13;
+const RULES = 14;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

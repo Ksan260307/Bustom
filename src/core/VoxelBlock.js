@@ -33,6 +33,41 @@ export function inBrush(dx, dy, dz, r) {
   return Math.abs(dx) <= r && Math.abs(dy) <= r && Math.abs(dz) <= r;
 }
 
+/** Up to here the answer is kept: a megabyte a shape is not worth keeping. */
+const KEEP_UP_TO = 50;
+const cuts = new Map();
+
+/**
+ * Which cells a shape fills on a grid this fine, and how many that is.
+ *
+ * Worked out once. A machine is fifty blocks out of the same six shapes, and
+ * every one of them asked the mask about every one of its thirty-two thousand
+ * cells: when it was built, again when it was saved, and again when it was
+ * read back. With a hundred machines to choose from that was eight seconds.
+ */
+function cutOf(shape, n) {
+  const key = `${shape}:${n}`;
+  const had = cuts.get(key);
+  if (had) return had;
+  const mask = shapeMask(shape);
+  const step = 2 / n;
+  const cells = new Uint8Array(n * n * n);
+  let solid = 0;
+  let i = 0;
+  for (let z = 0; z < n; z++) {
+    const cz = (z + 0.5) * step - 1;
+    for (let y = 0; y < n; y++) {
+      const cy = (y + 0.5) * step - 1;
+      for (let x = 0; x < n; x++, i++) {
+        if (mask((x + 0.5) * step - 1, cy, cz)) { cells[i] = 1; solid++; }
+      }
+    }
+  }
+  const cut = { cells, solid };
+  if (n <= KEEP_UP_TO) cuts.set(key, cut);
+  return cut;
+}
+
 export class VoxelBlock {
   /**
    * @param {number} n           sculpt resolution (cells per edge)
@@ -451,28 +486,17 @@ export class VoxelBlock {
    * modifier on top of them.
    */
   fillShape(shape, colorIndex = 0) {
-    const mask = shapeMask(shape);
-    const n = this.n;
-    const v = colorIndex + 1;
-    const step = 2 / n;
-    let solid = 0;
-    for (let z = 0; z < n; z++) {
-      const cz = (z + 0.5) * step - 1;
-      for (let y = 0; y < n; y++) {
-        const cy = (y + 0.5) * step - 1;
-        for (let x = 0; x < n; x++) {
-          const cx = (x + 0.5) * step - 1;
-          const on = mask(cx, cy, cz) ? 1 : 0;
-          this.data[x + y * n + z * n * n] = on ? v : 0;
-          solid += on;
-        }
-      }
-    }
+    const { cells, solid } = cutOf(shape, this.n);
     // A shape too fine for the grid would leave an invisible block, which is
     // a worse answer than ignoring the request.
     if (solid === 0) return this.fill(colorIndex);
+    const v = colorIndex + 1;
+    for (let i = 0; i < cells.length; i++) this.data[i] = cells[i] * v;
     this.solid = solid;
     this.markAllDirty();
+    // Nobody has touched it yet, so there is nothing to go and look at.
+    this._pristineFor = shape;
+    this._pristineValue = true;
     this._cut = { shape, color: colorIndex };
     return this;
   }
@@ -500,32 +524,22 @@ export class VoxelBlock {
   }
 
   _scanPristine(shape) {
-    const mask = shapeMask(shape);
-    const n = this.n;
-    const step = 2 / n;
-    for (let z = 0; z < n; z++) {
-      const cz = (z + 0.5) * step - 1;
-      for (let y = 0; y < n; y++) {
-        const cy = (y + 0.5) * step - 1;
-        for (let x = 0; x < n; x++) {
-          const cx = (x + 0.5) * step - 1;
-          const want = mask(cx, cy, cz);
-          if (want !== !!this.data[x + y * n + z * n * n]) return false;
-        }
-      }
-    }
+    const { cells } = cutOf(shape, this.n);
+    for (let i = 0; i < cells.length; i++) if (!cells[i] !== !this.data[i]) return false;
     return true;
   }
 
   /** The palette index most of this block is made of. */
   mainColor() {
-    const tally = new Map();
+    const tally = new Uint32Array(256);
+    // In the order they turn up, which is who wins when it is even.
+    const seen = [];
     for (let i = 0; i < this.data.length; i++) {
       const v = this.data[i];
-      if (v) tally.set(v, (tally.get(v) ?? 0) + 1);
+      if (v && tally[v]++ === 0) seen.push(v);
     }
     let best = 1, bestN = 0;
-    for (const [v, count] of tally) if (count > bestN) { best = v; bestN = count; }
+    for (const v of seen) if (tally[v] > bestN) { best = v; bestN = tally[v]; }
     return best - 1;
   }
 

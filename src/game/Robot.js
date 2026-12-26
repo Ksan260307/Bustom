@@ -1212,7 +1212,13 @@ export class SimpleAI {
       // was over `level` four steps after it left the floor and spent the rest
       // of its own beat being pushed back down: eight metres, not twenty-two.
       if (!up) this.beat = 0;
-      else if (!this.beat) this.beat = over > AI.level && !(r.body.grounded > 0.5) ? -1 : 1;
+      // Over what it is fighting, or off its own floor, whichever is more. On
+      // the way down where it is going is the floor, and something light
+      // enough took off again from nine metres up.
+      else if (!this.beat) {
+        const high = Math.max(over, r.position.y - r.body.rideHeight - r.body.env.groundY);
+        this.beat = high > AI.level && !(r.body.grounded > 0.5) ? -1 : 1;
+      }
       up = this.beat > 0 && !tooHigh;
       down ||= this.beat < 0 && over > 0;
     }

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { copyParts, pasteParts, nudgeFor, mountFor } from '../src/editor/Clipboard.js';
-import { PRESETS, _resetIds } from '../src/core/Assembly.js';
+import { _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { SIZE_STEP } from '../src/core/constants.js';
 
 // ============================================================

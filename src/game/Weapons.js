@@ -310,12 +310,27 @@ function welded(parts) {
   return geo;
 }
 
-/** A fist, knuckles along +Z, with a cuff behind it. */
+/**
+ * A fist, knuckles along +Z, with a cuff behind it.
+ *
+ * Four fingers with dark between them, folded over, and a thumb across the
+ * front. On the big machines it is two metres of the screen, and two white
+ * boxes that size are two white boxes.
+ */
 const fistGeometry = () => welded([
-  painted(new THREE.BoxGeometry(1.5, 1.3, 1.1).translate(0, 0, 0.2), 0xd6dce6),
-  ...[-0.54, -0.18, 0.18, 0.54].map((x) => painted(new THREE.BoxGeometry(0.32, 0.72, 0.5).translate(x, 0.12, 0.9), 0xf2f5fa)),
-  painted(new THREE.BoxGeometry(0.4, 0.5, 0.9).translate(-0.9, -0.2, 0.4), 0x8d97a8),
-  painted(new THREE.CylinderGeometry(0.62, 0.86, 1.1, 8).rotateX(Math.PI / 2).translate(0, 0, -0.85), 0x3a4250),
+  painted(new THREE.BoxGeometry(1.4, 1.1, 1.1).translate(0, 0, 0.1), 0x2f3644),
+  painted(new THREE.BoxGeometry(1.24, 0.2, 0.86).translate(0, 0.62, 0), 0x9aa5b6),
+  ...[-0.57, -0.19, 0.19, 0.57].flatMap((x) => [
+    painted(new THREE.BoxGeometry(0.31, 0.32, 0.6).translate(x, 0.44, 0.74), 0x9aa5b6),
+    painted(new THREE.BoxGeometry(0.31, 0.74, 0.34).translate(x, 0.12, 1.04), 0xc2cad6),
+    painted(new THREE.BoxGeometry(0.29, 0.28, 0.6).translate(x, -0.36, 0.8), 0x6d7788),
+    painted(new THREE.OctahedronGeometry(0.19, 0).translate(x, 0.5, 1.1), 0xff8a4a),
+  ]),
+  painted(new THREE.BoxGeometry(0.34, 0.4, 0.95).rotateY(0.2).translate(-0.86, -0.16, 0.5), 0x8d97a8),
+  painted(new THREE.BoxGeometry(0.8, 0.28, 0.28).translate(-0.5, -0.24, 1.26), 0x8d97a8),
+  painted(new THREE.CylinderGeometry(0.66, 0.84, 1, 8).rotateX(Math.PI / 2).translate(0, 0, -0.9), 0x3a4250),
+  painted(new THREE.CylinderGeometry(0.8, 0.8, 0.2, 8).rotateX(Math.PI / 2).translate(0, 0, -0.56), 0xc2cad6),
+  painted(new THREE.CylinderGeometry(0.96, 0.96, 0.24, 8).rotateX(Math.PI / 2).translate(0, 0, -1.26), 0xd2503c),
 ]);
 
 /** A ball with studs on it, and a band. */

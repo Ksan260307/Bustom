@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import './helpers/dom.js';
-import { PRESETS, computeStats } from '../src/core/Assembly.js';
+import { computeStats } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { Rig } from '../src/core/Rig.js';
 import { Animator } from '../src/anim/Animator.js';
 import { chase, Sprung } from '../src/anim/Spring.js';

@@ -13,7 +13,7 @@ import {
   DIFFICULTIES, DIFFICULTY_ORDER, THEMES, KIT_FROM, powerAt,
 } from '../game/SoloRun.js';
 import { UPGRADES } from '../game/Upgrades.js';
-import { PRESETS, SIZE_CLASSES, presetsOfSize } from '../core/Assembly.js';
+import { PRESETS, SIZE_CLASSES, presetsOfSize } from '../core/Roster.js';
 
 /** What each size class is called where a player will read it. */
 const SIZE_HELP = {
@@ -298,6 +298,8 @@ export class Help {
       keyTable(Object.entries(BONE_META).map(([, m]) => [t(m.label), t(m.blurb) ?? ''])),
       para(t('脚の本数で歩き方が変わります。'),
         h('br'), t('腿と脛のようにボーンを繋いだ場合も、脚は1本と数えます。'),
+        h('br'), t('脚が3本以上あるときは、コアの「特性」で'),
+        h('b', {}, t('動物型 / 虫型')), t('を選べます。標準のままなら、脚の付き方から決まります。'),
         h('br'), t('横にダッシュ以上の速さで流れているときは、'),
         h('b', {}, t('歩かずに脚を寝かせて滑ります')), '。'),
 
@@ -318,6 +320,7 @@ export class Help {
         [t('股関節'), t('脚の根元のレッグボーン。効きは標準のまま')],
         [t('膝'), t('その先のレッグボーン。ずらしを少し入れると脛が振れます')],
         [t('腰'), t('脚より上に、腕や頭を載せたカスタムボーン。載せるだけで腰として動く')],
+        [t('背骨'), t('前脚と後ろ脚の間で胴を分け、カスタムボーンで繋ぐ。動物型が走ると、ここでしなる')],
       ]),
       para(t('「選んだパーツ」に '),
         h('b', {}, t('肩 / 股関節 / しなり / 固定')),

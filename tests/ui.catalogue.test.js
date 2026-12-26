@@ -10,13 +10,14 @@ vi.mock('../src/game/Sky.js', async (importOriginal) => ({
 
 const { installDom } = await import('./helpers/dom.js');
 const {
-  Catalogue, COUNTS, plainWord, recentPlates, rememberPlate, weaponOptions, factsOf,
+  Catalogue, COUNTS, recentPlates, rememberPlate, weaponOptions, factsOf,
 } = await import('../src/ui/Catalogue.js');
+const { plainWord } = await import('../src/ui/Browse.js');
 const { EQUIP, EQUIP_META, SYSTEM_TYPES, WEAPON_TYPES } = await import('../src/core/constants.js');
 const { WEAPON_GROUPS } = await import('../src/core/Arms.js');
 const { PLATE_GROUPS } = await import('../src/core/Plates.js');
 const { PART_LIST } = await import('../src/core/parts/index.js');
-const { PRESETS } = await import('../src/core/Assembly.js');
+const { PRESETS } = await import('../src/core/Roster.js');
 const { setLocale } = await import('../src/ui/i18n.js');
 
 // ============================================================

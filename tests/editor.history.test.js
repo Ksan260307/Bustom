@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { History } from '../src/editor/History.js';
 import { PartLibrary } from '../src/editor/PartLibrary.js';
-import { starterParts } from '../src/core/Assembly.js';
-import { Assembly, PRESETS, _resetIds } from '../src/core/Assembly.js';
+import { starterParts } from '../src/core/Presets.js';
+import { Assembly, _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { setLocale } from '../src/ui/i18n.js';
 
 // ============================================================

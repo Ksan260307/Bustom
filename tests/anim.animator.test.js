@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Animator, waveAt } from '../src/anim/Animator.js';
 import { Rig } from '../src/core/Rig.js';
-import { Assembly, PRESETS, computeStats } from '../src/core/Assembly.js';
+import { Assembly, computeStats } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { BONE, EQUIP, RUN } from '../src/core/constants.js';
 
 const IDENTITY = new THREE.Quaternion();

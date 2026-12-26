@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Rig } from '../src/core/Rig.js';
-import { Assembly, PRESETS, PRESET_LIST } from '../src/core/Assembly.js';
+import { Assembly } from '../src/core/Assembly.js';
+import { PRESETS, PRESET_LIST } from '../src/core/Roster.js';
 
 // ============================================================
 //  One mesh per joint.

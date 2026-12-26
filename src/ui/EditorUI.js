@@ -11,9 +11,10 @@ import {
   BONE_GAIN_MAX, BONE_LAG_MAX, LIMIT_MODES, CHAIN_FALLOFF_DEFAULT,
   BUDGET, BUDGET_LABEL, CORE_TRAITS,
 } from '../core/constants.js';
-import { PRESET_LIST, givenName, traitOf } from '../core/Assembly.js';
+import { givenName, traitOf } from '../core/Assembly.js';
+import { PRESET_LIST } from '../core/Roster.js';
 import {
-  commonTemper, placeOf, TEMPER, TEMPER_DEFAULT, TEMPERS, temperOf, waistJoint,
+  backJoint, commonTemper, placeOf, TEMPER, TEMPER_DEFAULT, TEMPERS, temperOf, waistJoint,
 } from '../core/Temper.js';
 import { ARENAS, ARENA_ORDER } from '../game/Arenas.js';
 import { SHAPES, SHAPE_GROUPS, SHAPE_DEFAULT } from '../core/Shapes.js';
@@ -3166,6 +3167,9 @@ export class EditorUI {
     rows.push(h('div', { class: 'row tight' },
       recipe(t('腰'), t('上半身を支える腰。ひねりも前のめりも機体が自分で決める'), {
         ...waistJoint().custom, offset: 0, offsetGain: 0, amp2: 0,
+      }),
+      recipe(t('背骨'), t('先に脚の付いた胴の継ぎ目。動物型の機体が走ると、ここでしなる'), {
+        ...backJoint().custom, offset: 0, offsetGain: 0, amp2: 0,
       }),
       recipe(t('腰ひねり'), t('歩調に合わせてひねる'), {
         axis: 'y', wave: 'sine', amp: 14, freq: 1, source: 'stride', offsetGain: 0,

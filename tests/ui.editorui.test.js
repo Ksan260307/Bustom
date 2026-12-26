@@ -15,7 +15,8 @@ vi.mock('../src/game/Sky.js', async (importOriginal) => ({
 const { installDom } = await import('./helpers/dom.js');
 const { EditorUI } = await import('../src/ui/EditorUI.js');
 const { EditorScene } = await import('../src/editor/EditorScene.js');
-const { PRESETS, PRESET_LIST, Assembly, computeStats } = await import('../src/core/Assembly.js');
+const { Assembly, computeStats } = await import('../src/core/Assembly.js');
+const { PRESETS, PRESET_LIST } = await import('../src/core/Roster.js');
 const { Rig } = await import('../src/core/Rig.js');
 const { History } = await import('../src/editor/History.js');
 const { InputManager } = await import('../src/zmf/InputManager.js');
@@ -229,6 +230,12 @@ describe('the workbench panels', () => {
     expect(b.assembly.core.trait).toBe('fighter');
     expect(button('戦闘機').getAttribute('aria-pressed')).toBe('true');
     expect(b.ui.inspectorEl.textContent).toContain('ローリング');
+    button('動物型').click();
+    expect(b.assembly.core.trait).toBe('beast');
+    expect(b.ui.inspectorEl.textContent).toContain('踏みしめる');
+    button('虫型').click();
+    expect(b.assembly.core.trait).toBe('insect');
+    expect(button('動物型').getAttribute('aria-pressed')).toBe('false');
     b.ui.renderInspector([b.assembly.list().find((p) => p.kind === 'block' && p.id !== core.id)]);
     expect(button('戦闘機'), 'and on nothing but the core').toBeUndefined();
   });
@@ -303,6 +310,33 @@ describe('the workbench panels', () => {
       expect(asked.length).toBe(cards.length);
       expect(asked.every(([what]) => typeof what === 'function')).toBe(true);
       expect(new Set(asked.map(([, key]) => key)).size).toBe(cards.length);
+    });
+
+    it('is made shorter by what sort of thing it is, by how big, and by both', () => {
+      const b = bench(); made.push(b);
+      b.app.slots = () => [];
+      b.ui.shelf.show();
+      const { shelf } = b.ui;
+      const cards = () => shelf.list.querySelectorAll('.shelfcard').map((c) => c.querySelector('b').textContent);
+      const press = (name) => shelf.side.querySelectorAll('.cattab').find((x) => x.textContent.startsWith(name)).click();
+      const those = (f) => PRESET_LIST.filter(f).length;
+      press('奇抜');
+      expect(cards().length).toBe(those((p) => p.kind === 'wild'));
+      press('大型');
+      expect(cards().length).toBe(those((p) => p.kind === 'wild' && p.size === 'large'));
+      // Again is off again, and the other one stays.
+      press('奇抜');
+      expect(cards().length).toBe(those((p) => p.size === 'large'));
+      press('すべて');
+      expect(cards().length).toBe(PRESET_LIST.length + 1);
+      // A word is looked for everywhere, however it was typed.
+      press('極小');
+      shelf.search.value = 'すないぱー';
+      shelf.render();
+      expect(cards()).toEqual([]);
+      shelf.search.value = 'ｔｉｔａｎ';
+      shelf.render();
+      expect(cards()).toEqual(['TITAN']);
     });
 
     it('stays up until something was opened', async () => {

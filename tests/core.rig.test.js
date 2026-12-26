@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { EQUIP, CIRCLE_RADIUS_DEFAULT, EQUIP_META } from '../src/core/constants.js';
 import { Rig, ridesFarHalf, makeBodyMaterial } from '../src/core/Rig.js';
-import { Assembly, PRESETS, alignYToFace, faceAnchor, _resetIds } from '../src/core/Assembly.js';
+import { Assembly, alignYToFace, faceAnchor, _resetIds } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { BONE } from '../src/core/constants.js';
 
 let a;

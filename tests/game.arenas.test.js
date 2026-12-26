@@ -4,7 +4,8 @@ import { ARENAS, ARENA_ORDER, DEFAULT_ARENA, getArena, CELL, GAUGE } from '../sr
 import { KITS, variantAt } from '../src/game/Props.js';
 import { ZMFBody } from '../src/zmf/ZMFBody.js';
 import { SyntheticInput } from '../src/game/Robot.js';
-import { PRESETS, computeStats } from '../src/core/Assembly.js';
+import { computeStats } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 import { testWorld, stripEquips } from './helpers/dom.js';
 import { World } from '../src/game/World.js';
 import { BUDGET } from '../src/core/constants.js';

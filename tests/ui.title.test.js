@@ -5,7 +5,7 @@ import {
 } from '../src/ui/Title.js';
 import { KEYS } from '../src/core/Store.js';
 import { DIFFICULTY_ORDER } from '../src/game/SoloRun.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 
 // ============================================================
 //  The front page, and the run it remembers.

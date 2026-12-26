@@ -1366,13 +1366,15 @@ const CHECKS = [
     a.input.keys.clear();
     a.input.keys.add('KeyW');
     // Strides, counted the way the legs count them: the gait clock summed
-    // over the run IS the number of cycles it went through.
+    // over the run IS the number of cycles it went through. On the floor,
+    // that is: where it starts is a draw, and from some of it there is a
+    // rock on the way, with no feet to be heard coming down off it.
     let cycles = 0;
     for (let i = 0; i < 400; i++) {
       a.input.update(1 / 60);
       a.field.update(1 / 60);
       a.field.present(1 / 60);
-      cycles += r.animator.gaitFreq / 60;
+      if (r.body.env.grounded >= 0.5) cycles += r.animator.gaitFreq / 60;
       a.input.endFrame();
     }
     const walked = calls.step;
@@ -2083,8 +2085,18 @@ const CHECKS = [
     a.loadPreset('core', { ask: false });
     a.ui.presetBtn.click();
     const cards = [...a.ui.shelf.el.querySelectorAll('.shelfcard')];
+    // A picture is asked for when its card is looked at, so look at them all.
     const built = a.studio.waiting.length;
-    for (let i = 0; i < 80 && a.studio.waiting.length; i++) { a.studio.tick(); await new Promise((r) => setTimeout(r, 0)); }
+    for (const c of cards) {
+      const cv = c.querySelector('canvas');
+      if (cv.width >= 32) continue;
+      c.scrollIntoView({ block: 'center' });
+      // The browser says what is on the screen when it next draws one.
+      for (let i = 0; i < 100 && cv.width < 32; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        while (a.studio.waiting.length) a.studio.tick();
+      }
+    }
     const blank = cards.filter((c) => {
       const p = c.querySelector('canvas');
       if (p.width < 32) return true;
@@ -2097,8 +2109,8 @@ const CHECKS = [
     for (let i = 0; i < 20 && a.ui.shelf.open; i++) await new Promise((r) => setTimeout(r, 0));
     const took = a.assembly.name === 'LANCE' && !a.ui.shelf.open;
     return {
-      ok: cards.length >= 25 && blank.length === 0 && took,
-      note: cards.length + ' machines, ' + built + ' to photograph, blank: ' + (blank.join(', ') || 'none') + ', one press opens it ' + took,
+      ok: cards.length >= 100 && built < cards.length && blank.length === 0 && took,
+      note: cards.length + ' machines, ' + built + ' photographed on opening, blank: ' + (blank.join(', ') || 'none') + ', one press opens it ' + took,
     };
   })()`],
 
@@ -2806,19 +2818,28 @@ const CHECKS = [
     a.goTitle();
     a.startSolo();
     const s = a.ui.sortie;
-    const picks = [...document.querySelectorAll('.sortiepick')];
-    // One per preset, plus whatever is on the bench.
-    const enough = picks.length >= 21;
-    // Every one carries a portrait that actually painted something.
+    // One size at a time: go through them, and there is one per preset, plus
+    // whatever is on the bench.
+    const seen = new Set();
     let blank = 0;
-    for (const p of picks) {
-      const cv = p.querySelector('canvas');
-      if (!cv) { blank++; continue; }
-      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-      let ink = 0;
-      for (let i = 3; i < d.length; i += 4) if (d[i] > 8) ink++;
-      if (ink < 40) blank++;
+    let most = 0;
+    for (let k = 0; k < 5; k++) {
+      document.querySelectorAll('.sortiesizes button')[k].click();
+      const shown = [...document.querySelectorAll('.sortiepick')];
+      most = Math.max(most, shown.length);
+      for (const p of shown) {
+        seen.add(p.querySelector('.pl').textContent);
+        // Every one carries a portrait that actually painted something.
+        const cv = p.querySelector('canvas');
+        if (!cv) { blank++; continue; }
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        let ink = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 8) ink++;
+        if (ink < 40) blank++;
+      }
     }
+    const enough = seen.size >= 100;
+    const picks = [...document.querySelectorAll('.sortiepick')];
 
     // Picking one changes what goes out, and leaves the bench alone.
     const bench = a.mainAssembly.name;
@@ -2832,7 +2853,7 @@ const CHECKS = [
     return {
       ok: enough && blank === 0 && chosen !== bench && flown === chosen
         && benchAfter === bench,
-      note: picks.length + ' machines offered, ' + blank + ' blank portraits; flew '
+      note: seen.size + ' machines offered, at most ' + most + ' at once, ' + blank + ' blank portraits; flew '
         + flown + ', bench still ' + benchAfter,
     };
   })()`],
@@ -3081,6 +3102,9 @@ async function main() {
     show: false, width: 1280, height: 720, webPreferences: { backgroundThrottling: false },
   });
 
+  // Since the last thing that finished, not since the start: a hundred
+  // machines take longer to get through than a few dozen did, and what this
+  // is for is a check that never comes back.
   const deadline = setTimeout(() => {
     console.error(red(`smoke: nothing finished within ${TIMEOUT_MS / 1000}s`));
     app.exit(1);
@@ -3103,6 +3127,7 @@ async function main() {
 
   let bad = 0;
   for (const [name, fn] of MAIN_CHECKS) {
+    deadline.refresh();
     let res;
     try {
       res = await fn();
@@ -3114,6 +3139,7 @@ async function main() {
   }
 
   for (const [name, js] of CHECKS) {
+    deadline.refresh();
     let res;
     try {
       res = await win.webContents.executeJavaScript(js);

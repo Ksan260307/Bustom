@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Wake } from '../src/game/Wake.js';
 import { Rig } from '../src/core/Rig.js';
-import { PRESETS } from '../src/core/Assembly.js';
+import { PRESETS } from '../src/core/Roster.js';
 
 // ============================================================
 //  What a fast machine leaves behind it.

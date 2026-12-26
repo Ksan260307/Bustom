@@ -10,7 +10,7 @@ vi.mock('../src/game/Sky.js', () => ({
 }));
 
 const { TitleScene } = await import('../src/game/TitleScene.js');
-const { PRESETS } = await import('../src/core/Assembly.js');
+const { PRESETS } = await import('../src/core/Roster.js');
 
 // ============================================================
 //  The machine on the front page.

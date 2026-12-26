@@ -54,8 +54,8 @@ export class Studio {
    * Put this machine's portrait on this canvas, now or in its turn.
    *
    * @param {object|(() => object|Promise<object>)} json the machine or its
-   *   document, or how to get either: a list of forty-four does not have to
-   *   build forty-four first
+   *   document, or how to get either: a list of a hundred does not have to
+   *   build a hundred first
    * @param {string} [key] what to remember it as; needed if it is not here yet
    */
   request(json, canvas, key = JSON.stringify(json)) {

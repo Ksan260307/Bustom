@@ -8,14 +8,13 @@ import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
 import { Wake } from './Wake.js';
 import { Barriers } from './Barrier.js';
-import { FOOTFALL } from '../anim/Animator.js';
 import { CUTS } from '../anim/Poses.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
 import { PostFX } from './PostFX.js';
 import { Random, seedFromClock } from '../core/Random.js';
 import { CameraDynamics } from '../zmf/CameraDynamics.js';
-import { PRESETS } from '../core/Assembly.js';
+import { PRESETS } from '../core/Roster.js';
 import { clamp, clamp01 } from '../zmf/math.js';
 import { InputFrame, FrameInput, LET_GO } from '../net/InputFrame.js';
 import { hashFight } from '../net/StateHash.js';
@@ -2079,13 +2078,14 @@ export class FieldScene {
     const weight = clamp01(robot.stats.weightClass ?? 0.5);
     for (let i = 0; i < limbs.length; i++) {
       // Where this leg is in the cycle, its own offset included.
-      const p = ((an.gaitPhase - FOOTFALL + (limbs[i].phaseOffset ?? 0)) % 1 + 1) % 1;
+      const p = ((an.gaitPhase - an.footfall + (limbs[i].phaseOffset ?? 0)) % 1 + 1) % 1;
       const was = this._stepPhase[i];
       this._stepPhase[i] = p;
       // The wrap is the plant. Comparing against the previous frame rather
       // than against a threshold means a slow gait cannot fire twice and a
-      // fast one cannot be missed.
-      if (p < was) this.feedback.step?.(weight);
+      // fast one cannot be missed. All the way round, that is: an animal
+      // changing its pace moves its feet about in the cycle a little.
+      if (was - p > 0.5) this.feedback.step?.(weight);
     }
   }
 
