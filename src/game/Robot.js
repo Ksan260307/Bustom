@@ -68,6 +68,8 @@ const AI = {
   reloadBackoff: 1.5,
   /** Reach for a weapon that has no range of its own to speak of. */
   contactReach: 4,
+  /** How far inside the reach of what it is holding it stands. */
+  standIn: 0.8,
   /** How little is left on a bomb stuck to it before it shakes it off. */
   shakeOff: 1.1,
   /** How far ahead it looks for a round with its name on it, in seconds. */
@@ -1121,7 +1123,11 @@ export class SimpleAI {
     // machine hands you a window there; this one turns the window into the
     // reason it is suddenly much nearer than it was.
     const backoff = this.ace ? AI.aceClose : AI.reloadBackoff;
-    const wants = this.preferredRange * (reloading ? backoff : 1)
+    // No further off than what is in its hand is any use from. Those with a
+    // blade or a hammer were told twelve metres, and a blade went off at five
+    // and a hammer at eleven: they stood and looked at you, and cut only when
+    // they had slid in too far.
+    const wants = Math.min(this.preferredRange, this._reach() * AI.standIn || Infinity) * (reloading ? backoff : 1)
       * (hurt && !this.ace ? AI.hurtBackoff : 1);
 
     const err = (range - wants) / Math.max(1, wants);
@@ -1430,6 +1436,8 @@ export class SimpleAI {
   _reach() {
     const meta = this.robot.weapons.active?.meta;
     if (!meta) return 0;
-    return weaponReach(meta, this.robot.radius, AI.contactReach);
+    const far = weaponReach(meta, this.robot.radius, AI.contactReach);
+    // A cut goes in by itself, so it is good for as far as it goes in from.
+    return meta.combo ? far + MELEE.seek * MELEE.other * AI.standIn : far;
   }
 }

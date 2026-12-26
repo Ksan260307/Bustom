@@ -211,6 +211,16 @@ function bout(preset, seconds, { type = null, at = 30, each = null } = {}) {
   return { bot, me, ai, held, lost };
 }
 
+describe('where they stand', () => {
+  it('nobody lobs a grenade from where it takes a second and a half to arrive', () => {
+    // From 46 m or more HOWITZER, RAPTOR and ATLAS never hit anybody who was
+    // walking: 14 to 75 damage a minute, where the usual is over four hundred.
+    for (const o of OPPONENTS) {
+      for (const e of [o, kitted(o)]) if (e.gun === EQUIP.GRENADE) expect(e.range, e.preset).toBeLessThan(30);
+    }
+  });
+});
+
 describe('what wears it', () => {
   // Split so that no one of them is the whole wait.
   for (const size of ['tiny', 'small', 'medium', 'large', 'huge']) {

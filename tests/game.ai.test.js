@@ -272,6 +272,30 @@ describe('each one shoots differently', () => {
       .toBeGreaterThan(0);
   });
 
+  it('comes in to where what it is holding is any use, and uses it from there', () => {
+    // Told to stand at twelve metres and holding something that went off at
+    // five, it stood at twelve and looked at you.
+    for (const [type, z] of [[EQUIP.BLADE, 11.4], [EQUIP.HAMMER, 11.4]]) {
+      const { bot, ai } = opponent(type, { opts: { range: 12, style: 'rusher', habit: 'closer' } });
+      bot.body.reset(V(0, bot.body.rideHeight, z), V(0, 0, -1));
+      bot.syncTransform();
+      const target = player();
+      ai.firing = true;
+      ai.burstTimer = 1;
+      ai.update(target.position, 1 / 60, { target, projectiles: pool(), targets: [target, bot] });
+      expect(ai.input.move.z, `${type} goes on in`).toBeGreaterThan(0);
+      expect(ai.aiming, `${type} is used`).toBe(true);
+    }
+    // Something that carries is used from where it was told to be.
+    const { bot, ai } = opponent(EQUIP.GATLING, { opts: { range: 26 } });
+    bot.body.reset(V(0, bot.body.rideHeight, 20), V(0, 0, -1));
+    bot.syncTransform();
+    ai.firing = true;
+    ai.burstTimer = 1;
+    ai.update(player().position, 1 / 60, null);
+    expect(ai.input.move.z).toBeLessThan(0);
+  });
+
   it('a salvo waits longer and then empties for longer', () => {
     const runFor = (habit) => {
       _resetIds(0);

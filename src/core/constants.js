@@ -2167,8 +2167,11 @@ function numbersIn(value, out) {
  *      the way it is going, guns and all; a big insect treads slower; a core
  *      says which of the two it is; and most of the machines there were are
  *      built a little differently
+ *  15  an opponent stands no further off than what it is holding is any use
+ *      from; napalm bursts before it burns, a time bomb that is shaken off
+ *      goes off there and then, and a rolling one goes off beside somebody
  */
-const RULES = 14;
+const RULES = 15;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
