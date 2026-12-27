@@ -86,7 +86,7 @@ export class SortieScreen {
       h('div', { class: 'sortiebox' },
         h('div', { class: 'sortiehead' },
           h('h2', {}, 'SORTIE'),
-          h('span', { class: 'sortiesub' }, t('ENTER 出撃 ・ ESC 戻る')),
+          h('span', { class: 'sortiesub nottouch' }, t('ENTER 出撃 ・ ESC 戻る')),
         ),
         h('div', { class: 'sortiebody' },
           h('div', { class: 'sortiecol' },
@@ -264,7 +264,7 @@ export class SortieScreen {
         // you argue with rather than answer.
         h('span', { class: 'dv' },
           `×${powerAt(id, 1).toFixed(1)} → ×${powerAt(id, SOLO_WAVES).toFixed(1)}`,
-          h('br'), t('残機 {0} ・ スコア {1}倍', [d.lives, d.score])),
+          h('br'), ' ', t('残機 {0} ・ スコア {1}倍', [d.lives, d.score])),
       );
     }));
 

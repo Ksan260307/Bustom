@@ -84,6 +84,15 @@ export const UI_SCALE_MAX = 1.6;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+/** Whether what does the pointing here is a finger. */
+function onGlass() {
+  try {
+    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function prefersReducedMotion() {
   try {
     return typeof matchMedia === 'function'
@@ -108,7 +117,15 @@ const FIELDS = {
   muted: { def: false, read: (v) => v === true },
 
   // ---- picture
-  quality: { def: 'high', read: (v) => (QUALITY[v] ? v : 'high') },
+  /*
+   * A phone has three screen pixels to every one it is measured in and no fan.
+   * It starts in the middle; the top setting is there for one that can take it.
+   */
+  quality: {
+    def: 'high',
+    start: () => (onGlass() ? 'medium' : 'high'),
+    read: (v) => (QUALITY[v] ? v : 'high'),
+  },
   showFps: { def: false, read: (v) => v === true },
   /*
    * Whether the fight may be drawn into fewer pixels to keep up.
@@ -128,6 +145,12 @@ const FIELDS = {
 
   // ---- pointing
   mouseSensitivity: { def: 1, read: (v) => (Number.isFinite(v) ? clamp(v, 0.2, 3) : 1) },
+  /** The same for a thumb, which is another hand on another surface. */
+  touchSensitivity: { def: 1, read: (v) => (Number.isFinite(v) ? clamp(v, 0.3, 2.5) : 1) },
+  /** How big the buttons on the glass are drawn. */
+  touchSize: { def: 1, read: (v) => (Number.isFinite(v) ? clamp(v, 0.8, 1.4) : 1) },
+  /** Whether pulling the trigger with nothing locked asks for a lock. */
+  touchAutoLock: { def: true, read: (v) => v !== false },
   invertY: { def: false, read: (v) => v === true },
   /*
    * Strafing was inverted by default and could not be changed. That is a
@@ -136,6 +159,9 @@ const FIELDS = {
    */
   invertStrafe: { def: true, read: (v) => v === true },
 };
+
+/** What a setting starts as here: the table's word, or the machine's. */
+const startOf = (f) => (f.start ? f.start() : f.def);
 
 /**
  * How many settings changes can be taken back.
@@ -154,7 +180,7 @@ export class Settings {
      */
     this.undoStack = [];
     this.values = {};
-    for (const [k, f] of Object.entries(FIELDS)) this.values[k] = f.def;
+    for (const [k, f] of Object.entries(FIELDS)) this.values[k] = startOf(f);
     this.listeners = new Set();
     if (initial) this._merge(initial);
     else this.load();
@@ -251,9 +277,9 @@ export class Settings {
     // that was set goes on the stack together.
     const was = { ...this.values };
     for (const k of Object.keys(FIELDS)) {
-      if (was[k] !== FIELDS[k].def) this._remember(k, was[k]);
+      if (was[k] !== startOf(FIELDS[k])) this._remember(k, was[k]);
     }
-    for (const [k, f] of Object.entries(FIELDS)) this.values[k] = f.def;
+    for (const [k, f] of Object.entries(FIELDS)) this.values[k] = startOf(f);
     this.save();
     for (const fn of [...this.listeners]) {
       try { fn(null, null, this); } catch (e) { console.warn('settings listener failed', e); }

@@ -48,15 +48,39 @@ export async function toggleFullscreen() {
 
   if (typeof document === 'undefined') return false;
   try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
+    // Under its old name too: an iPad answered only to that until 16.4.
+    const root = document.documentElement;
+    if (document.fullscreenElement ?? document.webkitFullscreenElement) {
+      await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
       return false;
     }
-    await document.documentElement.requestFullscreen();
+    await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root);
     return true;
   } catch (e) {
     // Refused (no gesture, or the browser simply says no). Nothing is
     // broken; the game is just still in a window.
+    return false;
+  }
+}
+
+/**
+ * Whether there is a full screen to go to.
+ *
+ * An iPhone has none for a page: only a video may have the whole of it. A row
+ * on the menu that does nothing when it is pressed is a row that is broken.
+ */
+export function canFullscreen() {
+  if (bridge()) return true;
+  if (typeof document === 'undefined') return false;
+  return !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+}
+
+/** Opened from the home screen, with no browser round it. */
+export function onHomeScreen() {
+  try {
+    return globalThis.navigator?.standalone === true
+      || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  } catch {
     return false;
   }
 }

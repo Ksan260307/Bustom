@@ -20,8 +20,9 @@ import { OPTIONS } from './strings/en.options.js';
 import { PARTS } from './strings/en.parts.js';
 import { SCREENS } from './strings/en.screens.js';
 import { TABLES } from './strings/en.tables.js';
+import { TOUCH } from './strings/en.touch.js';
 
 export const EN = {
   ...TABLES, ...CORE, ...EDITOR, ...EDITOR2, ...SCREENS, ...HELP, ...OPTIONS,
-  ...GEAR, ...PARTS,
+  ...GEAR, ...PARTS, ...TOUCH,
 };

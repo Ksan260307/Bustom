@@ -637,8 +637,19 @@ export class KineticFeedback {
   }
 
   resume() {
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    this.wake();
     if (this.master && !this.muted) this.master.gain.value = this.gain * FULL_GAIN;
+  }
+
+  /**
+   * Start the graph again if the browser has stopped it.
+   *
+   * Not only 'suspended': iOS has a third state for a call or an alarm, and
+   * does not come back from it by itself.
+   */
+  wake() {
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume()?.catch?.(() => {});
+    return this;
   }
 
   suspend() {

@@ -242,8 +242,44 @@ export class Options {
     ];
   }
 
+  /** A number on a slider, said the way it is asked for. */
+  _num(key, min, max, step, say) {
+    const s = this.settings;
+    const out = h('span', { class: 'optval' }, say(s.get(key)));
+    return h('div', { class: 'optslider' },
+      h('input', {
+        type: 'range', min, max, step, value: s.get(key),
+        onInput: (e) => {
+          const v = Number(e.target.value);
+          out.textContent = say(v);
+          s.set(key, v);
+        },
+      }), out);
+  }
+
+  /**
+   * The buttons on the glass. Always here and not only under a finger: a
+   * tablet with a keyboard on it is still a tablet when that comes off.
+   */
+  _glass(s) {
+    return [
+      h('h4', { class: 'opthead' }, t('タッチ操作')),
+      row(t('視点の速さ'), this._num('touchSensitivity', 0.3, 2.5, 0.05, (v) => v.toFixed(2)),
+        t('なぞった長さに対して、どれだけ向きが変わるか')),
+      row(t('ボタンの大きさ'), this._num('touchSize', 0.8, 1.4, 0.05, (v) => `${Math.round(v * 100)}%`)),
+      row(t('撃つとロックオン'), h('label', { class: 'optswitch' },
+        h('input', {
+          type: 'checkbox',
+          ...(s.get('touchAutoLock') ? { checked: 'checked' } : {}),
+          onChange: (e) => s.set('touchAutoLock', e.target.checked),
+        }),
+        h('span', {}, t('何もロックしていないとき、撃つボタンで近くの敵をロックする')))),
+    ];
+  }
+
   _controls(s) {
     return [
+      ...this._glass(s),
       h('h4', { class: 'opthead' }, t('操作')),
       row(t('マウス感度'), (() => {
         const out = h('span', { class: 'optval' }, s.get('mouseSensitivity').toFixed(2));

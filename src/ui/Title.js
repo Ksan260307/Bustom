@@ -1,5 +1,7 @@
 import { h } from './dom.js';
-import { onDesktop, quitGame, toggleFullscreen, steamStatus } from '../platform/desktop.js';
+import {
+  onDesktop, quitGame, toggleFullscreen, canFullscreen, onHomeScreen, steamStatus,
+} from '../platform/desktop.js';
 import {
   DIFFICULTY_ORDER, SOLO_STAGES, getDifficulty, DEFAULT_DIFFICULTY,
 } from '../game/SoloRun.js';
@@ -183,6 +185,9 @@ export class TitleScreen {
     this.listEl = h('div', { class: 'titlemenu' });
     this.bestEl = h('div', { class: 'titlebest' });
     this.platformEl = h('span', { class: 'titleplatform' });
+    // Where there is no full screen, this is how to get one.
+    this.homeEl = h('span', { class: 'touchonly' },
+      canFullscreen() || onHomeScreen() ? '' : t('ホーム画面に追加すると、全画面で遊べます'));
 
     this.el = h('div', { id: 'title', class: 'hidden' },
       h('div', { class: 'titleinner' },
@@ -192,11 +197,13 @@ export class TitleScreen {
         this.listEl,
         this.bestEl,
         h('div', { class: 'titlefoot' },
-          h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), t(' 選択')),
-          h('span', {}, h('kbd', {}, '←'), h('kbd', {}, '→'), t(' 難易度')),
-          h('span', {}, h('kbd', {}, 'Enter'), t(' 決定')),
-          h('span', {}, h('kbd', {}, 'F11'), t(' 全画面')),
-          h('span', {}, h('kbd', {}, 'F1'), t(' 使い方')),
+          h('span', { class: 'nottouch' }, h('kbd', {}, '↑'), h('kbd', {}, '↓'), t(' 選択')),
+          h('span', { class: 'nottouch' }, h('kbd', {}, '←'), h('kbd', {}, '→'), t(' 難易度')),
+          h('span', { class: 'nottouch' }, h('kbd', {}, 'Enter'), t(' 決定')),
+          h('span', { class: 'nottouch' }, h('kbd', {}, 'F11'), t(' 全画面')),
+          h('span', { class: 'nottouch' }, h('kbd', {}, 'F1'), t(' 使い方')),
+          h('span', { class: 'touchonly tallonly' }, t('横向きにすると、広く見えます')),
+          this.homeEl,
           this.platformEl,
         ),
       ),
@@ -214,12 +221,13 @@ export class TitleScreen {
    * because a browser tab genuinely has no "quit the game" to offer.
    */
   get items() {
-    const extra = [{
+    const touch = !!this.app.screen?.touch;
+    const extra = canFullscreen() ? [{
       id: 'fullscreen',
       label: t('フルスクリーン'),
-      note: 'F11',
+      note: touch ? 'FULL SCREEN' : 'F11',
       run: () => { toggleFullscreen(); },
-    }];
+    }] : [];
     if (onDesktop()) {
       extra.push({
         id: 'quit',
@@ -228,7 +236,8 @@ export class TitleScreen {
         run: () => quitGame(),
       });
     }
-    return [...this.baseItems, ...extra];
+    // Nobody has keys to set who has no keyboard.
+    return [...this.baseItems.filter((it) => !(touch && it.id === 'keys')), ...extra];
   }
 
   setOpen(on) {
@@ -318,7 +327,10 @@ export class TitleScreen {
       h('span', { class: 'ti-note' }, typeof t(item.note) === 'function' ? t(item.note)() : t(item.note)),
       // Only where there is something to turn. An arrow on every row would
       // promise a choice that four of them do not have.
-      item.cycle ? h('span', { class: 'ti-cycle' }, '◂ ▸') : null,
+      item.cycle ? h('span', { class: 'ti-cycle' },
+        ...[['◂', -1], ['▸', 1]].map(([mark, dir]) => h('i', {
+          onClick: (e) => { e.stopPropagation(); this.index = i; item.cycle(dir); },
+        }, mark))) : null,
     )));
 
     this._showPlatform();

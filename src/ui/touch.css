@@ -1,0 +1,425 @@
+/* ============================================================
+   The interface under a finger, and on a screen the size of one.
+
+   Everything in style.css was drawn for a mouse on a monitor, and stays as
+   it was. This is what is different, hung on what ui/Screen.js writes on
+   <html>:
+
+     data-touch   a finger is doing the pointing
+     data-phone   the shorter side is a phone's
+     data-tall    taller than it is wide
+     data-low     too short to stack anything: a phone on its side
+
+   Two rules through the whole of it. Anything pressed is forty pixels or
+   more. And nothing that has to be reached is under a notch, a home bar, or
+   the edge the system swipes from.
+   ============================================================ */
+
+:root {
+  --sl: env(safe-area-inset-left, 0px);
+  --st: env(safe-area-inset-top, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+}
+
+/* A page that slides about under a drag is not a game. */
+html, body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+input, textarea, .vs-ip { -webkit-user-select: text; }
+#gl { touch-action: none; }
+
+/* Measured by Screen.js, for the canvas, which cannot ask for it by name. */
+.safeprobe {
+  position: fixed; visibility: hidden; pointer-events: none; width: 0; height: 0;
+  padding: var(--st) var(--sr) var(--sb) var(--sl);
+}
+
+:root:not([data-touch]) .touchonly,
+:root[data-touch] .nottouch,
+:root:not([data-slim]) .phoneonly,
+:root[data-slim] .notphone,
+:root:not([data-tall]) .tallonly { display: none !important; }
+
+/* Blurring what is behind every panel is the dearest thing on the page, and
+   what is behind them is a game. */
+:root[data-touch] { --panel: rgba(5, 14, 17, 0.95); }
+:root[data-touch] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* ---------------------------------------------------------- fingers */
+
+:root[data-touch] :is(button, select) { min-height: 40px; font-size: 13px; touch-action: manipulation; }
+:root[data-touch] button.icon { min-width: 42px; font-size: 17px; }
+/* Under sixteen pixels a phone magnifies the page to show what is typed. */
+:root[data-touch] :is(input[type="text"], input[type="search"], input[type="number"], textarea) {
+  min-height: 40px; font-size: 16px;
+}
+:root[data-touch] .checkline { min-height: 40px; font-size: 13px; }
+:root[data-touch] input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 auto; }
+:root[data-touch] input[type="range"] { height: 34px; }
+:root[data-touch] input[type="range"]::-webkit-slider-thumb { width: 18px; height: 28px; margin-top: -13px; }
+:root[data-touch] .note { font-size: 11.5px; }
+:root[data-touch] label.field { font-size: 12.5px; }
+:root[data-touch] .grip-e, :root[data-touch] .grip-w { width: 12px; }
+:root[data-phone] .grip { display: none; }
+:root[data-touch] .hv, :root[data-touch] .helpp { font-size: 13px; }
+
+/* ============================================================
+   Every full-screen dialog, on a phone
+   ============================================================ */
+
+:root[data-touch] :is(#pause, #result, #sortie, #keyconfig, #help, #sharedlg, #options,
+  #replays, #firstrun, #versus, #ask, #shelf, #catalogue, #draftbar, #crash) {
+  padding: max(8px, var(--st)) max(8px, var(--sr)) max(8px, var(--sb)) max(8px, var(--sl));
+}
+:root[data-phone] :is(.keybox, .shelfbox, .sortiebox, .vs-box, .crashbox, .helpbox, .sharebox, .optbox) {
+  width: 100% !important; max-width: 100% !important;
+}
+:root[data-phone] :is(.keybox, .sortiebox, .vs-box, .crashbox, .draftbox, .pausebox, .resultbox) {
+  max-height: 100% !important; overflow-y: auto;
+}
+:root[data-phone] :is(.helpbox, .optbox, .sharebox, .shelfbox, .sortiebox) { height: 100% !important; }
+:root[data-phone] :is(.shelfbox, .helpbox, .optbox, .sharebox, .keybox) { overflow: hidden; }
+:root[data-phone] .vs-box { overflow-y: auto; }
+
+.helptabs { flex: 0 0 auto; }
+:root[data-touch] .helptabs button { padding: 8px 12px; }
+:root[data-phone] .helptabs { flex-wrap: nowrap; overflow-x: auto; padding: 6px 10px; }
+:root[data-phone] .helptabs button { flex: 0 0 auto; }
+:root[data-touch] .helpbody { font-size: 13px; }
+:root[data-phone] .helpkeys { grid-template-columns: minmax(64px, 34%) 1fr; }
+:root[data-touch] .helpdrawer summary { min-height: 40px; align-items: center; }
+
+:root[data-touch] .optrow { align-items: center; }
+:root[data-touch] .optlabel > span { font-size: 14px; }
+:root[data-touch] .optlabel > small { font-size: 11.5px; }
+:root[data-touch] .optchoice button { padding: 10px 14px; font-size: 13px; }
+:root[data-touch] .optswitch { min-height: 40px; }
+:root[data-touch] .optswitch span { font-size: 12.5px; }
+:root[data-phone][data-tall] .optrow { flex-direction: column; align-items: stretch; gap: 5px; }
+:root[data-phone][data-tall] .optctl { justify-content: flex-start; }
+:root[data-phone][data-tall] .optslider, :root[data-phone][data-tall] .optslider input { flex: 1 1 auto; width: 100%; }
+:root[data-phone][data-tall] .optchoice { justify-content: flex-start; }
+
+/* ---------------------------------------------------------- the pause */
+
+:root[data-touch] .pausebox button.wide { margin-top: 8px; }
+:root[data-low] :is(.pausebox) {
+  width: min(600px, 100%); padding: 12px 18px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: center;
+}
+:root[data-low] .pausebox > * { margin: 0 !important; }
+:root[data-low] .pausebox > :is(.pausetitle, .pausefield) { grid-column: 1 / -1; }
+:root[data-low] .pausefield { display: flex; align-items: center; gap: 14px; padding: 2px 10px; }
+:root[data-low] .pausefield .field { flex: 1 1 auto; margin: 0; }
+
+:root[data-low] .resultbox {
+  width: min(620px, 100%); padding: 14px 20px;
+  display: grid; grid-template-columns: 1.3fr 1fr; gap: 0 24px; align-items: center;
+}
+:root[data-low] .resultbox > :not(.resultbuttons) { grid-column: 1; }
+:root[data-low] .resultbox > .resultbuttons { grid-column: 2; grid-row: 1 / span 3; }
+:root[data-low] .resultrows { margin: 6px 0 0; }
+:root[data-low] .resultrow { padding: 3px 0; }
+
+/* ============================================================
+   The title
+   ============================================================ */
+
+:root[data-touch] #title {
+  padding: max(12px, var(--st)) max(16px, var(--sr)) max(12px, var(--sb)) max(20px, var(--sl));
+}
+:root[data-touch] .titleitem { min-height: 48px; align-items: center; }
+:root[data-touch] .ti-label { font-size: 17px; }
+.ti-cycle i { font-style: normal; padding: 6px 8px; cursor: pointer; }
+:root[data-touch] .ti-cycle { display: flex; opacity: 1; }
+:root[data-touch] .ti-cycle i {
+  display: grid; place-items: center; width: 42px; height: 42px; margin: -4px 0;
+  font-size: 17px; padding: 0;
+}
+:root[data-touch] .titlefoot { font-size: 11.5px; }
+
+:root[data-phone][data-tall] .titleinner { width: 100%; gap: 18px; }
+:root[data-phone][data-tall] .titleitem { padding-right: 6px; gap: 12px; }
+/* Two lines before it pushes the arrows off the edge. */
+:root[data-phone][data-tall] .titleitem.active .ti-note { flex: 0 1 auto; min-width: 0; white-space: normal; letter-spacing: 0.06em; line-height: 1.5; }
+:root[data-phone][data-tall] .ti-label { white-space: nowrap; }
+:root[data-phone] .ti-cycle { flex: 0 0 auto; }
+
+/* On its side: the name across the top, and two columns of rows under it. */
+:root[data-low] #title {
+  background: linear-gradient(100deg, rgba(2, 6, 8, 0.9) 30%, rgba(2, 6, 8, 0.55) 70%, rgba(2, 6, 8, 0.1));
+  justify-content: flex-start;
+}
+:root[data-low] .titleinner { width: min(640px, 100%); gap: 10px; }
+:root[data-low] #title .titlebrand h1 { width: 230px; }
+:root[data-low] .titlemenu {
+  display: grid; grid-template-columns: 330px 180px; border-left: 0; gap: 0 14px;
+}
+/* Said in English under every row, and there is only room for the one that
+   says something the row does not. */
+:root[data-low] .titleitem:not(:first-child) .ti-note { display: none; }
+:root[data-low] .titleitem { min-height: 46px; padding: 4px 10px 4px 16px; gap: 10px; border-left: 1px solid var(--line-strong); }
+:root[data-low] .titleitem.active { padding-left: 22px; }
+:root[data-low] .ti-label { font-size: 15px; letter-spacing: 0.06em; white-space: nowrap; }
+:root[data-low] .ti-note { font-size: 9px; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; }
+
+/* ============================================================
+   The check before the door
+   ============================================================ */
+
+:root[data-touch] .sortiepicker { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); max-height: 260px; }
+:root[data-touch] .sortiepick .pl { font-size: 11px; }
+:root[data-touch] :is(.sortiepick .ps, .sortiepick .pstats, .sortiestatshead, .sortiestatshead .pstats) { font-size: 9.5px; }
+:root[data-touch] .sortiediff { min-height: 48px; }
+:root[data-touch] .sortiediff .dn { font-size: 12px; }
+:root[data-touch] .sortiediff .dv { font-size: 11px; }
+:root[data-phone] #sortie { padding: 0; }
+:root[data-phone] .sortiebox {
+  display: flex; flex-direction: column; border: 0; clip-path: none; background-image: none;
+  padding: max(10px, var(--st)) max(14px, var(--sr)) max(8px, var(--sb)) max(14px, var(--sl));
+  overflow: hidden;
+}
+:root[data-phone] .sortiehead { margin-bottom: 8px; flex: 0 0 auto; }
+:root[data-phone] .sortiehead h2 { font-size: 17px; }
+:root[data-phone] .sortiebody { flex: 1 1 auto; min-height: 0; overflow-y: auto; gap: 20px; }
+/* The way in is always on the screen, whatever has been scrolled to. */
+:root[data-phone] .sortiefoot {
+  flex: 0 0 auto; margin-top: 0; padding-top: 8px; border-top: 1px solid var(--line-strong);
+}
+:root[data-phone] .sortiefoot .primary { min-height: 46px; font-size: 15px; flex: 0 0 auto; }
+:root[data-phone][data-tall] .sortiefoot { gap: 2px; }
+:root[data-phone][data-tall] .sortiefoot .ghost { padding: 0 8px; flex: 0 1 auto; min-width: 0; font-size: 12px; }
+:root[data-phone] .sortiestats { gap: 6px 10px; }
+:root[data-phone] .sortiestat .k { letter-spacing: 0.04em; }
+:root[data-phone][data-tall] .sortiebody { grid-template-columns: minmax(0, 1fr); align-content: start; }
+:root[data-phone][data-tall] .sortiediff { grid-template-columns: 104px 1fr; }
+:root[data-low] .sortiediff { grid-template-columns: 104px 1fr; }
+:root[data-phone] .sortiediff .dv { grid-column: 1 / -1; text-align: left; }
+:root[data-phone] .sortiediff .dv br { display: none; }
+:root[data-phone] .sortiediff .dv { word-spacing: 0.3em; }
+:root[data-phone] .sortiesizes { flex-wrap: wrap; }
+:root[data-touch] .sortiesizes button { padding: 6px 12px; font-size: 12px; }
+
+/* ============================================================
+   The catalogues
+   ============================================================ */
+
+:root[data-phone] .shelftop { flex-wrap: wrap; padding: 6px 8px 6px 12px; gap: 6px !important; }
+:root[data-phone] .shelftop .drafthead { font-size: 12px; }
+:root[data-phone] .shelftop .icon { order: 1; }
+:root[data-phone][data-tall] :is(#catalogue, #shelf) .catsearch { order: 2; flex: 1 0 100%; max-width: none; margin: 0; }
+:root[data-touch] .catside button { flex: 0 0 auto; }
+:root[data-phone][data-tall] .catbody { flex-direction: column; }
+:root[data-phone][data-tall] .catside {
+  flex: 0 0 auto; flex-direction: row; overflow-x: auto; overflow-y: hidden;
+  padding: 6px 8px; border-right: 0; border-bottom: 1px solid var(--line);
+}
+:root[data-phone][data-tall] .catside > * { flex: 0 0 auto; }
+:root[data-phone] .shelflist { padding: 4px 10px 14px; }
+:root[data-phone] .shelfrow { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
+:root[data-phone] .shelfcard canvas { height: 92px; }
+:root[data-touch] .shelfcard span { font-size: 11px; }
+
+/* ============================================================
+   The workbench
+   ============================================================ */
+
+:root[data-touch] .panelfold { display: none; }
+:root[data-touch] #hint { display: none; }
+
+:root[data-touch] :is(#topbar, #partbar) {
+  top: max(8px, var(--st)); left: max(8px, var(--sl)); right: max(8px, var(--sr));
+  height: 52px; padding: 0 8px; gap: 6px;
+}
+:root[data-touch] #topbar > .sep, :root[data-touch] #partbar > .sep { display: none; }
+:root[data-touch] #topbar > input { flex: 0 1 150px; }
+:root[data-phone] #topbar > input { display: none; }
+:root[data-phone] #topbar button.primary { padding-left: 16px; padding-right: 16px; letter-spacing: 0.04em; }
+/* Slides, where there is not the width for it. */
+:root[data-touch] #partbar { overflow-x: auto; scrollbar-width: none; }
+:root[data-touch] .menupop { max-height: calc(100dvh - 90px); min-width: 230px; }
+:root[data-phone] .menupop { position: fixed; top: calc(max(8px, var(--st)) + 58px); left: max(8px, var(--sl)); }
+.menumore { display: flex; flex-direction: column; gap: 2px; }
+
+:root[data-phone][data-tall] #topbar { padding: 0 6px; gap: 4px; }
+:root[data-phone][data-tall] #topbar button { padding-left: 9px; padding-right: 9px; }
+:root[data-phone][data-tall] #topbar button.primary { padding-left: 15px; padding-right: 15px; }
+:root[data-phone][data-tall] #topbar :is(.historybtn, .secondword) { display: none; }
+
+/* The bar the panels stop short of. */
+#touchbar {
+  position: absolute; z-index: 5;
+  left: max(8px, var(--sl)); right: max(8px, var(--sr)); bottom: max(8px, var(--sb));
+  display: flex; flex-direction: column; gap: 4px;
+  pointer-events: none !important;
+}
+#touchbar .tbsay {
+  align-self: center; max-width: 100%; padding: 2px 10px;
+  font-size: 11.5px; color: var(--fg); text-align: center;
+  background: rgba(4, 9, 11, 0.6);
+}
+#touchbar .tbrow { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+#touchbar .tbacts {
+  flex: 1 1 auto; min-width: 0; display: flex; gap: 5px;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+#touchbar .tbacts::-webkit-scrollbar { display: none; }
+/* There is more of it that way. */
+#touchbar .tbacts {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 16px), transparent);
+  padding: 0 8px 0 6px;
+}
+/* Upright: what can be done, and under it the two panels. */
+:root[data-phone][data-tall] #touchbar .tbrow { flex-wrap: wrap; }
+:root[data-phone][data-tall] #touchbar .tbacts { order: -1; flex: 1 0 100%; }
+:root[data-phone][data-tall] #touchbar .tbpanel { flex: 1 1 0; }
+:root[data-phone] #touchbar.covered .tbsay { display: none; }
+#touchbar .tbacts > :first-child { margin-left: auto; }
+#touchbar .tbacts > :last-child { margin-right: auto; }
+#touchbar button { flex: 0 0 auto; min-height: 44px; padding: 6px 13px; background-color: var(--panel); }
+#touchbar button.active { background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel-solid); }
+#touchbar .tbpanel { border-color: var(--line-strong); color: var(--accent); font-weight: 700; }
+
+:root[data-touch] :is(#leftpanel, #rightpanel) {
+  top: calc(max(8px, var(--st)) + 58px); height: auto;
+  bottom: calc(max(8px, var(--sb)) + 78px); max-height: none !important;
+}
+:root[data-touch] #leftpanel { left: max(8px, var(--sl)); width: 268px; }
+:root[data-touch] #rightpanel { right: max(8px, var(--sr)); width: 284px; }
+:root[data-touch] :is(#leftpanel, #rightpanel).folded { visibility: hidden; }
+:root[data-touch] :is(#leftpanel, #rightpanel) { transition: none; }
+:root[data-touch] .toolbtn .key { display: none; }
+:root[data-touch] .sectionhead { min-height: 40px; font-size: 11.5px; }
+:root[data-touch] .toolgroup { font-size: 10.5px; }
+:root[data-touch] .colourdock .swatch { height: 28px; }
+:root[data-touch] .colourdock .swatches .swatch { width: 30px; height: 24px; }
+:root[data-touch] .treerow { min-height: 34px; font-size: 12px; }
+:root[data-touch] .vecrow input { font-size: 14px; padding: 5px 3px; }
+:root[data-touch] .libitem button { font-size: 12px; }
+
+/* One of them at a time, and the machine still in view beside it. */
+:root[data-low] :is(#leftpanel, #rightpanel) { width: min(300px, 44%) !important; height: auto !important; bottom: calc(max(8px, var(--sb)) + 50px); }
+:root[data-low] #leftpanel { overflow-y: auto; }
+:root[data-low] #leftpanel > * { flex: 0 0 auto; overflow: visible; }
+:root[data-low] #rightpanel { overflow-y: auto; }
+:root[data-low] #rightpanel > * { flex: 0 0 auto; overflow: visible; max-height: none; }
+/* Upright, from the bottom, with the machine above it. */
+:root[data-phone][data-tall] :is(#leftpanel, #rightpanel) {
+  left: max(8px, var(--sl)); right: max(8px, var(--sr)); width: auto !important;
+  top: 46%; height: auto !important; bottom: calc(max(8px, var(--sb)) + 102px);
+}
+:root[data-phone][data-tall] :is(#leftpanel, #rightpanel) { overflow-y: auto; }
+:root[data-phone][data-tall] :is(#leftpanel, #rightpanel) > * { flex: 0 0 auto; overflow: visible; max-height: none; }
+/* The colours before the lists: on a phone the end of a panel is a long way. */
+:root[data-phone] #rightpanel > .colourdock { order: 1; }
+:root[data-phone] #rightpanel > .panelscroll { order: 2; }
+:root[data-phone][data-tall] .toolgrid { grid-template-columns: repeat(3, 1fr); }
+:root[data-phone][data-tall] .toolgrid > .wide { grid-column: auto; }
+
+:root[data-touch] #toast { font-size: 13px; max-width: calc(100% - 24px); width: max-content; }
+
+/* ============================================================
+   The fight
+   ============================================================ */
+
+:root[data-touch] #fieldbar { display: none; }
+
+#touchpad {
+  --k: calc(var(--tp, 1) * 1px);
+  position: absolute; inset: 0; z-index: 2;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+}
+:root[data-touch]:not([data-phone]) #touchpad { --k: calc(var(--tp, 1) * 1.22px); }
+
+.tpb {
+  position: absolute;
+  right: calc(var(--sr) + (var(--x) - var(--d) / 2) * var(--k));
+  bottom: calc(max(var(--sb), 6px) + (var(--y) - var(--d) / 2) * var(--k));
+  width: calc(var(--d) * var(--k)); height: calc(var(--d) * var(--k));
+  min-height: 0 !important; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border-radius: 50%; border: 1.5px solid rgba(190, 255, 246, 0.5);
+  background: rgba(4, 16, 20, 0.42); color: #eafffb;
+  touch-action: none;
+}
+.tpb:hover { background: rgba(4, 16, 20, 0.42); }
+.tpb svg {
+  width: 42%; height: 42%; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: square; pointer-events: none;
+}
+.tpb span { font-size: calc(9.5 * var(--k)); line-height: 1; letter-spacing: 0; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.tpb.down, .tpb.down:hover { background: rgba(95, 240, 220, 0.5); border-color: #fff; transform: scale(0.95); }
+.tpb-fire { border-color: rgba(255, 186, 120, 0.85); background: rgba(70, 30, 8, 0.45); }
+.tpb-fire:hover { background: rgba(70, 30, 8, 0.45); }
+.tpb-fire.down, .tpb-fire.down:hover { background: rgba(255, 160, 84, 0.6); }
+.tpb.lit { border-color: #ffd166; color: #ffd166; }
+.tpb-pause {
+  top: max(6px, var(--st)); left: max(8px, var(--sl)); right: auto; bottom: auto;
+  width: 44px; height: 44px; border-radius: 4px; border-width: 1px;
+}
+
+.tpring {
+  position: absolute; width: 0; height: 0;
+  left: calc(max(var(--sl), 10px) + 92 * var(--k)); bottom: calc(max(var(--sb), 10px) + 88 * var(--k));
+  pointer-events: none; opacity: 0.55;
+}
+.tpring::before {
+  content: ''; position: absolute; left: calc(-62 * var(--k)); top: calc(-62 * var(--k));
+  width: calc(124 * var(--k)); height: calc(124 * var(--k)); border-radius: 50%;
+  border: 1.5px solid rgba(190, 255, 246, 0.6); background: rgba(4, 16, 20, 0.3);
+}
+:root[data-tall] .tpb:not(.tpb-pause) {
+  --w: var(--td, var(--d));
+  right: calc(var(--sr) + (var(--tx, var(--x)) - var(--w) / 2) * var(--k));
+  bottom: calc(max(var(--sb), 6px) + 70px + (var(--ty, var(--y)) - var(--w) / 2) * var(--k));
+  width: calc(var(--w) * var(--k)); height: calc(var(--w) * var(--k));
+}
+:root[data-tall] .tpring {
+  left: calc(max(var(--sl), 10px) + 64 * var(--k)); bottom: calc(max(var(--sb), 6px) + 70px + 72 * var(--k));
+}
+:root[data-tall] .tpring::before {
+  left: calc(-52 * var(--k)); top: calc(-52 * var(--k));
+  width: calc(104 * var(--k)); height: calc(104 * var(--k));
+}
+.tpring.held { opacity: 0.95; }
+.tpknob {
+  position: absolute; left: calc(-27 * var(--k)); top: calc(-27 * var(--k));
+  width: calc(54 * var(--k)); height: calc(54 * var(--k)); border-radius: 50%;
+  background: rgba(190, 255, 246, 0.35); border: 1.5px solid rgba(234, 255, 251, 0.8);
+}
+.tpring > span {
+  position: absolute; left: -40px; width: 80px; top: calc(42 * var(--k)); text-align: center;
+  font-size: calc(9.5 * var(--k)); color: #eafffb; text-shadow: 0 0 4px #000, 0 0 2px #000;
+}
+.tpring.held > span { display: none; }
+.tptip {
+  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  bottom: calc(max(var(--sb), 6px) + 92px); pointer-events: none;
+  padding: 4px 10px; font-size: 12px; color: #eafffb; background: rgba(4, 16, 20, 0.5);
+  transition: opacity 0.4s;
+}
+.tptip.spent { opacity: 0; }
+:root[data-tall] .tptip { bottom: calc(max(var(--sb), 6px) + 80px + 226 * var(--k)); }
+#touchpad.choosing .tptip { display: none; }
+#touchpad.bare > :not(.tpb-pause) { display: none; }
+
+.threelines { display: grid; gap: 4px; width: 18px; }
+.threelines i { height: 2px; background: currentColor; }
+#touchpad.choosing :is(.tpb-lock, .tpb-next, .tpb-arm) { display: none; }
+:root[data-phone] #touchpad.choosing :is(.tpb-up, .tpb-down) { display: none; }
+
+/* The narrowest there is. */
+@media (max-width: 340px) {
+  :root[data-phone][data-tall] #topbar { gap: 3px; }
+  :root[data-phone][data-tall] #topbar button { padding-left: 7px; padding-right: 7px; }
+  :root[data-phone][data-tall] #topbar button.primary { padding-left: 11px; padding-right: 11px; }
+  :root[data-phone][data-tall] .sortiefoot .ghost { white-space: normal; line-height: 1.25; font-size: 11px; }
+}

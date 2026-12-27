@@ -220,6 +220,8 @@ describe('the dial in the corner', () => {
     const hud = Object.create(Hud.prototype);
     hud.w = 1280;
     hud.h = 720;
+    hud.scale = 1;
+    hud.setGlass();
     hud._drawMinimap({
       arena: { radius: 100, accent: 0xffffff, grid: 0xffffff },
       player: { position: new THREE.Vector3(), body: { forward: nose } },

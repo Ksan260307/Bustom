@@ -21,6 +21,7 @@ import { SHAPES, SHAPE_GROUPS, SHAPE_DEFAULT } from '../core/Shapes.js';
 import { STANDARD_COLORS, hexToCss } from '../core/Palette.js';
 import { TOOL } from '../editor/EditorScene.js';
 import { ColorWheel } from './ColorWheel.js';
+import { TouchBar } from './TouchBar.js';
 import { h, slider, vectorField, collapsible, toolSection, resizable, append } from './dom.js';
 import { KeyConfig } from './KeyConfig.js';
 import { ShareDialog } from './ShareDialog.js';
@@ -973,11 +974,11 @@ export class EditorUI {
     // The tab that brings a folded panel back.
     this.leftTab = h('button', {
       class: 'panelfold', title: t('パネルを開く / たたむ'),
-      onClick: () => this.leftPanel.classList.toggle('folded'),
+      onClick: () => this.togglePanel('left'),
     }, '▸');
     this.rightTab = h('button', {
       class: 'panelfold right', title: t('パネルを開く / たたむ'),
-      onClick: () => this.rightPanel.classList.toggle('folded'),
+      onClick: () => this.togglePanel('right'),
     }, '◂');
 
     /** Which place this is. Read-only: changing it is a pause-menu job. */
@@ -1017,7 +1018,7 @@ export class EditorUI {
     this.pauseMenu = h('div', { id: 'pause', class: 'hidden' },
       h('div', { class: 'pausebox' },
         h('div', { class: 'pausetitle' }, 'PAUSED'),
-        h('div', { class: 'pausesub' }, t('ESC で再開')),
+        h('div', { class: 'pausesub nottouch' }, t('ESC で再開')),
         h('button', { title: t('一時停止を解除して戦闘に戻る'), class: 'primary wide', onClick: () => app.resumeField() }, t('▶ 再開する')),
         this.pauseRestartBtn,
         // Only where they mean something.
@@ -1031,7 +1032,7 @@ export class EditorUI {
           this.pauseCeasefire,
         ),
         h('button', { title: t('言語・音量・画質・操作'), class: 'wide', onClick: () => app.openOptions() }, t('設定')),
-        h('button', { title: t('キーの割り当てを変える'), class: 'wide', onClick: () => this.keyConfig.show() }, t('⌨ キー設定')),
+        h('button', { title: t('キーの割り当てを変える'), class: 'wide nottouch', onClick: () => this.keyConfig.show() }, t('⌨ キー設定')),
         h('button', { title: t('操作と仕組みの説明'), class: 'wide', onClick: () => this.help.show('field') }, t('？ 使い方')),
         // Nor this, mid-run: the editor rebuilds the machine the run is
         // being fought with, and there is no coming back to the wave you
@@ -1059,8 +1060,11 @@ export class EditorUI {
     this.replays = new Replays(app);
     this.result = new ResultScreen(app);
 
+    /** What the strip along the bottom is under a finger. See TouchBar.js. */
+    this.touchBar = new TouchBar(this);
+
     this.root.append(
-      this.topbar, this.partBar, this.leftPanel, this.rightPanel, this.hint,
+      this.topbar, this.partBar, this.leftPanel, this.rightPanel, this.hint, this.touchBar.el,
       this.leftTab, this.rightTab,
       this.fieldBar, this.pauseMenu, this.keyConfig.el, this.share.el,
       this.firstRun,
@@ -1250,7 +1254,7 @@ export class EditorUI {
   this.historyList = h('div', { class: 'historylist' });
   this.historyMenu = h('div', { class: 'menupop hidden' }, this.historyList);
   this.historyBtn = h('button', {
-    class: 'icon', title: t('編集の履歴'),
+    class: 'icon historybtn', title: t('編集の履歴'),
     onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.historyMenu); this.renderHistory(); },
   }, '⋮');
 
@@ -1267,16 +1271,31 @@ export class EditorUI {
    * this is one too — a picture among words reads as decoration.
    */
   this.titleBtn = h('button', {
-    class: 'ghost', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
+    class: 'ghost notphone', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
   }, t('⌂ タイトル'));
-  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here', onClick: () => app.setMode('edit') }, 'EDIT');
-  this.partBtn = h('button', { title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
-  this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') }, '▶ TEST FIELD');
+  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here notphone', onClick: () => app.setMode('edit') }, 'EDIT');
+  this.partBtn = h('button', { class: 'notphone', title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
+  this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') },
+    '▶ TEST', h('span', { class: 'secondword' }, ' FIELD'));
 
   this.undoBtn = h('button', { class: 'icon', title: t('元に戻す (Ctrl+Z)'), onClick: () => app.undo() }, '↶');
   this.redoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
 
   this.fileMenu = h('div', { class: 'menupop hidden' },
+    // What there is no room for along the top of a phone.
+    h('div', { class: 'phoneonly menumore' },
+      h('button', {
+        onClick: async () => {
+          this._closeMenus();
+          const name = await this.ask.text(t('機体の名前'), { value: app.assembly.name });
+          if (name) { this.nameInput.value = name.toUpperCase(); this.nameInput.dispatchEvent(new Event('input')); }
+        },
+      }, t('機体の名前を変える')),
+      h('button', { onClick: () => { this._closeMenus(); app.openPartEditor(); } }, t('パーツ編集')),
+      h('button', { onClick: () => { this._closeMenus(); this.help.show('start'); } }, t('使い方')),
+      h('button', { onClick: () => { this._closeMenus(); app.openOptions(); } }, t('設定')),
+      h('button', { onClick: () => { this._closeMenus(); app.goTitle(); } }, t('⌂ タイトルへ')),
+      h('div', { class: 'k', style: 'padding:8px 8px 2px' }, t('ファイル'))),
     h('button', { title: t('編集中の機体を上書き保存（Ctrl+S）'),
       onClick: async () => { await app.save(); this._closeMenus(); },
     }, t('保存（上書き）')),
@@ -1305,10 +1324,16 @@ export class EditorUI {
   );
   this.fileBtn = h('button', {
     onClick: (e) => { e.stopPropagation(); this._toggleMenu(this.fileMenu); this.renderSlots(); },
-  }, t('ファイル ▾'));
+  },
+  h('span', { class: 'notphone' }, t('ファイル ▾')),
+  // Three lines, drawn: it is the one sign for this that everybody knows,
+  // and there is no room beside it for the word.
+  h('span', {
+    class: 'phoneonly threelines', 'aria-label': t('メニュー'), html: '<i></i><i></i><i></i>',
+  }));
 
   this.topbar = h('div', { id: 'topbar' },
-    h('div', { class: 'brand' }, 'BLOSTOM', h('small', {}, 'BLOCK ROBO ARENA')),
+    h('div', { class: 'brand notphone' }, 'BLOSTOM', h('small', {}, 'BLOCK ROBO ARENA')),
     h('div', { class: 'sep' }),
     this.nameInput,
     this.dirtyDot,
@@ -1323,10 +1348,10 @@ export class EditorUI {
     // the machine now lives behind one word.
     h('div', { class: 'menuwrap' }, this.fileBtn, this.fileMenu),
     h('button', {
-      class: 'icon', title: t('使い方 (F1)'), onClick: () => this.help.toggle(),
+      class: 'icon notphone', title: t('使い方 (F1)'), onClick: () => this.help.toggle(),
     }, '？'),
-    h('button', { class: 'icon', title: t('設定'), onClick: () => app.openOptions() }, '⚙'),
-    h('button', { class: 'icon lesser', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
+    h('button', { class: 'icon notphone', title: t('設定'), onClick: () => app.openOptions() }, '⚙'),
+    h('button', { class: 'icon lesser nottouch', title: t('キー設定'), onClick: () => this.keyConfig.show() }, '⌨'),
     h('div', { class: 'spacer' }),
     this.titleBtn,
     this.editBtn,
@@ -1345,7 +1370,7 @@ export class EditorUI {
   this.partRedoBtn = h('button', { class: 'icon', title: t('やり直し (Ctrl+Y)'), onClick: () => app.redo() }, '↷');
 
   this.partBar = h('div', { id: 'partbar', class: 'hidden' },
-    h('div', { class: 'brand' }, 'PART', h('small', {}, 'WORKBENCH')),
+    h('div', { class: 'brand notphone' }, 'PART', h('small', {}, 'WORKBENCH')),
     h('div', { class: 'sep' }),
     this.partNameInput,
     this.partDirtyDot,
@@ -1357,7 +1382,7 @@ export class EditorUI {
     h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
     h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
     h('div', { class: 'spacer' }),
-    h('span', { class: 'note', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
+    h('span', { class: 'note nottouch', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
     h('button', { title: t('パーツ編集をやめて機体の編集に戻る'), onClick: () => app.setMode('edit') }, t('← メイン編集')),
   );
 
@@ -1644,10 +1669,78 @@ export class EditorUI {
       this.hint.replaceChildren(...HINTS[which].map(([key, what]) => h('span', {},
         h('b', {}, t(key)), t(what))));
     }
+    this.touchBar.sync(which);
     // Messages come up over the strip and not through it. Measured here,
     // where it changes, and never in a frame.
-    const up = this.hint.offsetHeight || 0;
-    this.toast.style.bottom = `${up ? up + 26 : 56}px`;
+    const up = this.hint.offsetHeight || this.touchBar.el.offsetHeight || 0;
+    this.toast.style.bottom = `calc(${up ? up + 26 : 56}px + var(--sb, 0px))`;
+    return this;
+  }
+
+  /** The bar again, when what a finger means has changed under it. */
+  syncTouchBar() {
+    this.touchBar?.sync(this._hinted);
+    return this;
+  }
+
+  /**
+   * Told what it is being drawn on. See ui/Screen.js.
+   *
+   * Most of the difference is in the stylesheet. What is left is what depends
+   * on how much room there is, and the rows of the title, some of which are
+   * about a keyboard.
+   */
+  syncScreen(screen) {
+    this._wasNarrow = undefined;
+    this._foldAt = screen?.touch && !screen.phone ? 900 : PANEL_FOLD_BELOW;
+    this.syncPanelWidth();
+    this._syncRoom();
+    this.syncTouchBar();
+    if (this.title.open) this.title.render();
+    return this;
+  }
+
+  /**
+   * On a phone each panel is one long strip, so opening one goes to the part
+   * of it that was meant: the piece in hand, or the settings of the tool.
+   */
+  _showPicked(side) {
+    if (!this.app.screen?.phone) return this;
+    const to = side === 'left'
+      ? (this.app.editor.tool === TOOL.SELECT ? null : this.leftScroll)
+      : (this.app.editor.selection?.size ? this.inspectorSection : null);
+    const panel = side === 'left' ? this.leftPanel : this.rightPanel;
+    if (to === this.inspectorSection) this.inspectorSection.setOpen?.(true);
+    panel.scrollTop = !to ? 0
+      : panel.scrollTop + to.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    return this;
+  }
+
+  /** Let the machine stand in what the panels leave of a phone. */
+  _syncRoom() {
+    const { screen, editor } = this.app;
+    if (!editor?.setCovered) return this;
+    const up = (panel) => !panel.classList.contains('folded') && !panel.classList.contains('hidden');
+    const left = up(this.leftPanel);
+    const right = up(this.rightPanel);
+    if (!screen?.touch || !screen.phone || !(left || right)) { editor.setCovered(); return this; }
+    const r = (left ? this.leftPanel : this.rightPanel).getBoundingClientRect();
+    editor.setCovered(screen.tall ? { bottom: r.height + 60 }
+      : { left: left ? r.right : 0, right: right ? screen.w - r.left : 0 });
+    return this;
+  }
+
+  /** Open one of the two panels, or put it away; a phone has room for one. */
+  togglePanel(side) {
+    const [it, other] = side === 'left'
+      ? [this.leftPanel, this.rightPanel] : [this.rightPanel, this.leftPanel];
+    it.classList.toggle('folded');
+    if (!it.classList.contains('folded')) {
+      if (window.innerWidth < 760 || this.app.screen?.phone) other.classList.add('folded');
+      this._showPicked(side);
+    }
+    this._syncRoom();
+    this.syncTouchBar();
     return this;
   }
 
@@ -1664,6 +1757,7 @@ export class EditorUI {
     if (tool === this._shownTool) return;
     this._shownTool = tool;
     this.leftScroll.scrollTop = 0;
+    this._showPicked('left');
     if (tool !== TOOL.STAMP || this.app.editor.stampPart) return;
     // Somebody's own are picked on the other panel, in a section that was
     // folded away under the settings of whatever was selected last.
@@ -1685,7 +1779,7 @@ export class EditorUI {
     // one of the things a resize changes.
     this._forgetFieldHintHeight();
     this.syncHint();
-    const narrow = window.innerWidth < PANEL_FOLD_BELOW;
+    const narrow = window.innerWidth < (this._foldAt ?? PANEL_FOLD_BELOW);
     if (narrow === this._wasNarrow) return this;
     this._wasNarrow = narrow;
     // Only ever folds them ON THE WAY DOWN. Someone who opened a panel in a
@@ -1724,6 +1818,7 @@ export class EditorUI {
    */
   fieldHintHeight() {
     const bar = this.fieldBar;
+    if (this.app.screen?.touch) return 0;   // no legend: there are no keys
     if (!bar || bar.classList.contains('hidden') || bar.classList.contains('folded')) return 0;
     // Remembered, not measured.
     //
@@ -2054,7 +2149,8 @@ export class EditorUI {
     this.editBtn.classList.toggle('active', mode === 'edit');
     this.partBtn.classList.toggle('active', isPart);
 
-    for (const el of [this.leftPanel, this.rightPanel, this.leftTab, this.rightTab, this.hint]) {
+    for (const el of [this.leftPanel, this.rightPanel, this.leftTab, this.rightTab, this.hint,
+      this.touchBar.el]) {
       el.classList.toggle('hidden', !editing);
     }
     if (!editing) { this.ask.cancel(); this.shelf.close(); this.catalogue.close(); }
@@ -2104,7 +2200,7 @@ export class EditorUI {
     // button that does nothing.
     this.toolButtons.get(TOOL.STAMP)?.classList.toggle('hidden', isPart);
     if (isPart) this.partNameInput.value = this.app.partAssembly.name;
-    if (editing) { this.setPaused(false); this.syncHint(); }
+    if (editing) { this.setPaused(false); this.syncHint(); this._syncRoom(); }
   }
 
   setPaused(on) { this.pauseMenu.classList.toggle('hidden', !on); }

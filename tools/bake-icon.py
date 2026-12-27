@@ -135,6 +135,19 @@ def draw(size):
     return img
 
 
+def tile(size):
+    """The same mark for a home screen, where the corners are cut off it.
+
+    On a solid ground, with room round it: a telephone rounds the corners of
+    whatever it is given, and paints anything see-through whatever it likes.
+    """
+    ground = Image.new('RGBA', (size, size), rgb(palette()['bg']) + (255,))
+    inner = int(size * 0.78)
+    at = (size - inner) // 2
+    ground.alpha_composite(draw(inner), (at, at))
+    return ground
+
+
 # Windows wants a real .ico with several sizes in it, or the taskbar scales
 # the 1024 down badly.
 ICO_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
@@ -153,6 +166,8 @@ def bake():
         ('build/icon.ico', encoded(big, 'ICO', sizes=ICO_SIZES),
          ', '.join('%dx%d' % s for s in ICO_SIZES)),
         ('public/icon.png', encoded(draw(64), 'PNG'), '64x64'),
+        ('public/icon-180.png', encoded(tile(180), 'PNG'), '180x180, for a home screen'),
+        ('public/icon-512.png', encoded(tile(512), 'PNG'), '512x512, for a home screen'),
     ]
 
 

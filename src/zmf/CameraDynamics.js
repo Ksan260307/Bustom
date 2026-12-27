@@ -22,6 +22,21 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 /** How a knock comes back: quickly, once past the middle, and done. */
 const JOLT = { quick: 26, damped: 0.55, far: 26, lens: 150 };
 
+/**
+ * The lens, on a screen that is taller than it is wide.
+ *
+ * A lens is measured up and down, so on a phone held upright the same number
+ * is a slot: under thirty degrees across, where a monitor gets ninety, and an
+ * opponent two steps to the side is not on the screen. Opened up by a part of
+ * what was lost and not by all of it, which would be a view through a
+ * keyhole from the other side.
+ */
+export function standingFov(fov, aspect) {
+  if (!(aspect > 0) || aspect >= 1) return fov;
+  const half = Math.tan((fov * Math.PI) / 360) * (1 / aspect) ** 0.55;
+  return Math.min(100, (Math.atan(half) * 360) / Math.PI);
+}
+
 /** Steepest the camera boom may tilt, as a sine of the angle from horizontal. */
 const BOOM_TILT_CAP = 0.35;
 
@@ -450,7 +465,7 @@ export class CameraDynamics {
       .addScaledVector(this.jolt, this.motionScale);
     cam.up.copy(this.up);
     cam.lookAt(this.gaze);
-    const fov = this.fov + this.squeeze * this.motionScale;
+    const fov = standingFov(this.fov + this.squeeze * this.motionScale, cam.aspect);
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

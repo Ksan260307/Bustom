@@ -67,6 +67,15 @@ const UP_VEC = new THREE.Vector3(0, 1, 0);
  */
 const CLICK_SLOP = 4;
 
+/** The same for a fingertip, which rolls as it comes off the glass. */
+const TAP_SLOP = 12;
+
+/** How long a finger is held before it is aiming and not tapping, ms. */
+const HOLD_TO_AIM = 320;
+
+/** A stroke shorter than this when a second finger lands was never meant, ms. */
+const STROKE_SPARE = 260;
+
 /** How high the free-placement plane can be lifted off the floor. */
 const PLANE_MAX = 12;
 
@@ -377,6 +386,21 @@ export class EditorScene {
     this.onWorkPlane = () => {};
     /** Opened and closed around a drag that lays a row of parts. */
     this.onGesture = () => {};
+
+    /**
+     * What a finger is allowed to mean here, on top of tapping.
+     *
+     * `row`: dragging lays parts in a line, the way it does under a mouse.
+     * `gather`: tapping adds to what is selected, and dragging draws a box.
+     * `pick`: the next tap copies the part it lands on, once.
+     *
+     * Each stands in for a key held down with the other hand, which a tablet
+     * lying on a table does not have.
+     */
+    this.touch = false;
+    this.finger = { row: false, gather: false, pick: false };
+    this.onFinger = () => {};
+    this._fingers = new Set();
 
     this._buildEnvironment();
     this._buildOverlays();
@@ -725,6 +749,22 @@ export class EditorScene {
     this._applySnap();
   }
 
+  /** Handles a fingertip can take hold of, and find again. */
+  setTouch(on) {
+    this.touch = !!on;
+    this.gizmo.setSize(this.touch ? 1.15 : 0.85);
+    if (!this.touch) this.setFinger({ row: false, gather: false, pick: false });
+    return this;
+  }
+
+  /** Change what a finger means. See `finger`. */
+  setFinger(next) {
+    this.finger = { ...this.finger, ...next };
+    this._syncCameraButtons();
+    this.onFinger(this.finger);
+    return this;
+  }
+
   /**
    * How coarse the rotation gizmo is, in degrees.
    *
@@ -839,6 +879,17 @@ export class EditorScene {
     this.controls.mouseButtons = working
       ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
       : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    /*
+     * And the same division for fingers. One finger turns the view unless it
+     * has work to do; two always have the camera, so there is a way to look
+     * round whatever is in hand.
+     */
+    const busy = SCULPT_TOOLS.has(this.tool)
+      || (PART_TOOLS.has(this.tool) && this.finger.row)
+      || (this.tool === TOOL.SELECT && this.finger.gather);
+    this.controls.touches = busy
+      ? { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }
+      : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.controls.enableZoom = true;
     /*
      * Only ever ON for the editor that is actually on screen.
@@ -1033,7 +1084,10 @@ export class EditorScene {
     const r = Math.max(1.4, this.rig.boundingRadius);
     this.controls.target.copy(c);
     const dir = new THREE.Vector3(0.68, 0.46, 0.86).normalize();
-    this.camera.position.copy(c).addScaledVector(dir, r * 2.6 + 2.0);
+    // Further back on a screen that is narrower than it is tall: the lens is
+    // measured up and down, and it is the sides that would be cut off.
+    const back = (r * 2.6 + 2.0) * Math.max(1, 0.86 / Math.max(0.2, this.camera.aspect));
+    this.camera.position.copy(c).addScaledVector(dir, back);
     this.controls.update();
   }
 
@@ -1493,11 +1547,14 @@ export class EditorScene {
     // It shrinks while a placement tool is armed: the handles sit right over
     // the faces you would click to place the NEXT part, and a smaller arm
     // keeps them out of the way while still being there to grab.
-    if (SCULPT_TOOLS.has(this.tool)) {
+    //
+    // Not under a finger. There is no reaching round a handle with one: every
+    // second part was the first one, moved.
+    if (SCULPT_TOOLS.has(this.tool) || (this.touch && PART_TOOLS.has(this.tool))) {
       this.gizmo.detach();
     } else {
       this.gizmo.attach(this.pivot);
-      this.gizmo.setSize(this.tool === TOOL.SELECT ? 0.85 : 0.55);
+      this.gizmo.setSize(this.tool !== TOOL.SELECT ? 0.55 : this.touch ? 1.15 : 0.85);
     }
 
     // Last: _syncLinkLines reuses the shared temporaries the centroid was
@@ -3372,13 +3429,16 @@ export class EditorScene {
     this._press = null;
 
     this._move = (e) => {
-      if (!this.active) return;
+      if (!this.active || this._fingers.size > 1) return;
       this._updateNdc(e);
       const press = this._press;
       if (press && !press.moved
-        && Math.hypot(e.clientX - press.x, e.clientY - press.y) > CLICK_SLOP) {
+        && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.slop) {
         press.moved = true;
       }
+      // A finger looking round is not offering to put anything down.
+      if (press?.finger && press.moved && !press.aim && !press.lays
+        && !SCULPT_TOOLS.has(this.tool) && !press.marquee) { this._hideGhost(); return; }
       // Shift and drag with nothing in hand draws a box round parts.
       if (press?.marquee) {
         press.now = { x: e.clientX, y: e.clientY };
@@ -3387,37 +3447,56 @@ export class EditorScene {
       this._hover();
       // Holding the button and dragging lays a row rather than making one
       // careful click per part.
-      if (press?.button === 0 && press.moved && PART_TOOLS.has(this.tool)) this._layAlong();
+      if (press?.button === 0 && press.moved && press.lays) this._layAlong();
     };
     this._down = (e) => {
       if (!this.active || (e.button !== 0 && e.button !== 2)) return;
+      const finger = e.pointerType === 'touch';
+      if (finger) {
+        this._fingers.add(e.pointerId);
+        if (this._fingers.size > 1) { this._giveUp(); return; }
+      }
       // `dragging` is only true once the gizmo's own handler has run, and
       // which listener goes first is not ours to decide. `axis` is set the
       // moment the pointer is over a handle, so it answers the question that
       // actually matters: is this press meant for the gizmo? Getting it
       // wrong now drops a block every time you reach for an arrow.
-      if (this.gizmo.dragging || (this.gizmo.object && this.gizmo.axis)) return;
+      if (this.gizmo.dragging) return;
       this._updateNdc(e);
+      // A mouse has been over the handle already. A finger arrives on it.
+      if (finger && this.gizmo.object) this.gizmo.pointerHover?.({ x: _ndc.x, y: _ndc.y, button: 0 });
+      if (this.gizmo.object && this.gizmo.axis) return;
+      const placing = PART_TOOLS.has(this.tool);
+      const gather = finger && this.finger.gather;
       this._press = {
         x: e.clientX, y: e.clientY, button: e.button, moved: false, laid: 0,
-        marquee: e.button === 0 && e.shiftKey && this.tool === TOOL.SELECT,
+        finger,
+        slop: finger ? TAP_SLOP : CLICK_SLOP,
+        at: e.timeStamp ?? 0,
+        lays: placing && (!finger || this.finger.row),
+        aim: false,
+        marquee: e.button === 0 && (e.shiftKey || gather) && this.tool === TOOL.SELECT,
         now: { x: e.clientX, y: e.clientY },
         // Read from the PRESS, not the release: holding Ctrl and letting go
         // of it a moment early still means "add to the selection", and it is
         // the press that the person was thinking about.
-        additive: e.ctrlKey || e.metaKey,
-        pick: e.altKey,
+        additive: e.ctrlKey || e.metaKey || gather,
+        pick: e.altKey || (finger && placing && this.finger.pick),
       };
       this._hover();
+      if (finger && placing && !this.finger.row) this._aimSoon(this._press);
       if (e.button === 0 && SCULPT_TOOLS.has(this.tool)) this.beginStroke();
     };
     this._up = (e) => {
+      this._fingers.delete(e.pointerId);
       if (this.painting) {
         this.painting = false;
         this.refreshStats();
       }
       const press = this._press;
       this._press = null;
+      if (press) clearTimeout(press.timer);
+      if (press?.aim) this.controls.enabled = this.active === true;
       this._spots.clear();
       this._lane = null;
       this._laid.clear();
@@ -3425,23 +3504,26 @@ export class EditorScene {
       if (press.marquee) {
         this.onMarquee(null);
         const r = this.canvas.getBoundingClientRect();
-        if (Math.hypot(press.now.x - press.x, press.now.y - press.y) > CLICK_SLOP) {
+        if (Math.hypot(press.now.x - press.x, press.now.y - press.y) > press.slop) {
           this.boxSelect(
             press.x - r.left, press.y - r.top,
             press.now.x - r.left, press.now.y - r.top,
-            e.ctrlKey || e.metaKey,
+            press.additive || e.ctrlKey || e.metaKey,
           );
           return;
         }
       }
       if (this._awaitParent) { this._finishReparent(); return; }
       if (press.laid) { this.onGesture(false); return; }
-      if (press.moved) return;                  // that was the camera, or a row
+      if (press.moved && !press.aim) return;    // that was the camera, or a row
       if (press.button === 2) { this.deleteUnderCursor(); return; }
       if (SCULPT_TOOLS.has(this.tool)) return;
       // Alt picks the part up instead of putting one down; Ctrl (or Cmd)
       // adds to the selection.
-      if (press.pick || e.altKey) this.pickUnderCursor();
+      if (press.pick || e.altKey) {
+        this.pickUnderCursor();
+        if (this.finger.pick) this.setFinger({ pick: false });
+      }
       else this._applyClick(press.additive || e.ctrlKey || e.metaKey);
     };
     this._context = (e) => { if (this.active) e.preventDefault(); };
@@ -3500,14 +3582,13 @@ export class EditorScene {
      */
     this._leave = () => {
       if (!this.active || this._press) return;
-      this.ghost.visible = false;
-      this.ghostTwin.visible = false;
-      this.hostOutline.visible = false;
-      this.planeMark.visible = false;
-      this.planeDrop.visible = false;
-      this.voxCursor.visible = false;
-      this.pendingPlacement = null;
-      this._sayHint(null);
+      this._hideGhost();
+    };
+    // The system took the finger back: a call, a swipe from the edge. Nothing
+    // that was half done is finished by it.
+    this._lost = (e) => {
+      this._fingers.delete(e.pointerId);
+      this._giveUp();
     };
 
     el.addEventListener('wheel', this._wheel, { capture: true, passive: false });
@@ -3516,7 +3597,58 @@ export class EditorScene {
     el.addEventListener('pointerdown', this._down);
     el.addEventListener('contextmenu', this._context);
     window.addEventListener('pointerup', this._up);
+    window.addEventListener('pointercancel', this._lost);
     window.addEventListener('keydown', this._key);
+  }
+
+  /** Nothing is being offered any more. */
+  _hideGhost() {
+    this.ghost.visible = false;
+    this.ghostTwin.visible = false;
+    this.hostOutline.visible = false;
+    this.planeMark.visible = false;
+    this.planeDrop.visible = false;
+    this.voxCursor.visible = false;
+    if (this.voxMirror) this.voxMirror.visible = false;
+    this.pendingPlacement = null;
+    this._sayHint(null);
+  }
+
+  /**
+   * Held still, a finger stops being a tap and starts being an aim: the view
+   * stays where it is, the part follows the finger, and it goes down where it
+   * is let go. A tap puts a part under a fingertip that is hiding the place.
+   */
+  _aimSoon(press) {
+    press.timer = setTimeout(() => {
+      if (this._press !== press || press.moved || !this.active) return;
+      press.aim = true;
+      this.controls.enabled = false;
+      globalThis.navigator?.vibrate?.(12);
+      this._hover();
+    }, HOLD_TO_AIM);
+  }
+
+  /** A second finger has landed, or the first was taken away: never mind. */
+  _giveUp() {
+    const press = this._press;
+    this._press = null;
+    if (press) {
+      clearTimeout(press.timer);
+      if (press.marquee) this.onMarquee(null);
+      if (press.laid) this.onGesture(false);
+      if (press.aim) this.controls.enabled = this.active === true;
+    }
+    if (this.painting) {
+      // The first finger of two lands a moment before the other, and in that
+      // moment it was a chisel. What has been going on for longer was work.
+      if (performance.now() - (press?.at ?? 0) < STROKE_SPARE) this.cancelStroke();
+      else { this.painting = false; this.refreshStats(); }
+    }
+    this._spots.clear();
+    this._lane = null;
+    this._laid.clear();
+    this._hideGhost();
   }
 
   _updateNdc(e) {
@@ -4721,8 +4853,9 @@ export class EditorScene {
     this._syncSelectionVisuals();
     // Arming a tool and being shown nothing until the mouse happens to move
     // reads as "that did not work". The ray from the last known cursor
-    // position is still good, so answer with it now.
-    this._hover();
+    // position is still good, so answer with it now. A finger has no last
+    // position: it was on the button that armed the tool.
+    if (this.touch) this._hideGhost(); else this._hover();
   }
 
   /**
@@ -5151,6 +5284,9 @@ export class EditorScene {
     if (this.previewMotion) this.setPreviewMotion(false);
     this.active = false;
     this.painting = false;
+    clearTimeout(this._press?.timer);
+    this._press = null;
+    this._fingers.clear();
     // Two editors share one canvas with the title screen and the arena, so
     // the inactive one must stop listening or its gizmo and orbit controls
     // fight whatever is on screen for the mouse.
@@ -5165,7 +5301,25 @@ export class EditorScene {
 
   resize(w, h) {
     this.camera.aspect = w / h;
+    this._size = [w, h];
+    this.setCovered(this._covered);
+  }
+
+  /**
+   * How much of each side a panel is standing on, in pixels.
+   *
+   * On a phone a panel is half the screen, and the machine was behind it. The
+   * picture slides over into what is left, by the same trick the fight uses:
+   * nothing about the view changes but where on the glass it is.
+   */
+  setCovered({ left = 0, right = 0, bottom = 0 } = {}) {
+    this._covered = { left, right, bottom };
+    const [w, h] = this._size ?? [1, 1];
+    if (left || right || bottom) {
+      this.camera.setViewOffset(w, h, (right - left) / 2, bottom / 2, w, h);
+    } else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    return this;
   }
 
   update(dt) {
@@ -5267,6 +5421,7 @@ export class EditorScene {
     this.canvas.removeEventListener('pointerdown', this._down);
     this.canvas.removeEventListener('contextmenu', this._context);
     window.removeEventListener('pointerup', this._up);
+    window.removeEventListener('pointercancel', this._lost);
     window.removeEventListener('keydown', this._key);
     // three r169's TransformControls.dispose() still calls this.traverse(),
     // but the class no longer extends Object3D — the visual moved to

@@ -40,6 +40,8 @@ import {
 import { hashFight } from './net/StateHash.js';
 import { Options } from './ui/Options.js';
 import { CrashReporter } from './ui/Crash.js';
+import { Screen } from './ui/Screen.js';
+import { TouchPad, buttonScale } from './ui/TouchPad.js';
 import { t, onLocaleChange } from './ui/i18n.js';
 
 /** How long one simulation step covers. Everything in the fight uses this. */
@@ -134,6 +136,9 @@ const TOOL_OF = {
 const EDIT_MODES = new Set(['edit', 'part']);
 /** The two screens that are the arena: same scene, different rules. */
 const FIELD_MODES = new Set(['field', 'solo', 'versus']);
+
+/** The events a browser will let a page start making noise from. */
+const TOUCHED = ['pointerup', 'touchend', 'click', 'keydown'];
 
 /** Arrow key -> [screen right, screen forward]. */
 const NUDGE = {
@@ -250,6 +255,8 @@ export class App {
     this.renderer.toneMappingExposure = 1.18;
 
     mark('renderer');
+    /** A finger or a mouse, and how much room there is. See ui/Screen.js. */
+    this.screen = new Screen().listen();
     this.input = new InputManager(this.canvas, { bindings: loadBindings() });
     this.feedback = new KineticFeedback();
     /** How hard a run is. Chosen on the title, and remembered. */
@@ -326,6 +333,10 @@ export class App {
     this.titleScene = new TitleScene({ renderer: this.renderer, post: this.post });
     /** Takes the pictures on the machine list. */
     this.studio = new Studio(this.renderer, () => this.titleScene.sky.environment);
+
+    /** The buttons on the glass. Between the read-out and the menus. */
+    this.touchPad = new TouchPad(this, this.input.touch);
+    this.overlay.before(this.touchPad.el);
 
     mark('titleScene');
     /**
@@ -459,6 +470,9 @@ export class App {
       return '';
     };
     window.addEventListener('beforeunload', this._onLeave);
+    this.screen.onChange(() => this._syncScreen());
+    this._syncScreen();
+    this._bindAway();
     this.resize();
 
     this.clock = new THREE.Clock();
@@ -467,6 +481,56 @@ export class App {
     this.stepsThisFrame = 0;
     mark('ready');
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /**
+   * Everything that is different under a finger, told at once.
+   *
+   * The stylesheet has already been told, on <html>. This is for what a
+   * stylesheet cannot reach: the read-out, which is a canvas, the menus whose
+   * rows depend on it, and the bench's idea of what a drag means.
+   */
+  /** As big as they were asked to be, or as big as there is room for. */
+  _sizeButtons() {
+    const k = buttonScale(this.settings.get('touchSize'), this.screen);
+    document.documentElement.style.setProperty('--tp', k.toFixed(3));
+    return this;
+  }
+
+  _syncScreen() {
+    this.field?.hud?.setGlass?.(this.screen);
+    if (this.screen.w) this.field?.resize(this.screen.w, this.screen.h);
+    for (const ed of [this.mainEditor, this._partEditor]) ed?.setTouch?.(this.screen.touch);
+    this.ui?.syncScreen?.(this.screen);
+    return this;
+  }
+
+  /**
+   * Somebody has gone to look at something else.
+   *
+   * On a phone that is a call, a message, or the power button, and none of
+   * them ask. The fight stops where it is, the music does not follow them out
+   * of the door, and whatever is on the bench is written down now rather than
+   * in a few seconds — a page in the background may simply not be there when
+   * they come back, and nobody is told before it goes.
+   */
+  _bindAway() {
+    this._onAway = () => {
+      const away = document.visibilityState === 'hidden';
+      this.music?.setAway(away);
+      if (!away) return;
+      if (FIELD_MODES.has(this.mode) && !this.field.paused && !this.field.seated) this.pauseField();
+      if ((this.dirty || this.partDirty) && !this._draftHeld) {
+        this._draftIn = Math.min(this._draftIn || 1, 0.001);
+        this.tickDraft(0.01);
+      }
+    };
+    document.addEventListener('visibilitychange', this._onAway);
+    // Sound is only ever started by a touch, and a phone stops it for a call
+    // without a word. Every touch asks for whatever ought to be playing.
+    this._onTouched = () => { this.feedback.wake(); this.music?.wake(); };
+    for (const k of TOUCHED) window.addEventListener(k, this._onTouched, true);
+    return this;
   }
 
   /**
@@ -562,7 +626,10 @@ export class App {
       sensitivity: s.get('mouseSensitivity'),
       invertY: s.get('invertY'),
       invertStrafe: s.get('invertStrafe'),
+      touchSensitivity: s.get('touchSensitivity'),
     });
+    this._sizeButtons();
+    if (this.touchPad) this.touchPad.autoLock = s.get('touchAutoLock');
 
     // ---- the read-out
     this.fpsEl?.classList.toggle('hidden', !s.get('showFps'));
@@ -628,6 +695,10 @@ export class App {
     this.ui?.dispose?.();
     this.options?.dispose?.();
     this.overlay.replaceChildren();
+    this.touchPad?.dispose();
+    this.touchPad = new TouchPad(this, this.input.touch);
+    this.touchPad.autoLock = this.settings.get('touchAutoLock');
+    this.overlay.before(this.touchPad.el);
 
     this.options = new Options({
       settings: this.settings,
@@ -647,6 +718,7 @@ export class App {
     // is already in, so it is told it is nowhere first.
     this.mode = null;
     this.setMode(mode);
+    this._syncScreen();
     if (wasOpen) this.options.show();
     return this;
   }
@@ -680,6 +752,8 @@ export class App {
     /** The brush changed — by slider, by key or by changing tool. */
     ed.onBrush = (pct, metres) => this.ui?.syncBrush?.(pct, metres);
     ed.onWorkPlane = (y) => this.ui?.showWorkPlane?.(y);
+    ed.onFinger = () => this.ui?.syncTouchBar?.();
+    ed.setTouch(this.screen?.touch ?? false);
     ed.onMarquee = (rect) => this.ui?.showMarquee?.(rect);
     ed.onRecipes = (list) => this.ui?.renderRecipes?.(list);
     ed.onConfirm = (_kind, req) => this.ui?.confirmAction?.(req);
@@ -2063,7 +2137,9 @@ export class App {
     if (!FIELD_MODES.has(this.mode)) return;
     this.field.setPaused(false);
     this.ui.setPaused(false);
-    this.input.requestPointerLock();
+    // A finger has no pointer to take hold of, and asking anyway pauses the
+    // fight again the moment the browser says no.
+    if (!this.screen.touch) this.input.requestPointerLock();
     this.feedback.init();
     this.feedback.resume();
   }
@@ -2539,7 +2615,8 @@ export class App {
 
     // Losing the pointer lock in any other way should also stop the action.
     this._onLock = () => {
-      if (FIELD_MODES.has(this.mode) && !document.pointerLockElement && !this.field.paused) {
+      if (FIELD_MODES.has(this.mode) && !document.pointerLockElement && !this.field.paused
+        && !this.screen.touch) {
         this.pauseField();
       }
     };
@@ -2554,6 +2631,9 @@ export class App {
     // adds a line to this function.
     const winW = Math.max(1, window.innerWidth);
     const winH = Math.max(1, window.innerHeight);
+    // The notch first: the read-out is laid out round it.
+    if (!this.screen.resize(winW, winH)) this.field?.hud?.setGlass?.(this.screen);
+    this._sizeButtons();
     // The screen can change without the window changing size — dragging it
     // onto a second monitor is the ordinary case — and the pixel ratio was
     // read once at boot, so until now that left the game rendering at the
@@ -2626,6 +2706,10 @@ export class App {
       return;
     }
 
+    this.touchPad.setShown(this.screen.touch && !this.field.paused && !this.ui.result.open)
+      .setBare(this.input.pad.active || (this.touchPad._bare && !this.touchPad.fingers.size))
+      .tick(elapsed);
+
     // Held for a moment on a kill — but never in a match, whose clock is
     // not ours to hold, and not for anybody who has asked for less of it.
     const given = this.field.tempo.take(
@@ -2686,6 +2770,10 @@ export class App {
     window.removeEventListener('beforeunload', this._onLeave);
     window.removeEventListener('keydown', this._onKey);
     document.removeEventListener('pointerlockchange', this._onLock);
+    document.removeEventListener('visibilitychange', this._onAway);
+    for (const k of TOUCHED) window.removeEventListener(k, this._onTouched, true);
+    this.screen.dispose();
+    this.touchPad.dispose();
     this.mainEditor.dispose();
     this._partEditor?.dispose();
     this.titleScene.dispose();

@@ -64,7 +64,7 @@ export class Help {
       this.tabsEl,
       this.bodyEl,
       h('div', { class: 'keyfoot' },
-        h('span', { class: 'keynote' }, t('F1 または ？ で開閉 / Esc で閉じる')),
+        h('span', { class: 'keynote nottouch' }, t('F1 または ？ で開閉 / Esc で閉じる')),
         h('div', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: () => this.close() }, t('閉じる')),
       ),
@@ -434,6 +434,17 @@ export class Help {
     // the help rather than making it lie.
     const input = this.app.input;
     return [
+      h('h4', {}, t('画面をさわって操作する')),
+      keyTable([
+        [t('左側をなぞる'), t('移動。指を置いた所がスティックの中心になります')],
+        [t('右側をなぞる'), t('向きを変える。2本指でカメラだけを回し、広げると近づきます')],
+        [t('撃つ'), t('押している間、撃ち続けます。押したままなぞると狙えます')],
+        [t('ダッシュ'), t('軽く押すとスティックの向きへ飛び出し、押し続けるとブースト')],
+        [t('上昇 / 下降'), t('跳ぶ・飛ぶ、降りる')],
+        [t('ロック'), t('近くの敵をロックオン。もう一度で外す')],
+        [t('武器'), t('次の武器に持ち替える。右上の武器の名前を直接さわっても選べます')],
+        ['A / B / C', t('速さの段階。計器の左の文字をさわると切り替わります')],
+      ]),
       h('h4', {}, t('操作')),
       // Keys and pad buttons on the same row.
       //

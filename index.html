@@ -2,11 +2,22 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <title>BLOSTOM</title>
 <!-- Drawn from the game's own palette; see tools/bake-icon.py. Without one
      the window and the taskbar showed the default Electron diamond. -->
 <link rel="icon" type="image/png" href="./icon.png" />
+<!--
+  Put on a home screen it opens like a game and not like a page: no address
+  bar, which on a telephone lying on its side is a fifth of the picture.
+-->
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icon-180.png" />
+<meta name="theme-color" content="#04090b" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="BLOSTOM" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <!--
   The two faces the interface asks for, carried with the game.
 
@@ -17,6 +28,8 @@
 -->
 <link rel="stylesheet" href="./kit/font/fonts.css" />
 <link rel="stylesheet" href="./src/ui/style.css" />
+<!-- What is different under a finger, and on a screen the size of one. -->
+<link rel="stylesheet" href="./src/ui/touch.css" />
 </head>
 <body>
   <div id="app">

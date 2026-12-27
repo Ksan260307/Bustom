@@ -71,6 +71,8 @@ const LOCK_TIME = 0.22;
  * Sixty degrees either side: everything the player can comfortably see, and
  * nothing they cannot.
  */
+/** How far up the page an upright screen moves the middle of the view. */
+const RAISED = 0.1;
 const LOCK_CONE = (60 * Math.PI) / 180;
 
 /**
@@ -152,6 +154,21 @@ const MOVER_CALM = 1 / 3;
  */
 const holding = () => ({ lock: null, locking: null, cooldown: 0 });
 
+/**
+ * Put everything where it is, less the machines that are not out.
+ *
+ * Four opponents wait hidden behind the one or two on the field, a couple of
+ * hundred pieces each, and every piece was placed again on every frame for a
+ * picture it was not in: two thirds of the walk. Nothing is owed for skipping
+ * them, because a machine coming back places itself as it does.
+ */
+function placeShown() {
+  if (this.matrixAutoUpdate) this.updateMatrix();
+  this.matrixWorld.copy(this.matrix);
+  this.matrixWorldNeedsUpdate = false;
+  for (const child of this.children) if (child.visible) child.updateMatrixWorld(true);
+}
+
 export class FieldScene {
   constructor({ renderer, hudCanvas, input, feedback, post = null }) {
     this.renderer = renderer;
@@ -159,6 +176,7 @@ export class FieldScene {
     this.feedback = feedback;
 
     this.scene = new THREE.Scene();
+    this.scene.updateMatrixWorld = placeShown;
     /*
      * Near 0.35, not 0.1.
      *
@@ -1159,6 +1177,15 @@ export class FieldScene {
 
   resize(w, h) {
     this.camera.aspect = w / h;
+    /*
+     * An upright phone gives its bottom third to two thumbs. The machine is
+     * in the middle of whatever is drawn, so the middle is moved up out of
+     * their way — the picture slides, and nothing about the aim changes.
+     */
+    const { touch, tall } = this.hud.glass;
+    this.hud.raised = touch && tall ? RAISED : 0;
+    if (this.hud.raised) this.camera.setViewOffset(w, h, 0, h * this.hud.raised, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.hud.resize(w, h);
     // Only if it is ours: the app sizes the shared one itself, and doing it
@@ -1278,7 +1305,7 @@ export class FieldScene {
       // fight, and there is no fight for another three seconds — but leaving
       // the press to fall through would quietly change a combat setting on
       // the way out of a menu.
-      for (const code of inp.keysFor?.(action) ?? []) inp.pressed?.delete(code);
+      inp.swallow?.(action);
       this.director.choose(i);
       this.feedback.ui?.('select');
       return;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { deadzone, expoCurve, clamp } from './math.js';
 import { t } from '../ui/i18n.js';
 import { GamepadReader, defaultPadBindings, padLabelFor } from './Gamepad.js';
+import { TouchReader } from './TouchReader.js';
 
 // ============================================================
 //  ZMF §8 : Input Management
@@ -11,6 +12,8 @@ import { GamepadReader, defaultPadBindings, padLabelFor } from './Gamepad.js';
 
 /** Radians of yaw per pixel of mouse travel, before the rate conversion. */
 const PX_TO_RATE = 0.0011;
+/** How long after a finger a click is still that finger's echo, ms. */
+const FINGER_ECHO = 1200;
 /** Angular rate treated as full stick deflection, rad/s. */
 const RATE_REF = 6.0;
 /**
@@ -234,6 +237,16 @@ export class InputManager {
     );
 
     this.pad = new GamepadReader();
+    /** Two thumbs on the glass. Told what they did by ui/TouchPad.js. */
+    this.touch = new TouchReader();
+    /**
+     * How far over the move stick is, whichever stick that is: the further of
+     * the pad's and the thumb's. A match sends this and not the keys, because
+     * a key is all the way or not at all.
+     */
+    this.stick = { x: 0, z: 0 };
+    /** When a finger was last on the glass, by the browser's own clock. */
+    this._fingerAt = -Infinity;
     /** True while a pad is the thing being used, for the on-screen prompts. */
     this.usingPad = false;
 
@@ -262,8 +275,15 @@ export class InputManager {
       this.mouse.dx += e.movementX;
       this.mouse.dy += e.movementY;
     };
+    /*
+     * A browser follows a tap with a pretend click, a moment later and in the
+     * same place, for pages that never heard of a finger. Believed, every tap
+     * anywhere on the screen pulled the trigger.
+     */
+    this._onFinger = (e) => { this._fingerAt = e.timeStamp ?? 0; };
     this._onMouseDown = (e) => {
       if (!this.enabled) return;
+      if ((e.timeStamp ?? 0) - this._fingerAt < FINGER_ECHO) return;
       this.keys.add(`Mouse${e.button}`);
       this.pressed.add(`Mouse${e.button}`);
       this._pushBuffer(`Mouse${e.button}`);
@@ -283,6 +303,8 @@ export class InputManager {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('mousemove', this._onMouseMove);
+    window.addEventListener('touchstart', this._onFinger, { passive: true, capture: true });
+    window.addEventListener('touchend', this._onFinger, { passive: true, capture: true });
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('wheel', this._onWheel, { passive: true });
@@ -295,6 +317,8 @@ export class InputManager {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('mousemove', this._onMouseMove);
+    window.removeEventListener('touchstart', this._onFinger, { capture: true });
+    window.removeEventListener('touchend', this._onFinger, { capture: true });
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('wheel', this._onWheel);
@@ -344,7 +368,12 @@ export class InputManager {
     return stolenFrom;
   }
 
-  setProfile({ sensitivity, invertY, invertStrafe } = {}) {
+  setProfile({
+    sensitivity, invertY, invertStrafe, touchSensitivity,
+  } = {}) {
+    if (Number.isFinite(touchSensitivity)) {
+      this.touch.sensitivity = Math.min(3, Math.max(0.2, touchSensitivity));
+    }
     if (Number.isFinite(sensitivity)) {
       this.profile.lookSensitivity = Math.min(3, Math.max(0.2, sensitivity));
     }
@@ -372,6 +401,8 @@ export class InputManager {
     this.pressed.clear();
     this.buffer.length = 0;
     this.dash = null;
+    this.touch.clear();
+    this.stick.x = this.stick.z = 0;
     this.move.set(0, 0, 0);
     this.mouse.dx = this.mouse.dy = this.mouse.wheel = 0;
     this.cameraLook.yaw = this.cameraLook.pitch = 0;
@@ -442,13 +473,26 @@ export class InputManager {
   // ---------------------------------------------------------- per-frame
 
   isDown(action) {
-    if (this.pad.isDown(action)) return true;
+    if (this.pad.isDown(action) || this.touch.isDown(action)) return true;
     return (this.bindings[action] ?? []).some((c) => this.keys.has(c));
   }
 
   wasPressed(action) {
-    if (this.pad.wasPressed(action)) return true;
+    if (this.pad.wasPressed(action) || this.touch.wasPressed(action)) return true;
     return (this.bindings[action] ?? []).some((c) => this.pressed.has(c));
+  }
+
+  /**
+   * This press has been dealt with, whichever of the three it came from.
+   *
+   * A menu that has taken a key keeps it from meaning whatever it means the
+   * rest of the time. Only the keyboard's half of that was being done.
+   */
+  swallow(action) {
+    for (const code of this.bindings[action] ?? []) this.pressed.delete(code);
+    this.pad.pressed.delete(action);
+    this.touch.pressed.delete(action);
+    return this;
   }
 
   // ---------------------------------------------------------- key config
@@ -613,20 +657,37 @@ export class InputManager {
     // is not there costs one call that returns false.
     const hasPad = this.enabled && this.pad.poll(this.profile);
     if (hasPad && this.pad.active) this.usingPad = true;
+    const hasTouch = this.enabled && this.touch.poll(dt, this.profile);
+    /*
+     * And what went down on either of them, into the same buffer the keys go
+     * into. Changing weapon, taking a lock and standing back up are all READ
+     * from there, and nothing on a pad was ever put in it: a controller could
+     * steer and shoot, and those three buttons did nothing at all.
+     */
+    for (const from of [hasPad && this.pad, hasTouch && this.touch]) {
+      for (const action of (from ? from.pressed : [])) this.buffer.push({ action, t: this.time });
+    }
+    if (hasTouch && this.touch.dash) {
+      this.dash = { dir: new THREE.Vector3().fromArray(this.touch.dash), t: this.time };
+    }
 
     const strafeSign = this.profile.invertStrafe ? -1 : 1;
     let ax = ((this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0)) * strafeSign;
     let ay = (this.isDown('up') ? 1 : 0) - (this.isDown('down') ? 1 : 0);
     let az = (this.isDown('forward') ? 1 : 0) - (this.isDown('back') ? 1 : 0);
 
-    if (hasPad) {
+    this.stick.x = this.stick.z = 0;
+    for (const from of [hasPad && this.pad.move, hasTouch && this.touch.move]) {
+      if (!from) continue;
       // Whichever is pushed further wins per axis, rather than adding: a
       // hand resting on the stick must not cancel a key, and a key must not
       // pin an axis to 1 while the stick is being feathered.
       const pick = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
-      ax = pick(ax, this.pad.move.x);
-      ay = pick(ay, this.pad.move.y);
-      az = pick(az, this.pad.move.z);
+      ax = pick(ax, from.x);
+      ay = pick(ay, from.y);
+      az = pick(az, from.z);
+      this.stick.x = pick(this.stick.x, from.x);
+      this.stick.z = pick(this.stick.z, from.z);
     }
 
     this.moveRaw.set(ax, ay, az);
@@ -667,15 +728,24 @@ export class InputManager {
       // than being divided by the frame time the way a mouse delta is.
       // Getting this backwards is why stick aiming speeds up when the frame
       // rate drops in so many games.
-      this.look.yaw = yawRate + (hasPad ? this.pad.look.yaw : 0);
-      this.look.pitch = pitchRate + (hasPad ? this.pad.look.pitch : 0);
+      this.look.yaw = yawRate + (hasPad ? this.pad.look.yaw : 0)
+        + (hasTouch ? this.touch.look.yaw : 0);
+      this.look.pitch = pitchRate + (hasPad ? this.pad.look.pitch : 0)
+        + (hasTouch ? this.touch.look.pitch : 0);
       /** 0..1 normalised aim deflection — this is what soft-override reads. */
       this.lookMagnitude = Math.min(1, Math.max(
         Math.hypot(nx, ny), hasPad ? this.pad.lookMagnitude : 0,
+        hasTouch ? this.touch.lookMagnitude : 0,
       ));
     }
 
     this.zoomDelta = this.mouse.wheel;
+    if (hasTouch) {
+      // Two fingers are already a hold: there is no key to keep down as well.
+      this.cameraLook.yaw += this.touch.cameraLook.yaw;
+      this.cameraLook.pitch += this.touch.cameraLook.pitch;
+      this.zoomDelta += this.touch.zoom;
+    }
 
     this.mouse.dx = 0;
     this.mouse.dy = 0;

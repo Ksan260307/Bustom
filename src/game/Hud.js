@@ -83,6 +83,22 @@ const VITALS = {
  */
 const MAP = { size: 132, margin: 18, reach: 1.12 };
 
+/**
+ * The same read-out, under two thumbs.
+ *
+ * On glass the two bottom corners are not corners, they are hands. So what
+ * lived down there moves: the gauges to the middle of the bottom edge, and
+ * the weapons to the top beside the dial, where a row of them is also
+ * something to press. Upright there is no middle left between the two hands,
+ * so the gauges take the bottom edge and the buttons stand above them.
+ */
+const GLASS = {
+  phone: { map: 92, margin: 10, row: 26, foot: -4 },
+  slab: { map: 132, margin: 18, row: 32, foot: 4 },
+  /** Past the pause button in the corner. */
+  corner: 52,
+};
+
 /** A packed colour and an opacity, as something a canvas will take. */
 function css(hex, alpha = 1) {
   return `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
@@ -149,6 +165,13 @@ function notches(ctx, x, y, w, h, { left, max, frac }, color, alpha = 1) {
   ctx.restore();
 }
 
+/** The largest this may be set and still fit across, up to the size asked. */
+function fit(ctx, text, weight, px, most) {
+  ctx.font = type(weight, px);
+  const wide = ctx.measureText(text).width;
+  if (wide > most) ctx.font = type(weight, Math.max(11, Math.floor((px * most) / wide)));
+}
+
 /** A hairline that starts somewhere and fades out on its way. */
 function fadeLine(ctx, x0, y0, x1, y1, color, alpha) {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
@@ -183,6 +206,15 @@ export class Hud {
     this.visible = true;
     /** Where the corner dial was last drawn, or null before the first. */
     this.mapAt = null;
+    /** And the weapons, and the cards of the wave break: see `hitAt`. */
+    this.rackAt = null;
+    this.offerAt = null;
+    /** The layer badge, and which of the three comes after the one it shows. */
+    this.badgeAt = null;
+    /** What it is being drawn on. See `setGlass`. */
+    this.glass = {
+      touch: false, phone: false, tall: false, safe: { l: 0, t: 0, r: 0, b: 0 },
+    };
 
     /** Seconds left on the "you just switched to X" banner. */
     this.weaponFlash = 0;
@@ -309,6 +341,46 @@ export class Hud {
     this.ctx.setTransform(k, 0, 0, k, 0, 0);
   }
 
+  /**
+   * What this is being read on, and with what in front of it.
+   *
+   * @param {{touch:boolean, phone:boolean, tall:boolean,
+   *   safe:{l:number,t:number,r:number,b:number}}} screen see ui/Screen.js
+   */
+  setGlass({
+    touch = false, phone = false, tall = false, safe = {},
+  } = {}) {
+    this.glass = {
+      touch, phone, tall, safe: { l: 0, t: 0, r: 0, b: 0, ...safe },
+    };
+    return this;
+  }
+
+  /** The edges, in the units everything here is drawn in. */
+  _edge(side) { return this.glass.safe[side] / this.scale; }
+
+  /** How far up the page the middle of the view is: see `FieldScene.resize`. */
+  get eyeY() { return this.h * (0.5 - (this.raised ?? 0)); }
+
+  get _kind() { return this.glass.phone ? GLASS.phone : GLASS.slab; }
+
+  /**
+   * What a finger at this point on the page is on: a weapon in the rack, a
+   * card between waves, the layer badge, or nothing.
+   *
+   * @returns {{what:'offer'|'weapon'|'layer', i:number}|null}
+   */
+  hitAt(cssX, cssY) {
+    const x = cssX / this.scale;
+    const y = cssY / this.scale;
+    const inside = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    const card = this.offerAt?.findIndex(inside) ?? -1;
+    if (card >= 0) return { what: 'offer', i: card };
+    const row = this.rackAt?.findIndex(inside) ?? -1;
+    if (row >= 0) return { what: 'weapon', i: row };
+    return this.badgeAt && inside(this.badgeAt) ? { what: 'layer', i: this.badgeAt.next } : null;
+  }
+
   project(world, camera) {
     _ndc.copy(world).project(camera);
     return {
@@ -354,6 +426,7 @@ export class Hud {
     if (s.match) this._drawMatch(s.match, ctx, s.topInset ?? 0);
     if (s.mission) this._drawMission(s.mission, ctx, s.topInset ?? 0);
     if (s.practice) this._drawPractice(s.practice, ctx, s.topInset ?? 0);
+    this.offerAt = null;
     if (s.mission?.offer) this._drawOffer(s.mission.offer, ctx, s.player, s.mission.offerLeft);
     // Last, over everything: how close you are to losing is not a detail to
     // be read past other details.
@@ -382,12 +455,14 @@ export class Hud {
     const arena = s.arena;
     if (!arena || !s.player) return;
 
-    const R = MAP.size / 2;
+    const { touch } = this.glass;
+    const R = (touch ? this._kind.map : MAP.size) / 2;
+    const margin = touch ? this._kind.margin : MAP.margin;
     // Top right, under whatever the legend is covering. The bottom right
     // already has the telemetry in it, and a dial drawn over six rows of
     // numbers is two things you cannot read instead of one you can.
-    const cx = this.w - MAP.margin - R;
-    const cy = (s.topInset ?? 0) + MAP.margin + R;
+    const cx = this.w - this._edge('r') - margin - R;
+    const cy = Math.max(s.topInset ?? 0, this._edge('t')) + margin + R;
     /**
      * Where the dial ended up, for anything that needs to look at it.
      *
@@ -539,7 +614,7 @@ export class Hud {
     const list = s.threats;
     if (!list?.length || !s.camera) return;
     const cx = this.w / 2;
-    const cy = this.h / 2;
+    const cy = this.eyeY;
     const edge = Math.min(this.w, this.h) * 0.38;
 
     ctx.save();
@@ -572,6 +647,17 @@ export class Hud {
     ctx.restore();
   }
 
+  /** Where the cards go, and whether there is the width for a row of them. */
+  _offerTop(n) {
+    const gap = 178;
+    // One under another where there is not the width for a row of them.
+    const stack = n * gap > this.w;
+    // Higher up under two thumbs, and clear of what they are resting on.
+    const y = stack ? Math.max(this.h * 0.3, this._edge('t') + 196)
+      : this.h * (this.glass.touch ? 0.45 : 0.62);
+    return { y, stack, gap };
+  }
+
   /**
    * The choice on the table between waves.
    *
@@ -579,10 +665,18 @@ export class Hud {
    * nobody should have to find it in the key settings.
    */
   _drawOffer(offer, ctx, player = null, time = null) {
-    const y = this.h * 0.62;
-    const gap = 178;
+    const n = offer.choices.length;
+    const { touch } = this.glass;
+    const { y, stack, gap } = this._offerTop(n);
+    const tall = stack ? 54 : 65;
     const keep = offer.kind === 'upgrade';
-    const x0 = this.w / 2 - ((offer.choices.length - 1) * gap) / 2;
+    const x0 = this.w / 2 - ((n - 1) * gap) / 2;
+    const at = offer.choices.map((_, i) => ({
+      x: stack ? this.w / 2 : x0 + i * gap, y: stack ? y + i * 61 : y,
+    }));
+    this.offerAt = at.map((c) => ({
+      x: c.x - 82, y: c.y - 29, w: 164, h: tall,
+    }));
     const accent = keep ? GOOD : ENERGY;
     ctx.save();
     ctx.textAlign = 'center';
@@ -615,10 +709,10 @@ export class Hud {
     }
 
     offer.choices.forEach((c, i) => {
-      const x = x0 + i * gap;
+      const { x, y: cy } = at[i];
       // A plate behind each: three lines of loose text over a burning arena
       // is nine things to find rather than three.
-      cutBox(ctx, x - 82, y - 29, 164, 65, 11);
+      cutBox(ctx, x - 82, cy - 29, 164, tall, 11);
       ctx.globalAlpha = 0.72;
       ctx.fillStyle = '#030b0d';
       ctx.fill();
@@ -629,15 +723,16 @@ export class Hud {
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = accent;
       ctx.font = type(700, 15);
-      ctx.fillText(`${i + 1}`, x, y - 12);
+      // The number is the key that takes it. Under a thumb there is no key.
+      if (!touch) ctx.fillText(`${i + 1}`, x, cy - 12);
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = INK;
       ctx.font = type(700, 17);
-      ctx.fillText(t(c.label), x, y + 10);
+      ctx.fillText(t(c.label), x, cy + (stack ? -4 : touch ? 4 : 10));
       ctx.globalAlpha = 0.55;
       ctx.fillStyle = DIM;
       ctx.font = type(600, 10);
-      ctx.fillText(t(c.note), x, y + 26);
+      ctx.fillText(t(c.note), x, cy + (stack ? 15 : 26));
     });
     ctx.restore();
   }
@@ -699,7 +794,7 @@ export class Hud {
     const cam = s.camera;
     if (!cam) return;
     const cx = this.w / 2;
-    const cy = this.h / 2;
+    const cy = this.eyeY;
 
     // ---- ours, landing on them
     for (let i = this.marks.length - 1; i >= 0; i--) {
@@ -829,7 +924,7 @@ export class Hud {
     }
     if (banner) {
       ctx.globalAlpha = 0.95;
-      ctx.font = type(700, 22);
+      fit(ctx, banner, 700, 22, this.w - 24);
       ctx.fillStyle = GOLD;
       ctx.fillText(banner, cx, this.h * 0.42);
     }
@@ -842,7 +937,7 @@ export class Hud {
       ctx.fillStyle = GOLD;
       ctx.fillText(
         `SPECTATING ${m.names?.[m.watching] ?? `P${m.watching + 1}`}  ←/→`,
-        cx, this.h - 26,
+        cx, this.glass.touch ? this.h * 0.24 : this.h - 26,
       );
     }
     ctx.restore();
@@ -863,7 +958,7 @@ export class Hud {
   _drawPractice(p, ctx, inset = 0) {
     const acc = p.fired > 0 ? Math.round((p.landed / p.fired) * 100) : null;
     ctx.save();
-    ctx.translate(0, missionTop(inset));
+    this._toCorner(ctx, inset);
     ctx.font = type(600, 9);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
@@ -885,6 +980,12 @@ export class Hud {
     ctx.restore();
   }
 
+  /** To the corner the run is read in: under the legend, or past the thumb's button. */
+  _toCorner(ctx, inset) {
+    if (this.glass.touch) ctx.translate(this._edge('l') + GLASS.corner - 14, this._edge('t') - 8);
+    else ctx.translate(0, missionTop(inset));
+  }
+
   _drawMission(m, ctx, inset = 0) {
     // Below the control legend, and all of it in one column.
     //
@@ -893,7 +994,7 @@ export class Hud {
     // run IS across two corners. One block, one place to look.
     const pad = 22;
     ctx.save();
-    ctx.translate(0, missionTop(inset));
+    this._toCorner(ctx, inset);
     fadeLine(ctx, pad - 9.5, pad - 6, pad - 9.5, pad + 96, 0x5ff0dc, 0.8);
 
     // ---- wave and what is left of it, top left
@@ -944,7 +1045,14 @@ export class Hud {
     //
     // Wide enough for the score a finished run comes to. At 132 the fourth
     // digit was already standing on the number of machines left.
-    const rx = pad + 204;
+    const { touch, phone, tall } = this.glass;
+    const rx = pad + (touch && phone && tall ? 178 : 204);
+    // Clear of the weapons, which on glass are up here as well.
+    // And of the cards, when there are any: over the words that are over
+    // them, which upright is a thin place and wants a thin line.
+    const cards = touch && m.offer ? this._offerTop(m.offer.choices.length) : null;
+    const by = !cards ? this.h * (touch && tall ? 0.42 : 0.3)
+      : cards.stack ? cards.y - 88 : this.h * 0.2;
     ctx.textAlign = 'right';
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = DIM;
@@ -981,12 +1089,12 @@ export class Hud {
       ctx.textAlign = 'center';
       ctx.globalAlpha = a * 0.95;
       ctx.fillStyle = INK;
-      ctx.font = type(400, 34);
-      ctx.fillText(m.banner, this.w / 2, this.h * 0.3);
+      fit(ctx, m.banner, 400, cards?.stack ? 17 : touch && phone ? 25 : 34, this.w - 60);
+      ctx.fillText(m.banner, this.w / 2, by);
       // Struck out to both sides as it arrives, and gone with it.
       const half = ctx.measureText(m.banner).width / 2 + 26;
       const run = 60 + 220 * (1 - (1 - a) ** 2);
-      const at = this.h * 0.3 - 12;
+      const at = by - 12;
       for (const side of [1, -1]) {
         ctx.globalAlpha = a;
         fadeLine(ctx, this.w / 2 + side * half, at, this.w / 2 + side * (half + run), at, 0x5ff0dc, 0.9);
@@ -1007,8 +1115,9 @@ export class Hud {
    */
   _drawChain(m, ctx) {
     if (!((m.chain ?? 0) >= 2)) return;
-    const x = this.w / 2;
-    const y = this.h * 0.19;
+    const beside = this.glass.touch && this.glass.tall;
+    const x = this.w * (beside ? 0.26 : 0.5);
+    const y = this.h * (beside ? 0.25 : 0.19);
     const left = clamp01(m.chainLeft ?? 0);
     ctx.textAlign = 'center';
     // Goes out rather than off: the last second of it is a warning.
@@ -1029,13 +1138,22 @@ export class Hud {
    */
   _drawWeapons(s, ctx) {
     const list = s.weapons ?? [];
-    if (!list.length) return;
+    this.rackAt = null;
+    // The cards stand where this does, and they are the question.
+    if (!list.length || (this.glass.touch && s.mission?.offer)) return;
 
     const pad = 22;
-    const rowH = 20;
-    const x = pad;
-    const top = this.h - pad - 96 - list.length * rowH;
+    const { touch, phone, tall } = this.glass;
+    // Half the width of an upright phone is too much for a list.
+    const slim = touch && phone && tall;
+    const wide = slim ? 140 : 178;
+    const [count, bar] = slim ? [78, 50] : [100, 62];
+    const rowH = touch ? this._kind.row : 20;
+    const { x, top } = this._rackPlace(pad, list.length, rowH, wide);
     let y = top;
+    this.rackAt = list.map((_, i) => ({
+      x: x - 8, y: top + i * rowH - rowH / 2 - 4, w: wide + 8, h: rowH,
+    }));
 
     ctx.save();
     ctx.font = type(600, 10);
@@ -1047,13 +1165,19 @@ export class Hud {
       const on = w.active;
       const fade = on ? 1 : 0.42;
 
+      if (touch) {
+        // Something to press looks like it: one line under each of them.
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = INK;
+        ctx.fillRect(x - 2, y + rowH / 2 - 5, wide - 6, 1);
+      }
       if (on) {
-        const g = ctx.createLinearGradient(x, 0, x + 178, 0);
+        const g = ctx.createLinearGradient(x, 0, x + wide, 0);
         g.addColorStop(0, css(w.color, 0.42));
         g.addColorStop(1, css(w.color, 0));
         ctx.globalAlpha = 1;
         ctx.fillStyle = g;
-        ctx.fillRect(x, y - 13, 178, rowH - 2);
+        ctx.fillRect(x, y - rowH / 2 - 3, wide, rowH - 2);
       }
 
       ctx.globalAlpha = 0.95 * fade;
@@ -1063,10 +1187,11 @@ export class Hud {
 
       ctx.globalAlpha = (on ? 0.95 : 0.55) * 1;
       ctx.fillStyle = INK;
-      ctx.fillText(t(w.label), x + 18, y);
+      if (slim) ctx.fillText(t(w.label), x + 14, y, count - 18);
+      else ctx.fillText(t(w.label), x + 18, y);
 
       if (w.melee) {
-        notches(ctx, x + 100, y - 6.5, 62, 4, {
+        notches(ctx, x + count, y - 6.5, bar, 4, {
           left: w.ammo, max: w.max, frac: w.reloading ? w.reloadFrac : 0,
         }, hex, fade);
       } else if (w.gauge !== null && w.gauge !== undefined) {
@@ -1084,21 +1209,20 @@ export class Hud {
          * moment a preset did, it read as the ammo having gone to zero and
          * staying there however many machines you tried.
          */
-        const bw = 62;
         const heat = clamp01(w.gauge);
         // Its own colour while there is room, and the warning colour as it
         // runs out — the same reading as a magazine, in the unit this
         // weapon actually spends.
-        gauge(ctx, x + 100, y - 6.5, bw, 4, heat, heat < 0.25 ? WARM : hex, fade);
+        gauge(ctx, x + count, y - 6.5, bar, 4, heat, heat < 0.25 ? WARM : hex, fade);
       } else if (w.reloading) {
         // The bar IS the wait: no number, just the thing filling back up.
-        gauge(ctx, x + 100, y - 6.5, 62, 4, w.reloadFrac, hex, fade);
+        gauge(ctx, x + count, y - 6.5, bar, 4, w.reloadFrac, hex, fade);
       } else {
         ctx.globalAlpha = 0.95 * fade;
         ctx.fillStyle = w.ammo > 0 ? INK : WARM;
-        ctx.fillText(`${w.ammo}`.padStart(2, ' '), x + 100, y);
+        ctx.fillText(`${w.ammo}`.padStart(2, ' '), x + count, y);
         ctx.globalAlpha = 0.4 * fade;
-        ctx.fillText(`/${w.max}`, x + 116, y);
+        ctx.fillText(`/${w.max}`, x + count + 16, y);
       }
       y += rowH;
     }
@@ -1110,13 +1234,25 @@ export class Hud {
       ctx.textAlign = 'center';
       ctx.font = type(700, 15);
       ctx.fillStyle = INK;
-      ctx.fillText(this.weaponFlashLabel, this.w / 2, this.h * 0.62);
+      const at = this.h * (touch && tall ? 0.47 : 0.62);
+      ctx.fillText(this.weaponFlashLabel, this.w / 2, at);
       ctx.globalAlpha = a * 0.4;
       ctx.font = type(600, 9);
-      ctx.fillText('WEAPON', this.w / 2, this.h * 0.62 - 16);
+      ctx.fillText('WEAPON', this.w / 2, at - 16);
     }
 
     ctx.restore();
+  }
+
+  /** Bottom left over the gauges; or, under two thumbs, up beside the dial. */
+  _rackPlace(pad, n, rowH, wide) {
+    if (!this.glass.touch) return { x: pad, top: this.h - pad - 96 - n * rowH };
+    const { map, margin } = this._kind;
+    const right = this.w - this._edge('r') - margin;
+    const under = this._edge('t') + margin + rowH / 2 + 4;
+    return this.glass.tall
+      ? { x: right - wide + 6, top: under + map + 12 }
+      : { x: right - map - 12 - wide, top: under };
   }
 
   /**
@@ -1130,7 +1266,8 @@ export class Hud {
     ctx.font = type(700, 12);
     const wide = 84;
     list.forEach((ill, i) => {
-      this._ill(ctx, ill, this.w / 2 + (i - list.length / 2) * wide + 10, this.h * 0.7);
+      const y = this.h * (this.glass.touch && this.glass.tall ? 0.56 : 0.7);
+      this._ill(ctx, ill, this.w / 2 + (i - list.length / 2) * wide + 10, y);
     });
     ctx.restore();
   }
@@ -1311,7 +1448,7 @@ export class Hud {
   _drawOffscreenChevron(s, ctx, target) {
     const v = target.position.clone().sub(s.camera.position);
     const right = _right.crossVectors(s.camera.up, v).normalize();
-    const cx = this.w / 2, cy = this.h / 2;
+    const cx = this.w / 2, cy = this.eyeY;
     const side = -Math.sign(right.x) || 1;
     const x = cx + side * this.w * 0.34;
     ctx.save();
@@ -1330,7 +1467,7 @@ export class Hud {
   }
 
   _drawCrosshair(s, ctx) {
-    const cx = this.w / 2, cy = this.h / 2;
+    const cx = this.w / 2, cy = this.eyeY;
     const tel = s.telemetry;
     ctx.save();
     // Drawn dark first, then light on top.
@@ -1377,7 +1514,9 @@ export class Hud {
     // A breath of it. At a fifth, a machine at full speed was flying through
     // green fog, and full speed is most of a fight.
     const a = clamp01((across - 22) / 40) * 0.07;
-    const g = ctx.createRadialGradient(this.w / 2, this.h / 2, this.h * 0.25, this.w / 2, this.h / 2, this.h * 0.75);
+    const g = ctx.createRadialGradient(
+      this.w / 2, this.eyeY, this.h * 0.25, this.w / 2, this.eyeY, this.h * 0.75,
+    );
     g.addColorStop(0, 'rgba(0,0,0,0)');
     g.addColorStop(1, `rgba(110,240,225,${a})`);
     ctx.fillStyle = g;
@@ -1389,14 +1528,19 @@ export class Hud {
   _drawTelemetry(s, ctx) {
     const tel = s.telemetry;
     const pad = 22;
-    const bottom = this.h - pad;
+    const { touch, tall } = this.glass;
+    const bottom = this.h - (touch ? this._edge('b') + this._kind.foot : pad);
 
     ctx.save();
     ctx.font = type(600, 10);
     ctx.textAlign = 'left';
 
     // ---- ABC layer badge
-    const bx = pad, by = bottom - 74;
+    const bx = !touch ? pad : tall ? this._edge('l') + 16 : this.w * 0.47 - 116;
+    const by = bottom - 74;
+    this.badgeAt = {
+      x: bx - 4, y: by - 4, w: 50, h: 58, next: ('ABC'.indexOf(tel.layer.key) + 1) % 3,
+    };
     ctx.globalAlpha = 0.9;
     ctx.strokeStyle = tel.layer.color;
     ctx.fillStyle = tel.layer.color;
@@ -1436,7 +1580,10 @@ export class Hud {
     // like the fuel simply drains more slowly for no reason.
     const ex = bx + 60;
     const ey = by + 40;
-    gauge(ctx, ex, ey, 172 * Math.min(2, tel.energyCapacity ?? 1), 5, tel.energy,
+    // And never under a thumb.
+    const room = !touch ? Infinity
+      : this.w - ex - this._edge('r') - (tall ? 14 : this.glass.phone ? 200 : 250);
+    gauge(ctx, ex, ey, Math.min(room, 172 * Math.min(2, tel.energyCapacity ?? 1)), 5, tel.energy,
       tel.energy > 0.3 ? ENERGY : WARM);
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = INK;
@@ -1457,7 +1604,8 @@ export class Hud {
     // ---- right-hand diagnostics
     ctx.textAlign = 'right';
     const rx = this.w - pad;
-    const rows = this.debugRows(s);
+    // Under the right thumb, on glass, and nobody tunes a machine with a thumb.
+    const rows = touch ? [] : this.debugRows(s);
     ctx.font = type(600, 10);
     rows.forEach(([k, v], i) => {
       const y = bottom - (rows.length - 1 - i) * 15;

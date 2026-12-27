@@ -76,6 +76,8 @@ export class Music {
     /** 0..1, decaying: how far out of the way the music currently is. */
     this.ducked = 0;
     this.available = typeof Audio !== 'undefined';
+    /** Nobody is looking at the page. */
+    this.away = false;
   }
 
   /**
@@ -130,7 +132,8 @@ export class Music {
     if (!this.available) return this;
     const el = file ? this._element(file) : null;
     if (name && !el) return this;
-    if (el) {
+    // Asked for while nobody is there, it waits for them.
+    if (el && !this.away) {
       el.play().catch(() => {
         // Before the first click a browser will refuse. The next call after
         // the player has touched anything succeeds, and everything here is
@@ -192,6 +195,33 @@ export class Music {
    */
   duck(amount = 1) {
     this.ducked = Math.max(this.ducked, Math.max(0, Math.min(1, amount)));
+    return this;
+  }
+
+  /**
+   * Stop with the page and start again with it.
+   *
+   * An audio element plays on behind a locked phone, which is what it is for,
+   * and is the last thing anybody wants of a game they put away. Stopped dead
+   * rather than faded: a page in the background is given no frames to fade in.
+   */
+  setAway(on) {
+    if (this.away === !!on) return this;
+    this.away = !!on;
+    if (this.away) for (const [, el] of this.tracks) el?.pause();
+    else this.wake();
+    return this;
+  }
+
+  /**
+   * Ask again for what should be playing and is not.
+   *
+   * A phone refuses the first ask, before anything has been touched, and stops
+   * the music itself when a call comes in. Neither is told to anybody, so the
+   * next touch asks.
+   */
+  wake() {
+    if (!this.away && this.current?.paused) this.current.play()?.catch?.(() => {});
     return this;
   }
 

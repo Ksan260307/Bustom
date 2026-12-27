@@ -166,4 +166,76 @@ describe('an editor that is not on screen lets go of the canvas', () => {
     scene.exit();
     expect(scene.gizmo.enabled).toBe(false);
   });
+
+  // ---- a finger on the bench
+
+  /** An open bench with a finger's rules, and what each press came to. */
+  const bench = (tool) => {
+    const { scene, canvas } = makeScene();
+    made.push(scene);
+    scene.setTouch(true);
+    scene.enter();
+    scene.setTool(tool);
+    const did = [];
+    scene._applyClick = () => did.push('tap');
+    scene._hover = () => {};
+    scene.gizmo.detach();
+    const at = (x, y, pointerId = 1) => ({
+      pointerType: 'touch', pointerId, clientX: x, clientY: y, button: 0, timeStamp: 0,
+    });
+    return { scene, canvas, did, at };
+  };
+
+  it('a tap puts a part down, and a drag only looks round', () => {
+    const { scene, did, at } = bench('block');
+    scene._down(at(400, 300));
+    scene._up(at(403, 302));
+    expect(did).toEqual(['tap']);
+    scene._down(at(400, 300));
+    scene._move(at(460, 300));
+    scene._up(at(460, 300));
+    expect(did, 'looking round dropped a part').toEqual(['tap']);
+  });
+
+  it('a second finger calls off whatever the first was about to do', () => {
+    const { scene, did, at } = bench('block');
+    scene._down(at(400, 300, 1));
+    scene._down(at(500, 300, 2));
+    scene._up(at(400, 300, 1));
+    scene._up(at(500, 300, 2));
+    expect(did).toEqual([]);
+    scene._down(at(400, 300, 3));
+    scene._up(at(400, 300, 3));
+    expect(did, 'and the next tap is a tap again').toEqual(['tap']);
+  });
+
+  it('a finger the system took away does not stay down', () => {
+    const { scene, did, at } = bench('block');
+    scene._down(at(400, 300));
+    scene._lost(at(400, 300));
+    expect(scene._fingers.size).toBe(0);
+    expect(scene._press).toBe(null);
+    expect(did).toEqual([]);
+  });
+
+  it('keeps the handles out from under the next part, for a finger', () => {
+    const { scene } = bench('select');
+    const id = [...scene.assembly.parts.values()].find((q) => q.kind === 'block').id;
+    scene.select([id]);
+    expect(scene.gizmo.object).toBeTruthy();
+    scene.setTool('block');
+    scene.select([id]);
+    expect(scene.gizmo.object).toBeFalsy();
+  });
+
+  it('slides the machine into what a panel leaves, and back', () => {
+    const { scene } = bench('select');
+    scene.resize(390, 844);
+    scene.setCovered({ bottom: 400 });
+    expect(scene.camera.view?.enabled).toBe(true);
+    scene.resize(844, 390);
+    expect(scene.camera.view.fullWidth, 'turned round, it is measured again').toBe(844);
+    scene.setCovered();
+    expect(scene.camera.view.enabled).toBe(false);
+  });
 });

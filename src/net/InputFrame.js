@@ -105,8 +105,8 @@ export class InputFrame {
       dash,
       0,
       push(input.lookMagnitude),
-      push(input.pad?.move.x),
-      push(input.pad?.move.z),
+      push(input.stick?.x ?? input.pad?.move.x),
+      push(input.stick?.z ?? input.pad?.move.z),
     );
   }
 
