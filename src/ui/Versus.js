@@ -395,7 +395,7 @@ export class VersusScreen {
     const { transport, code, accept } = await RtcTransport.offer('h');
     this._rtc = { transport, accept };
     this.myCodeEl.value = code;
-    this._note(t('このコードを相手に送り、返ってきたコードを貼って「返答を取り込む」'));
+    this._note(t('相手に送り、返ってきたコードを貼る'));
   }
 
   async _codeAnswer() {

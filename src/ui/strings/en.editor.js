@@ -25,13 +25,10 @@ export const EDITOR = {
 
   // ---- the first time anybody opens the workbench
   'ようこそ': 'Welcome',
-  '① 上の「プリセット」から機体を選ぶ。まずはそれで十分です':
-    '① Pick a machine from “Presets” above. That is enough to start with',
-  '② 左のツールでブロックを足し、ボーンで関節を作る':
-    '② Add blocks with the tools on the left, and bones to make joints',
-  '③ 「装備プレート」で武器とブーストを貼る':
-    '③ Stick weapons and boosters on with “Plates”',
-  '④ 右上の「TEST FIELD」で動かしてみる': '④ Try it with “Test”, top right',
+  '① 「プリセット」から機体を選ぶ': '① Pick a machine from Presets',
+  '② ブロックとボーンを足す': '② Add blocks and bones',
+  '③ 武器とブーストを貼る': '③ Stick on weapons and a boost',
+  '④ 「TEST FIELD」で動かす': '④ Try it in the TEST FIELD',
   'はじめる': 'Start',
   'もっと詳しく': 'Tell me more',
 
@@ -100,8 +97,7 @@ export const EDITOR = {
   選ぶ: 'Select',
   全選択: 'All',
   配下ごと: 'With children',
-  '選んだパーツの下にあるもの全部を足します（削除で消えるのと同じ範囲）':
-    'Adds everything hanging below — the same reach as deleting',
+  'その先に付いているもの全部を足します': 'Adds everything attached beyond it',
   '同じ種類': 'Same kind',
   '同じ形のブロック・同じ種類のプレートを全部足します':
     'Adds every block of that shape and every plate of that kind',
@@ -116,8 +112,7 @@ export const EDITOR = {
   'えらんだパーツに名前を付けます': 'Names the selected parts',
   'まとまりとして残す': 'Keep as a group',
   '今の選択を残す': 'Keep this selection',
-  '選び出すのに手間のかかる組を、名前を付けて残します':
-    'Names a selection that is fiddly to make again',
+  'この組み合わせに名前を付けて残します': 'Keeps this selection under a name',
 
   // ---- multiplying
   ふやす: 'Add',
@@ -306,7 +301,7 @@ export const EDITOR = {
   決定: 'OK',
   'いまの機体を別枠に残します。8枠まで': 'Kept in a slot of its own. There are eight.',
   '{0}個のパーツを削除します': 'Delete {0} parts',
-  'ぶら下がっているパーツも一緒に消えます。Ctrl+Z で戻せます。': 'Whatever hangs off them goes too. Ctrl+Z brings them back.',
+  '付いているパーツも一緒に消えます。': 'What is attached to it goes too.',
   '削除する': 'Delete',
   '{0}個のブロックの加工が消えます': 'The carving on {0} blocks will be lost',
   '形を変える': 'Change shape',
@@ -318,9 +313,9 @@ export const EDITOR = {
   '粗くする': 'Make it coarser',
   '「{0}」を削除します': 'Delete “{0}”',
   'この保存は元に戻せません。いま編集中の機体は変わりません。': 'This save cannot be got back. The machine on the bench is not affected.',
-  'はじめから用意されている機体と、保存した機体を、写真で選ぶ': 'Choose from the ready-made machines and your own saves, by picture',
+  '用意された機体と、保存した機体から選ぶ': 'Machines that come with the game, and your own',
   '機体を選ぶ': 'Choose a machine',
-  'コアひとつから、全部自分で組む': 'One core. The rest is up to you',
+  'コアひとつから組む': 'One core. The rest is up to you',
   '左右 X': 'Side X',
   '上下 Y': 'Up Y',
   '前後 Z': 'Depth Z',
@@ -332,7 +327,7 @@ export const EDITOR = {
   '上書きすると、前のパーツは元に戻せません。': 'Written over, the one that is there cannot be got back.',
   '上書きする': 'Write over it',
   'パーツ庫から消え、元に戻せません。機体に置いたものは残ります。': 'It goes from the library and cannot be got back. Any already on a machine stay there.',
-  'いま作っているパーツをパーツ庫に入れて、どの機体にも置けるようにする': 'Put the part you are making in the library, to use on any machine',
+  'いま作っているパーツを、パーツ庫に入れる': 'Put this part in the parts library',
   始める: 'Start',
   'これ以上は付けられない装備プレートが {0} 枚あり、写しには付いていません': '{0} plate(s) left off the copy: a machine can carry no more of them',
 };

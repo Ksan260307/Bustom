@@ -112,8 +112,8 @@ export class ShareDialog {
               h('button', { onClick: () => this._savePng() }, t('PNG保存')),
             ),
             h('div', { class: 'note' },
-              t('この密度の QR は小さく写すと読めません。スマホで読むなら［拡大］、'),
-              h('br'), t('ファイルで渡すなら［PNG保存］（縮小せずにそのまま送ってください）。')),
+              t('スマホで読むときは［拡大］、'),
+              h('br'), t('ファイルで渡すときは［PNG保存］。')),
             this.codeEl,
           ),
 

@@ -78,23 +78,23 @@ export const BONE = {
 export const BONE_META = {
   [BONE.LEG]: {
     label: 'レッグボーン', color: 0x6fe3ff, mass: 1.4, torque: 26,
-    blurb: '脚。地面を蹴って進みます。本数が増えるほど接地が安定します',
+    blurb: '脚になる。多いほど安定する',
   },
   [BONE.ARM]: {
     label: 'アームボーン', color: 0xffc861, mass: 1.0, torque: 18,
-    blurb: '腕。移動中は歩調と逆に振り、ロックオン中は狙った方を向きます',
+    blurb: '腕になる。ロックした敵を狙う',
   },
   [BONE.FACE]: {
     label: 'フェイスボーン', color: 0xff7ba6, mass: 0.6, torque: 12,
-    blurb: '顔。進行方向に傾き、ロックオン中はターゲットを見ます',
+    blurb: '顔になる。ロックした敵を見る',
   },
   [BONE.CUSTOM]: {
     label: 'カスタムボーン', color: 0xb98cff, mass: 0.9, torque: 15,
-    blurb: '自作の動き。軸・波形・速さ・何で駆動するかを自分で決めます',
+    blurb: '動きを自分で決める',
   },
   [BONE.WEAPON]: {
     label: 'ウェポンボーン', color: 0x8effc9, mass: 0.9, torque: 15,
-    blurb: '決めた武器を選んでいる間だけ構えます。切り替えた瞬間だけ動きます',
+    blurb: '決めた武器を持つ間だけ構える',
   },
 };
 
@@ -388,7 +388,7 @@ export const EQUIP_META = {
     shots: 1, spread: 0, speed: 130, damage: 26, life: 0.95, radius: 0.14, mass: 0.55,
     lead: 0.95,   // aimed, and fast enough that the dodge is tight
     shape: 'beam', streak: 6,
-    blurb: '長く細い一線を撃つビームライフル。連射は効かない',
+    blurb: '遠くまで届く細いビーム。連射は効かない',
   },
   [EQUIP.GATLING]: {
     label: 'ガトリング', en: 'GATLING', category: 'weapon', plate: 0x2b3a49, accent: 0xff8c1a,
@@ -418,7 +418,7 @@ export const EQUIP_META = {
      */
     rangeGain: { near: 30, far: 150, min: 1.0, max: 0.55 },
     lead: 0.95,   // a stream: what it needs is to be pointed right
-    blurb: '押しっぱなしで連射。近いほど効く。30発でリロード2秒',
+    blurb: '押しっぱなしで連射。近いほど効く',
   },
   [EQUIP.SHOT]: {
     label: 'ショット', en: 'SHOT', category: 'weapon', plate: 0x2b3a49, accent: 0xff9f5c,
@@ -447,7 +447,7 @@ export const EQUIP_META = {
      */
     rangeGain: { near: 25, far: 110, min: 1.0, max: 0.6 },
     lead: 0.95,
-    blurb: '3発をまとめて撃つ。中距離向き。遠いと威力が落ちる',
+    blurb: '3発まとめて撃つ。中距離向き',
   },
   [EQUIP.BLADE]: {
     label: 'ブレード', en: 'BLADE', category: 'weapon', plate: 0x2b3a49, accent: 0xff5c7a,
@@ -486,7 +486,7 @@ export const EQUIP_META = {
      * decision against staying in the air.
      */
     drain: 0.34,
-    blurb: '敵へ踏み込んで斬る。押し続けると4連撃、最後は吹き飛ばす。使い切ると5秒で戻る。ENも消費する',
+    blurb: '踏み込んで斬る。4連撃で吹き飛ばす',
   },
   [EQUIP.MISSILE]: {
     label: 'ミサイル', en: 'MISSILE', category: 'weapon', plate: 0x2b3a49, accent: 0xb98cff,
@@ -513,7 +513,7 @@ export const EQUIP_META = {
     turn: 9,
     home: { least: 0.38, run: 18, ripple: 0.05, speed: 75 },
     shape: 'missile', trail: 0xffffff, scatter: 0.55,
-    blurb: '小型ミサイルを5発ばらまく。敵へ一度だけ鋭く曲がり、あとは加速してまっすぐ飛ぶ',
+    blurb: '5発のミサイル。一度だけ敵へ曲がる',
   },
   [EQUIP.SNIPER]: {
     label: 'スナイパー', en: 'SNIPER', category: 'weapon', plate: 0x2b3a49, accent: 0x7fffd8,
@@ -608,7 +608,7 @@ export const EQUIP_META = {
     rangeGain: { near: 20, far: 320, min: 0.35, max: 2.2 },
     lead: 0.95,                     // the best-aimed shot there is, still dodgeable
     shape: 'beam', streak: 20,
-    blurb: '距離で威力が変わる。至近で1/3、遠いほど重い。弾速は最速',
+    blurb: '遠いほど威力が上がる。弾は最速',
   },
   [EQUIP.LASER]: {
     label: 'レーザー', en: 'LASER', category: 'weapon', plate: 0x2b3a49, accent: 0xff2fa8,
@@ -641,7 +641,7 @@ export const EQUIP_META = {
     ammo: 0, reload: 2.6, interval: 0, auto: false,
     beam: { dps: 120, range: 90, width: 1.25, drain: 1, charge: 0.22, tick: 0.1, turn: 0.7, sweep: 18 },
     speed: 0, mass: 1.35,
-    blurb: '一瞬溜めて、太いビームを1秒照射する。歩く敵は追いきるが、ダッシュには振り切られる',
+    blurb: '溜めて、太いビームを1秒照射する',
   },
   [EQUIP.SPREAD]: {
     label: 'スプレッド', en: 'SPREAD', category: 'weapon', plate: 0x2b3a49, accent: 0xfff3a8,
@@ -664,7 +664,7 @@ export const EQUIP_META = {
     shots: 9, cone: 0.12, speed: 60, damage: 5, life: 0.7, radius: 0.16, mass: 0.68, heft: 1.3,
     lead: 0.95,   // nine pellets, and they all want the same answer
     streak: 1.1,                   // pellets, not tracers
-    blurb: '9発を円く撒く。至近で全弾入れば相手がひるむ。遠くには届かない',
+    blurb: '9発を撒く散弾。至近ほど重い',
   },
   [EQUIP.MAGNUM]: {
     label: 'マグナム', en: 'MAGNUM', category: 'weapon', plate: 0x2b3a49, accent: 0xff8a3d,
@@ -678,7 +678,7 @@ export const EQUIP_META = {
     shots: 1, spread: 0.01, speed: 70, damage: 44, life: 0.5, radius: 0.34, mass: 0.85, heft: 1.35,
     lead: 0.95,   // one heavy round, and it should land
     streak: 1.6,                   // a fat slug
-    blurb: '至近距離用の一撃。射程は短いが非常に重い',
+    blurb: '射程は短いが、とても重い一撃',
   },
   [EQUIP.GRENADE]: {
     label: 'グレネード', en: 'GRENADE', category: 'weapon', plate: 0x2b3a49, accent: 0x5cffb0,
@@ -703,7 +703,7 @@ export const EQUIP_META = {
     shots: 1, spread: 0.02, speed: 48, damage: 46, life: 4, radius: 0.3, mass: 0.9, heft: 1.3,
     lead: 0.88,   // an eight-metre blast forgives the rest
     shape: 'grenade', gravity: 32, blast: { radius: 8, damage: 34, fuse: 5.5 },
-    blurb: '山なりに投げる爆弾。遮蔽を越え、外れても爆風が当たる',
+    blurb: '山なりの爆弾。遮蔽を越える',
   },
   [EQUIP.SHIELD]: {
     label: 'シールド', en: 'SHIELD', category: 'weapon', plate: 0x2b3a49, accent: 0x6a5cff,
@@ -745,7 +745,7 @@ export const EQUIP_META = {
     ammo: 1, reload: 6, interval: 1.2, auto: false,
     speed: 0, mass: 1.1,
     shield: { hp: 120, seconds: 6, ram: 40, heft: 2.4, again: 0.8, reach: 1.1 },
-    blurb: '機体を覆うバリアを張る。ダッシュで体当たりすると吹き飛ばす。消えてから6秒で戻る',
+    blurb: 'バリアを張る。ダッシュで体当たりできる',
   },
 
   /*
@@ -777,7 +777,7 @@ export const EQUIP_META = {
     lead: 0.95,
     act: 'charge', charge: { seconds: 0.95, least: 0.16, swells: 1.9 },
     streak: 3.4,
-    blurb: '押して溜め、離して撃つ。溜めるほど大きく重く、最大なら敵を貫通する。溜め中によろけると消える',
+    blurb: '溜めて撃つ。最大まで溜めると貫通する',
   },
   [EQUIP.PILE]: {
     label: 'パイル', en: 'PILE', category: 'weapon', plate: 0x2b3a49, accent: 0xff2418,
@@ -797,7 +797,7 @@ export const EQUIP_META = {
     lead: 0.95,
     act: 'pile', pile: { lunge: 34, sees: 24, wind: 0.17 },
     streak: 9,
-    blurb: '踏み込みながら巨大な杭を打ち込む。当たれば大きく吹き飛ばす。届くのは目の前だけ',
+    blurb: '目の前に杭を打ち込み、吹き飛ばす',
   },
   [EQUIP.WAVE]: {
     label: 'ウェーブ', en: 'WAVE', category: 'weapon', plate: 0x2b3a49, accent: 0x1f63e0,
@@ -812,7 +812,7 @@ export const EQUIP_META = {
     shots: 1, spread: 0, speed: 56, damage: 30, life: 1.4, radius: 0.4, mass: 0.75, heft: 1.5,
     lead: 0.95,
     act: 'wave', wave: { wide: 5.2, high: 2.6, opens: 0.35, drop: 80 },
-    blurb: '地面を走る衝撃波。幅が広く、敵を貫いて進む。ジャンプでかわせる。飛んでいる敵には当たらない',
+    blurb: '地面を走る衝撃波。空中の敵には当たらない',
   },
   [EQUIP.MINE]: {
     label: 'マイン', en: 'MINE', category: 'weapon', plate: 0x2b3a49, accent: 0xb03a4e,
@@ -828,7 +828,7 @@ export const EQUIP_META = {
     lead: 0.9,
     act: 'mine', mine: { arms: 0.45, near: 5, most: 6 },
     shape: 'mine', gravity: 32, blast: { radius: 8.5, damage: 48 },
-    blurb: '投げて床や壁に貼りつく地雷。敵が近づくと爆発する。同時に6個まで、14秒で消える',
+    blurb: '貼りつく地雷。敵が近づくと爆発する',
   },
   [EQUIP.CHAKRAM]: {
     label: 'チャクラム', en: 'CHAKRAM', category: 'weapon', plate: 0x2b3a49, accent: 0xf4ff12,
@@ -847,7 +847,7 @@ export const EQUIP_META = {
     lead: 0.93,
     act: 'chakram', chakram: { brake: 82, back: 74, stops: 5 },
     shape: 'disc',
-    blurb: '投げると戻ってくる刃の輪。行きと帰りで2回当たる。受け止めるとすぐまた投げられる',
+    blurb: '戻ってくる刃。行きと帰りで当たる',
   },
   [EQUIP.BOUNCER]: {
     label: 'リコシェ', en: 'RICOCHET', category: 'weapon', plate: 0x2b3a49, accent: 0x2fae22,
@@ -863,7 +863,7 @@ export const EQUIP_META = {
     lead: 0.95,
     act: 'bouncer', bouncer: { times: 4, gains: 1.35 },
     streak: 4,
-    blurb: '床や壁で4回まで跳ね返る弾を3発撃つ。跳ねるたびに威力が上がる。狭い場所ほど強い',
+    blurb: '跳ね返る弾。跳ねるたびに威力が上がる',
   },
   [EQUIP.CLUSTER]: {
     label: 'クラスター', en: 'CLUSTER', category: 'weapon', plate: 0x2b3a49, accent: 0xffe05a,
@@ -882,7 +882,7 @@ export const EQUIP_META = {
     act: 'cluster',
     cluster: { over: 9, count: 9, out: 13, drop: 8, damage: 24, radius: 0.24, life: 3, blast: { radius: 6, damage: 20 } },
     shape: 'grenade', gravity: 30,
-    blurb: '敵の頭上で割れ、9発の子爆弾を降らせる。広いが、落ちてくるまでに逃げられる',
+    blurb: '頭上で割れて、子爆弾を降らせる',
   },
   [EQUIP.VORTEX]: {
     label: 'ボルテックス', en: 'VORTEX', category: 'weapon', plate: 0x2b3a49, accent: 0xb070ff,
@@ -900,7 +900,7 @@ export const EQUIP_META = {
     lead: 0.9,
     act: 'vortex', vortex: { opens: 7, reach: 18, pull: 78, seconds: 1.1 },
     blast: { radius: 10, damage: 56 },
-    blurb: '敵のそばで開く重力球。周りの敵を吸い寄せてから爆縮する。歩きでは逃げられず、ダッシュなら抜けられる',
+    blurb: '敵を吸い寄せて、まとめて潰す',
   },
   [EQUIP.ANCHOR]: {
     label: 'アンカー', en: 'ANCHOR', category: 'weapon', plate: 0x2b3a49, accent: 0x9aa0a8,
@@ -917,7 +917,7 @@ export const EQUIP_META = {
     lead: 0.95,
     act: 'anchor', anchor: { seconds: 0.6, snatch: 13, pull: 52, near: 3 },
     shape: 'hook',
-    blurb: '鎖つきの鉤を撃ち込み、敵を目の前へ引き寄せる。相手が重いと自分が飛んでいく。ダッシュで外れる',
+    blurb: '鎖で敵を引き寄せる。重い敵には自分が飛ぶ',
   },
   [EQUIP.ORBITAL]: {
     label: 'サテライト', en: 'SATELLITE', category: 'weapon', plate: 0x2b3a49, accent: 0xa4f03a,
@@ -935,7 +935,7 @@ export const EQUIP_META = {
     speed: 0, damage: 62, life: 1.4, radius: 0.5, mass: 1.25, heft: 1.5,
     lead: 0.92,
     act: 'orbital', orbital: { delay: 0.9, wide: 3.6, range: 95, burns: 0.3 },
-    blurb: '敵の足もとに印をつけ、0.9秒後に真上から光の柱を落とす。遮蔽は効かない。動きを変えればかわせる',
+    blurb: '真上から光の柱を落とす。遮蔽は効かない',
   },
 
   // Twenty-nine more: see Arms.js.
@@ -945,7 +945,7 @@ export const EQUIP_META = {
     label: 'ブースト', en: 'BOOST', category: 'system', plate: 0x243a34, accent: 0x8effc9,
     colorable: false,
     dashBonus: 0.14, mass: 0.35,
-    blurb: 'ブーストが使えるようになる。ダッシュの効果も小アップ',
+    blurb: 'ブーストが使える。ダッシュも少し伸びる',
   },
   [EQUIP.TANK]: {
     label: 'エナジータンク', en: 'E-TANK', category: 'system', plate: 0x243a34, accent: 0xffd166,
@@ -964,31 +964,31 @@ export const EQUIP_META = {
      * which is felt everywhere else.
      */
     energyBonus: 0.55, mass: 1.3,
-    blurb: 'ブーストゲージが増える。長く飛べるが、満タンに戻るのも遅くなる。重い',
+    blurb: 'ENが増えて、長く飛べる。重い',
   },
   [EQUIP.ROLLING]: {
     label: 'ローリング', en: 'ROLL', category: 'system', plate: 0x24303a, accent: 0x6fe3ff,
     colorable: false, spins: true,
     rpm: 60, mass: 0.5, drives: 'roll',
-    blurb: '貼りついたブロックを回し続ける。向きと速さを選べる',
+    blurb: '貼りついたブロックを回し続ける',
   },
   [EQUIP.GRAVITY]: {
     label: 'グラビティ', en: 'GRAVITY', category: 'system', plate: 0x3a2a24, accent: 0xff7043,
     colorable: false, unique: true, conflicts: [EQUIP.FLOAT],
     hpBonus: 0.45, noFly: true, mass: 1.6,
-    blurb: '空中浮遊不可、その代わり耐久アップ（1枚のみ）',
+    blurb: '耐久が上がる。飛べなくなる',
   },
   [EQUIP.FLOAT]: {
     label: 'フロート', en: 'FLOAT', category: 'system', plate: 0x243044, accent: 0xa8c8ff,
     colorable: false, unique: true, conflicts: [EQUIP.GRAVITY],
     hover: 1.4, mass: 1.1,
-    blurb: '常に地面から少し浮く。脚は接地しない（1枚のみ）',
+    blurb: 'いつも地面から少し浮く',
   },
   [EQUIP.CIRCLE]: {
     label: 'サークル', en: 'CIRCLE', category: 'system', plate: 0x223a34, accent: 0x7fffd4,
     colorable: false, spins: true, ring: true,
     rpm: 40, mass: 0.7,
-    blurb: '貼った場所を中心に円線を引き、その線の上のパーツを線に沿って回す',
+    blurb: 'まわりのパーツを、円に沿って回す',
   },
 
   // Ninety-four more that are not guns: see Plates.js.
@@ -1138,16 +1138,16 @@ export const CORE_TRAIT = { PLAIN: 'plain', FIGHTER: 'fighter', BEAST: 'beast', 
 export const CORE_TRAITS = {
   [CORE_TRAIT.PLAIN]: {
     label: '標準',
-    blurb: '脚があれば歩き、無ければ浮いて滑る。4本の脚が体の下に付いていれば動物、それ以外の多脚は虫の歩き方になる',
+    blurb: '脚の付き方から、歩き方が決まる',
   },
   [CORE_TRAIT.FIGHTER]: {
-    label: '戦闘機', blurb: '床に降りず、少し浮いて飛ぶ。旋回で機体を傾け、ダッシュでローリングする',
+    label: '戦闘機', blurb: '浮いて飛ぶ。ダッシュでローリングする',
   },
   [CORE_TRAIT.BEAST]: {
-    label: '動物型', blurb: '3本以上の脚で動物のように歩く。軽い機体は地面を蹴って駆け、重い機体は一歩ずつ踏みしめる',
+    label: '動物型', blurb: '動物のように歩く（脚3本以上）',
   },
   [CORE_TRAIT.INSECT]: {
-    label: '虫型', blurb: '3本以上の脚を細かく運び、体を揺らさず這う。大きい機体ほど足取りが重くなる',
+    label: '虫型', blurb: '虫のように這う（脚3本以上）',
   },
 };
 export const isCoreTrait = (v) => typeof v === 'string' && Object.hasOwn(CORE_TRAITS, v);
@@ -2170,8 +2170,9 @@ function numbersIn(value, out) {
  *  15  an opponent stands no further off than what it is holding is any use
  *      from; napalm bursts before it burns, a time bomb that is shaken off
  *      goes off there and then, and a rolling one goes off beside somebody
+ *  16  a boost pushes the way the stick is held and not always ahead
  */
-const RULES = 15;
+const RULES = 16;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

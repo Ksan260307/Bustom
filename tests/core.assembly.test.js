@@ -4,7 +4,9 @@ import {
   Assembly, computeStats, gaitFor, countLimbs, defaultMount, faceAnchor, boneAnchor,
   alignYToFace, _resetIds, PLAIN_LABEL, withinBudget,
 } from '../src/core/Assembly.js';
-import { KINDS, PRESETS, PRESET_LIST, SIZE_CLASSES, presetsOfSize } from '../src/core/Roster.js';
+import {
+  KINDS, PRESETS, PRESET_LIST, SIZE_CLASSES, presetsOfSize, signsOf,
+} from '../src/core/Roster.js';
 import {
   BONE, SIZE_MIN, SIZE_MAX, BONE_LENGTH_MAX, BONE_RADIUS_MAX,
   EQUIP, EQUIP_META, EQUIP_SIZE_MIN, EQUIP_SIZE_MAX, equipShape,
@@ -1232,17 +1234,17 @@ describe('the size classes are facts, not labels', () => {
     }
   });
 
-  it('every machine says what it is for', () => {
-    // Weapons, arenas, bones and difficulties all carry a line of prose.
-    // The machines — which are the thing the game is about choosing — did
-    // not, so twenty silhouettes had to be flown to be told apart.
+  it('every machine is told by its signs, and they are its own', () => {
+    // What the shelf shows is written down in the roster, because building a
+    // hundred machines to find out is three seconds. So it is built here, and
+    // the two are held against each other: a machine that is given another
+    // weapon cannot go on saying what it used to carry.
     for (const p of PRESET_LIST) {
-      expect(typeof p.blurb, `${p.id} has a line`).toBe('string');
-      expect(p.blurb.length, `${p.id} says something`).toBeGreaterThan(6);
-      expect(p.blurb.length, `${p.id} says it briefly`).toBeLessThan(40);
+      expect({ by: p.by, arms: p.arms }, p.id).toEqual(signsOf(computeStats(p.build())));
     }
-    expect(new Set(PRESET_LIST.map((p) => p.blurb)).size,
-      'no two machines share a description').toBe(PRESET_LIST.length);
+    // And they are enough to tell any two of them apart.
+    expect(new Set(PRESET_LIST.map((p) => `${p.by} ${[...p.arms].sort().join(' ')}`)).size,
+      'no two machines have the same signs').toBe(PRESET_LIST.length);
   });
 
   it('the roster demonstrates the size of machine it allows', () => {

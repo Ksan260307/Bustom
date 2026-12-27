@@ -46,10 +46,8 @@ export const SCREENS = {
   拡大: 'Enlarge',
   'コードをコピー': 'Copy the code',
   'PNG保存': 'Save PNG',
-  'この密度の QR は小さく写すと読めません。スマホで読むなら［拡大］、':
-    'A QR this dense will not read when it is small. To scan it, use ［Enlarge］; ',
-  'ファイルで渡すなら［PNG保存］（縮小せずにそのまま送ってください）。':
-    'to send it as a file, use ［Save PNG］ — send it full size.',
+  'スマホで読むときは［拡大］、': 'To read it with a phone, enlarge it; ',
+  'ファイルで渡すときは［PNG保存］。': 'to send it as a file, save the PNG.',
   '読み込む': 'Load',
   'QR画像をここにドロップするか、コードを貼り付けてください。':
     'Drop a QR image here, or paste a code.',
@@ -80,12 +78,8 @@ export const SCREENS = {
   '出撃 ▶': 'Launch ▶',
   編集中: 'Working copy',
   'プリセット': 'Presets',
-  '武器プレートがありません。素の機関砲だけで戦うことになります。':
-    'No weapon plates. You will be fighting with the bare autocannon.',
-  'ブーストプレートがありません。ダッシュもブーストも使えません。':
-    'No booster plate. No dash and no boost.',
-  '脚もフロートもありません。まともに動けません。':
-    'No legs and no float. It will barely move.',
+  '武器がありません。素の機関砲だけになります。': 'No weapon. All you have is a bare autocannon.',
+  'ブーストプレートがありません。': 'No boost plate.',
   '残機 {0} ・ スコア {1}倍': '{0} lives ・ score ×{1}',
 
   // ---- title
@@ -156,8 +150,7 @@ export const SCREENS = {
     'Still looking. You will be pulled back when someone is found',
   'この環境では使えません': 'Not available here',
   'コードを作っています…': 'Making a code…',
-  'このコードを相手に送り、返ってきたコードを貼って「返答を取り込む」':
-    'Send them this code, paste what comes back, then “Take their reply”',
+  '相手に送り、返ってきたコードを貼る': 'Send this, then paste the code that comes back',
   '相手のコードを貼ってください': 'Paste their code',
   'このコードを相手に返してください': 'Send this code back to them',
   'つながりませんでした（{0}）': 'Could not connect ({0})',

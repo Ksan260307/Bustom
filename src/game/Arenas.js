@@ -300,7 +300,7 @@ export const ARENAS = {
   proving: {
     exposure: 1.58,
     label: '演習場',
-    blurb: '広くて見通しがよく、遮蔽もひと通りある。基準になる場所。',
+    blurb: '見通しがよく、遮蔽もある',
     gravity: 22,
     radius: 120,
     ambient: 1.1,
@@ -358,7 +358,7 @@ export const ARENAS = {
   city: {
     exposure: 1.5,
     label: '市街地',
-    blurb: '高い建物が密に立つ。撃ち合いは短く、角の取り合いになる。',
+    blurb: '高い建物が密に立つ',
     gravity: 25,
     radius: 96,
     ambient: 0.95,
@@ -422,7 +422,7 @@ export const ARENAS = {
   works: {
     exposure: 1.54,
     label: '廃工場',
-    blurb: '低い遮蔽が一面に散る。しゃがんで撃ち、すぐ移る場所。',
+    blurb: '低い遮蔽が一面に散る',
     gravity: 15,
     radius: 88,
     ambient: 1.15,
@@ -481,7 +481,7 @@ export const ARENAS = {
   canyon: {
     exposure: 1.62,
     label: '峡谷',
-    blurb: '遮蔽は少なく、距離が出る。長射程が効き、逃げ場は限られる。',
+    blurb: '遮蔽が少なく、遠くまで見える',
     gravity: 27,
     radius: 140,
     ambient: 0.8,
@@ -534,7 +534,7 @@ export const ARENAS = {
   flats: {
     exposure: 1.56,
     label: '塩湖',
-    blurb: '遮蔽がほぼない。撃たれたら避けるしかない、機動力の試験場。',
+    blurb: '遮蔽がほぼない',
     gravity: 23,
     radius: 150,
     ambient: 1.2,
@@ -590,7 +590,7 @@ export const ARENAS = {
   orbit: {
     exposure: 1.34,
     label: '宇宙',
-    blurb: '足場のない広い空間。落ちない代わりに、止まるのも自分の噴射しだい。',
+    blurb: '床のない空間',
     // Nothing. The drift damping in the machines is what makes this
     // controllable — a thruster tap with nothing to stop it is a one-way
     // trip, so a machine holds itself steady when nobody is asking it to
@@ -687,7 +687,7 @@ export const ARENAS = {
   moon: {
     exposure: 1.42,
     label: '月',
-    blurb: '重力がほとんどない。一跳びで建物を越え、落ちてくるまでが長い。',
+    blurb: '重力がほとんどない',
     // The Moon's own, near enough. Not zero: this is open ground with no
     // ceiling over it, and with nothing pulling you back a single thruster
     // burn would be a one-way trip off the top of the map. At a fourteenth

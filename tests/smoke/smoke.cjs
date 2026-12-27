@@ -2550,7 +2550,7 @@ const CHECKS = [
     // the placement rules, the connecting rules and the shape warning.
     a.ui.help.show('editor');
     const help = a.ui.help.el.textContent;
-    const kept = ['面をクリック', '連結', '彫った跡は消えます'].every((k) => help.includes(k));
+    const kept = ['面をクリック', '連結', '彫った跡は消える'].every((k) => help.includes(k));
     a.ui.help.close();
     return {
       ok: wordy.length === 0 && total < 400 && kept,

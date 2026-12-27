@@ -36,6 +36,27 @@ const _frame = new THREE.Vector3();
 const TUG = 34;
 const _shove = new THREE.Vector3();
 
+/** What the engines make of the stick, and the least they push. */
+const ENGINES = { push: 1.6, least: 0.35 };
+
+/**
+ * Which way the engines push: the way the stick is held, and ahead if it is
+ * not held at all.
+ *
+ * They pushed ahead whatever was held. A dash backwards with the button kept
+ * down left at 27 m/s, was going the other way an eighth of a second later,
+ * and arrived at whatever it was getting away from at 33. Sideways went a
+ * third of the way round to the front as well.
+ *
+ * @param {THREE.Vector3} m body-local command, modified in place
+ */
+function engines(m) {
+  const held = Math.hypot(m.x, m.z);
+  if (held < 0.02) m.z = ENGINES.least;
+  else if (held < ENGINES.least) { m.x *= ENGINES.least / held; m.z *= ENGINES.least / held; }
+  m.z *= ENGINES.push;
+}
+
 export class ZMFBody {
   constructor(stats, world, opts = {}) {
     this.world = world;
@@ -826,7 +847,7 @@ export class ZMFBody {
 
     // -------- build the thrust command in body-local space
     _tmp.copy(input.move);
-    if (boosting) _tmp.z = Math.max(_tmp.z, 0.35) * 1.6;
+    if (boosting) engines(_tmp);
 
     // On the ground, steering happens in a YAW-ONLY frame. Looking up must
     // not drive the machine into the dirt — and, just as importantly, looking
@@ -875,7 +896,8 @@ export class ZMFBody {
      * it opens the range is doing the same thing it does going sideways,
      * and it gets the same profile: quick to answer, and it carries.
      */
-    const givingGround = this.locked && _tmp.z < -0.05;
+    // And so is one with its engines lit, whoever it is or is not holding.
+    const givingGround = (this.locked || boosting) && _tmp.z < -0.05;
     this.inertia.spoolTo(
       _tmp, dt, this.layers.jerk * this.layers.jerkBoost, givingGround,
     );

@@ -140,6 +140,19 @@ export function ridesFarHalf(part, parentPart) {
 /** The colour of the building aid a CIRCLE plate draws around itself. */
 export const RING_GUIDE_COLOR = 0x5ff0dc;
 
+/**
+ * The flame of a BOOST plate, in radians from straight out: how far it leans,
+ * past where it gives up leaning and goes round the sides, and how far round.
+ * `reach` is how much longer it is for having to clear the machine, and `mid`
+ * how near the middle a plate is that goes round both, in plates.
+ */
+const JET = { lean: 1.05, turn: 2, back: 2.25, reach: 2.3, mid: 0.45 };
+const _jetInv = new THREE.Matrix4();
+const _jetWay = new THREE.Vector3();
+const _jetAxis = new THREE.Vector3();
+const _jetSide = new THREE.Vector3();
+const _jetPos = new THREE.Vector3();
+
 const _ringInv = new THREE.Quaternion();
 const _ringBase = new THREE.Matrix4();
 const _ringBaseInv = new THREE.Matrix4();
@@ -1002,10 +1015,9 @@ export class Rig {
   stands() { return -this.restLowestY; }
 
   /**
-   * The flame a BOOST plate throws while the thruster is lit. It fires along
-   * the plate's own facing (+Y), so a plate stuck on the back pushes you
-   * forward and one on the belly pushes you up — where you put it is what it
-   * does, exactly like the rolling plate's axis.
+   * The flame a BOOST plate throws while the thruster is lit. It comes out of
+   * the plate, along its own facing (+Y), and leans from there to wherever it
+   * has to go to push the way the machine is going. See `_swivel`.
    */
   _boostFlare(part, group) {
     const d = part.size;
@@ -1025,9 +1037,17 @@ export class Rig {
       forceSinglePass: true,
     }));
     this._ownedMaterials.push(coneMat);
-    const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.frustumCulled = false;
-    flare.add(cone);
+    // Two of them, for when it has to go round both sides. Not Groups: the
+    // bake takes a Group for something that never moves again.
+    const jets = [new THREE.Object3D(), new THREE.Object3D()];
+    const cones = jets.map((jet) => {
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.frustumCulled = false;
+      jet.add(cone);
+      flare.add(jet);
+      return cone;
+    });
+    jets[1].visible = false;
 
     // A bright disc right on the plate face, so the source reads even when
     // the flame is edge-on to the camera.
@@ -1066,20 +1086,71 @@ export class Rig {
         forceSinglePass: true,
       });
       this._ownedMaterials.push(cardMat);
-      for (const turn of [0, Math.PI / 2]) {
+      for (const jet of jets) for (const turn of [0, Math.PI / 2]) {
         const card = new THREE.Mesh(cardGeo, cardMat);
         card.rotation.y = turn;
         card.frustumCulled = false;
-        flare.add(card);
+        jet.add(card);
         cards.push(card);
       }
     }
 
-    return { group: flare, cone, disc, cards, size: d };
+    return { group: flare, jets, cones, cone: cones[0], disc, cards, size: d };
   }
 
-  /** 0..1 — how hard the boost thrusters are burning right now. */
-  setBoostGlow(amount, flicker = 0) {
+  /**
+   * Point a plate's flame so that it pushes the way the machine is going.
+   *
+   * A plate on the back threw its flame out behind whatever the machine was
+   * doing, so one flying backwards had its engines pushing it forwards. The
+   * flame leans over as far as `JET.lean`, which is all a plate on the belly
+   * or the back needs for going along or across. Straight back at the plate is
+   * no use to anybody, so there it does what an airliner does to stop: it
+   * splits, and goes forward round both sides. One that is off to a side
+   * already only has the one side to go round.
+   *
+   * @param {THREE.Vector3|null} way where the exhaust has to go, in the
+   *   machine's own axes; null for straight out of the plate
+   */
+  _swivel(flare, way) {
+    const [one, two] = flare.jets;
+    two.visible = false;
+    flare.reach = 1;
+    if (!way) { one.quaternion.identity(); return; }
+    // Everything in the plate's own axes, where straight out is +Y.
+    const m = flare.group.matrixWorld;
+    _jetInv.copy(m).invert().multiply(this.root.matrixWorld);
+    _jetWay.copy(way).transformDirection(_jetInv);
+    const off = Math.acos(THREE.MathUtils.clamp(_jetWay.y, -1, 1));
+    if (off < JET.turn) {
+      _jetWay.y = 0;
+      if (_jetWay.lengthSq() < 1e-6) { one.quaternion.identity(); return; }
+      _jetWay.normalize();
+      _jetAxis.set(_jetWay.z, 0, -_jetWay.x);
+      one.quaternion.setFromAxisAngle(_jetAxis, Math.min(off, JET.lean));
+      return;
+    }
+    // Round the sides, and over and under for a plate that is on a side.
+    flare.reach = JET.reach;
+    _jetSide.set(1, 0, 0).transformDirection(_jetInv);
+    if (Math.abs(_jetSide.y) > 0.7) _jetSide.set(0, 1, 0).transformDirection(_jetInv);
+    _jetSide.y = 0;
+    _jetSide.normalize();
+    _jetAxis.set(_jetSide.z, 0, -_jetSide.x);
+    // How far the plate is off the middle, that way.
+    _jetPos.setFromMatrixPosition(m).sub(_jetWay.setFromMatrixPosition(this.root.matrixWorld));
+    const mid = _jetPos.dot(_jetWay.copy(_jetSide).transformDirection(m)) / flare.size;
+    one.quaternion.setFromAxisAngle(_jetAxis, mid < -JET.mid ? -JET.back : JET.back);
+    if (Math.abs(mid) > JET.mid) return;
+    two.quaternion.setFromAxisAngle(_jetAxis, -JET.back);
+    two.visible = true;
+  }
+
+  /**
+   * 0..1 — how hard the boost thrusters are burning right now, and which way
+   * out of the machine it has to go. See `_swivel`.
+   */
+  setBoostGlow(amount, flicker = 0, way = null) {
     for (const node of this.equipNodes) {
       const f = node.boostFlare;
       if (!f) continue;
@@ -1087,17 +1158,19 @@ export class Rig {
       f.group.visible = on;
       if (!on) continue;
       const wobble = 1 + flicker * 0.18;
+      this._swivel(f, way);
       f.cone.material.opacity = amount * 0.55;
-      f.cone.scale.set(1, amount * wobble, 1);
+      for (const cone of f.cones) cone.scale.set(1, amount * wobble * f.reach, 1);
       // Trimmed once bloom arrived: the flare now spills light of its own,
       // and at full opacity the core of it just clipped to white.
       f.disc.material.opacity = amount * 0.55;
-      f.disc.scale.setScalar(0.6 + amount * 0.7);
+      // And covered, more or less, by whatever is sending it back the other way.
+      f.disc.scale.setScalar((0.6 + amount * 0.7) * (f.reach > 1 ? 0.6 : 1));
       if (f.cards?.length) {
         // Longer with output, and jittering on its own so a held burn is
         // not a still picture of a flame.
         f.cards[0].material.opacity = amount * 0.85;
-        for (const card of f.cards) card.scale.set(wobble, amount * (0.7 + wobble * 0.5), 1);
+        for (const card of f.cards) card.scale.set(wobble, amount * (0.7 + wobble * 0.5) * f.reach, 1);
       }
       node.accent.material.emissiveIntensity = 1.9 + amount * 4.2;
     }

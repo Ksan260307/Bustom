@@ -242,12 +242,13 @@ export class SortieScreen {
       stat('WEAPONS', String(s.weapons.length), s.weapons.length ? '' : 'warn'),
     );
 
-    // Said here rather than found out in wave one. Both of these are the
-    // difference between a run and a walk to the wreck.
+    // Said here rather than found out in wave one. Only what is so: this went
+    // on to say that a machine with no legs could hardly move, of tanks that
+    // cover the ground as fast as anything, and that one without a boost
+    // could not dash, which it can.
     const problems = [];
-    if (!s.weapons.length) problems.push(t('武器プレートがありません。素の機関砲だけで戦うことになります。'));
-    if (!s.dashBonus) problems.push(t('ブーストプレートがありません。ダッシュもブーストも使えません。'));
-    if (!s.legs && !s.floatPlates) problems.push(t('脚もフロートもありません。まともに動けません。'));
+    if (!s.weapons.length) problems.push(t('武器がありません。素の機関砲だけになります。'));
+    if (!s.dashBonus) problems.push(t('ブーストプレートがありません。'));
     this.warnEl.replaceChildren(...problems.map((msg) => h('div', {}, msg)));
     this.warnEl.classList.toggle('hidden', !problems.length);
 

@@ -273,7 +273,7 @@ export class Options {
           ...(s.get('touchAutoLock') ? { checked: 'checked' } : {}),
           onChange: (e) => s.set('touchAutoLock', e.target.checked),
         }),
-        h('span', {}, t('何もロックしていないとき、撃つボタンで近くの敵をロックする')))),
+        h('span', {}, t('撃つボタンで、近くの敵をロックする')))),
     ];
   }
 

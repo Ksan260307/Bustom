@@ -17,6 +17,7 @@ const { EditorUI } = await import('../src/ui/EditorUI.js');
 const { EditorScene } = await import('../src/editor/EditorScene.js');
 const { Assembly, computeStats } = await import('../src/core/Assembly.js');
 const { PRESETS, PRESET_LIST } = await import('../src/core/Roster.js');
+const { EQUIP_META } = await import('../src/core/constants.js');
 const { Rig } = await import('../src/core/Rig.js');
 const { History } = await import('../src/editor/History.js');
 const { InputManager } = await import('../src/zmf/InputManager.js');
@@ -232,7 +233,7 @@ describe('the workbench panels', () => {
     expect(b.ui.inspectorEl.textContent).toContain('ローリング');
     button('動物型').click();
     expect(b.assembly.core.trait).toBe('beast');
-    expect(b.ui.inspectorEl.textContent).toContain('踏みしめる');
+    expect(b.ui.inspectorEl.textContent).toContain('動物のように歩く');
     button('虫型').click();
     expect(b.assembly.core.trait).toBe('insect');
     expect(button('動物型').getAttribute('aria-pressed')).toBe('false');
@@ -293,7 +294,7 @@ describe('the workbench panels', () => {
   });
 
   describe('the shelf', () => {
-    it('has every machine on it, and a line about each', () => {
+    it('has every machine on it, and what each one is', () => {
       const b = bench(); made.push(b);
       const asked = [];
       b.app.studio = { request: (what, canvas, key) => asked.push([what, key]) };
@@ -304,8 +305,15 @@ describe('the workbench panels', () => {
       expect(cards[0].textContent).toContain('MINE');
       for (const p of PRESET_LIST) {
         const card = cards.find((c) => c.textContent.includes(p.label));
-        expect(card?.textContent, p.id).toContain(p.blurb);
+        const said = card?.querySelector('.signs')?.textContent;
+        expect(said, p.id).toBeTruthy();
+        for (const id of p.arms.slice(0, 3)) expect(said, p.id).toContain(EQUIP_META[id].label);
+        expect(said.includes(`+${p.arms.length - 3}`), p.id).toBe(p.arms.length > 3);
+        // What it is looked for by is nobody's business but the search box's.
+        expect(card.textContent, p.id).toBe(p.label + said);
       }
+      // One of somebody's own is read off the machine, the same as the rest.
+      expect(cards[0].querySelector('.signs').textContent).toBeTruthy();
       // Asked for, and not built: nothing stands up until its turn comes.
       expect(asked.length).toBe(cards.length);
       expect(asked.every(([what]) => typeof what === 'function')).toBe(true);
@@ -332,9 +340,13 @@ describe('the workbench panels', () => {
       expect(cards().length).toBe(PRESET_LIST.length + 1);
       // A word is looked for everywhere, however it was typed.
       press('極小');
-      shelf.search.value = 'すないぱー';
-      shelf.render();
-      expect(cards()).toEqual([]);
+      const find = (word) => { shelf.search.value = word; shelf.render(); return cards(); };
+      const named = (f) => PRESET_LIST.filter(f).map((p) => p.label);
+      // By what it is holding, by how it gets about, and by what it looks like.
+      expect(find('すないぱー')).toEqual(named((p) => p.arms.includes('sniper')));
+      expect(find('戦闘機')).toEqual(named((p) => p.by === 'jet'));
+      expect(find('狼')).toEqual(['FANG']);
+      expect(find('ぱそこん')).toEqual([]);
       shelf.search.value = 'ｔｉｔａｎ';
       shelf.render();
       expect(cards()).toEqual(['TITAN']);

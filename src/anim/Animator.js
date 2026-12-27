@@ -285,6 +285,18 @@ const TIP = { upright: 0.92, level: 0.44, follow: 0.7, up: 0.42, down: 0.3, dip:
 const BURN = { lean: 0.34, rear: 1.5 };
 
 /**
+ * Driven backwards, by a dash or with the engines lit.
+ *
+ * Nothing had ever gone backwards faster than it could back away on its feet,
+ * because the engines only pushed ahead, and the pose for backing away is one
+ * of standing its ground: at forty-six metres a second it was a machine stood
+ * to attention on a trolley. So it lies back into it, by `share` of what it
+ * does going forward, and sits over its back foot. `from` is how fast that
+ * starts and is all there, in shares of its own dash.
+ */
+const FLEE = { share: 0.8, from: [0.7, 0.95] };
+
+/**
  * Turning round where it stands.
  *
  * The feet answered to how fast it was going and turning is not going
@@ -793,7 +805,10 @@ export class Animator {
     /** How far round into the way it is going it has turned, in radians. */
     this.veer = 0;
     this._floorQ = new THREE.Quaternion();
-    /** Seconds left of being thrown forward by a dash. See SURGE. */
+    /** 0..1, driven backwards rather than walking backwards. See FLEE. */
+    this.flee = 0;
+    /** Seconds left of being thrown by a dash, and which way. See SURGE. */
+    this._flungWay = 1;
     this._flungT = 0;
     /** How far down on its legs it goes to be carried. See STRIDE_OUT. */
     this.crouched = 0;
@@ -1271,6 +1286,7 @@ export class Animator {
    * @param {number} [s.shooting]      0..1, a trigger held with nothing locked
    * @param {number} [s.cut]           0..1, how lit the blade is
    * @param {number} s.thrust          0..1
+   * @param {{x:number,z:number}} [s.push]  which way that is, in its own axes
    * @param {number} s.jerk
    * @param {number} [s.stagger]       0..1, how hard it was just hit
    * @param {THREE.Vector3} [s.staggerDir]  world direction it was thrown
@@ -1454,7 +1470,10 @@ export class Animator {
     this._cutting(s, dt);
     this._surge(s);
     pitch = this._burn(s, pitch);
-    if (this._flungT > 0) pitch = Math.max(pitch, SURGE.over * (1 - PRONE * this.prone));
+    if (this._flungT > 0) {
+      const over = SURGE.over * (1 - PRONE * this.prone);
+      pitch = this._flungWay > 0 ? Math.max(pitch, over) : Math.min(pitch, -over * FLEE.share);
+    }
     if (s.jolt?.lengthSq() > 1e-6) this._jolted(s);
     let drop = 0;
     // ---- flinch: rocked away from the blow, and snappier than a lean.
@@ -1474,7 +1493,7 @@ export class Animator {
     }
     // Giving ground, it leans the other way: toward what it is backing away
     // from, which is also where it is still shooting.
-    if (this.brace > 1e-3) pitch += RETREAT.lean * this.brace;
+    if (this.brace > 1e-3) pitch += RETREAT.lean * this.brace * (1 - this.flee);
     // What is on the end of that lean is a front foot. With nothing there, or on
     // all fours, it is a nose going into the floor.
     const feet = this.rig.limbs.length;
@@ -1656,6 +1675,10 @@ export class Animator {
       this.brace, braceWant,
       braceWant > this.brace ? RETREAT.riseHalfLife : RETREAT.fallHalfLife, dt,
     );
+    this.flee = this.brace * Math.max(
+      headOn < -2 ? clamp01(s.boost ?? 0) : 0,
+      smoothstep(...FLEE.from, -headOn / Math.max(1, s.dashSpeed ?? 30)),
+    );
 
     /**
      * And forward, past what the legs can do.
@@ -1679,7 +1702,7 @@ export class Animator {
     const glideWant = Math.max(this._past ? 1 : 0, along(headOn)) * s.grounded;
     this.glide = damp(
       this.glide, glideWant,
-      this._flungT > 0 ? 0.012 : glideWant > this.glide ? RUN.riseHalfLife : RUN.fallHalfLife, dt,
+      this._flungT > 0 && this._flungWay > 0 ? 0.012 : glideWant > this.glide ? RUN.riseHalfLife : RUN.fallHalfLife, dt,
     );
 
     this._sway(dt);
@@ -1933,13 +1956,21 @@ export class Animator {
     this.burning = lit;
     if (lit < 0.05) return pitch;
     const ahead = smoothstep(0.5, 4, this.localVel.z);
+    const astern = smoothstep(0.5, 4, -this.localVel.z);
     if (caught) {
+      // The way it is being pushed, which is not always ahead.
+      const { x = 0, z = 1 } = s.push ?? {};
+      const hard = Math.max(1e-3, Math.hypot(x, z));
       if (this.stats.fighter) this._lean.x.kick(-BURN.rear);
-      else this._lean.x.kick(lerp(SURGE.lean * 0.7, -BURN.rear * (this.air > 0.5 ? 1 : 0.5), this.level));
+      else {
+        this._lean.x.kick((z / hard) * lerp(SURGE.lean * 0.7, -BURN.rear * (this.air > 0.5 ? 1 : 0.5), this.level));
+        if (!this.wheels) this._lean.y.kick((-x / hard) * SURGE.lean * 0.7 * (1 - this.level));
+      }
       if (this.air < 0.5 && this.rig.limbs.length) this._lean.sink.kick(-SURGE.dip * Math.sqrt(this.legReach));
     }
     if (this.air < 0.5 && ahead > 0.2) this._carriedT = Math.max(this._carriedT, CARRIED.least);
     if (this.level >= 1 || this.stats.fighter) return pitch;
+    if (astern > 0) return Math.min(pitch, -BURN.lean * FLEE.share * lit * astern * (1 - this.level));
     const least = BURN.lean * lit * ahead * (1 - this.level);
     return Math.max(pitch, least - (this.air < 0.5 ? GLIDE.lean * this.glide : 0));
   }
@@ -1981,7 +2012,10 @@ export class Animator {
       * (sits ? -SURGE.squat : three && this.air < 0.5 ? SURGE.three : 1));
     this._lean.y.kick(-SURGE.lean * x * share(this.stands.x)
       * (this.wheels && this.air < 0.5 && !this.rig.limbs.length ? SURGE.wheels : 1));
-    if (this.air < 0.5 && this.stats.gait === 'walk' && z > 0.5) this._flungT = SURGE.held;
+    if (this.air < 0.5 && this.stats.gait === 'walk' && Math.abs(z) > 0.5) {
+      this._flungT = SURGE.held;
+      this._flungWay = Math.sign(z);
+    }
     if (this.air > 0.5 || !this.rig.limbs.length) return;
     this._lean.sink.kick(-SURGE.dip * Math.sqrt(this.legReach));
     // Its feet are off the job from the first of it, however slow it is.
@@ -2887,13 +2921,20 @@ export class Animator {
         if (lunge > 1e-3) this._lunging(limb, node, i, lunge);
       });
     }
-    const out = glide * (1 - skid) * (1 - skate) * (1 - plant) * (1 - lunge);
+    const free = (1 - skid) * (1 - skate) * (1 - lunge);
+    const out = glide * free * (1 - plant);
+    const flee = this.flee * free * (1 - glide);
     if (out > 0.01) this._strideOut(s, out);
-    this._even(smoothstep(0.5, 1, Math.max(plant, skid, skate, lunge)) * (1 - glide * (1 - skid)));
+    else if (flee > 0.01) this._strideOut(s, flee, -1);
+    this._even(smoothstep(0.5, 1, Math.max(plant, skid, skate, lunge)) * (1 - glide * (1 - skid)) * (1 - flee));
   }
 
-  /** Both feet where STRIDE_OUT has them, by `much` of it. */
-  _strideOut(s, much) {
+  /**
+   * Both feet where STRIDE_OUT has them, by `much` of it. Driven backwards it
+   * is the same thing the other way round, `way` of minus one: sat back over
+   * one foot, and the other leg strung out along the floor it has just left.
+   */
+  _strideOut(s, much, way = 1) {
     this._floors(s);
     for (const limb of this.rig.limbs) {
       const { footAt, chain: [hip, knee] } = limb;
@@ -2904,7 +2945,7 @@ export class Animator {
       const up = lead ? 0 : STRIDE_OUT.toe * this.legReach;
       const low = Math.max(0.3 * limb.long, hip.pivot.y - footAt.y - this.crouched) - up;
       const behind = Math.sqrt(Math.max(0, (limb.long * STRIDE_OUT.long) ** 2 - low ** 2));
-      _t2.set(at.x - hip.pivot.x, at.z - footAt.z + (lead ? STRIDE_OUT.fore * limb.long : -behind));
+      _t2.set(at.x - hip.pivot.x, at.z - footAt.z + way * (lead ? STRIDE_OUT.fore * limb.long : -behind));
       this._stands(limb, at.y - low - footAt.y, _t2, { much, down: 1, hold: 1 });
     }
   }

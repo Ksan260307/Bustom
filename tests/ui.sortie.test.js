@@ -123,14 +123,20 @@ describe('the sortie screen', () => {
   });
 
   it('says a machine cannot fight before the run rather than during it', () => {
-    // A bare core: no weapon, no boost, no legs. All three warnings at once.
+    // A bare core: no weapon and no boost. Both warnings at once.
     const bare = new Assembly('BARE');
     bare.addCore();
     panel.pick(bare.toJSON(), 'preset');
     expect(panel.warnEl.classList.contains('hidden'), 'no warning for a bare core')
       .toBe(false);
-    expect(panel.warnEl.children.length, 'expected three things to be wrong')
-      .toBe(3);
+    expect(panel.warnEl.children.length, 'expected two things to be wrong')
+      .toBe(2);
+  });
+
+  it('does not take a machine on tracks for one that cannot move', () => {
+    // It has no legs, and gets about as well as anything that has.
+    panel.pick(PRESETS.panzer.build().toJSON(), 'preset');
+    expect(panel.warnEl.classList.contains('hidden')).toBe(true);
   });
 
   it('and says nothing about a machine that is fit to go', () => {

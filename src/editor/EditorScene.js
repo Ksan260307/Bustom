@@ -1458,7 +1458,7 @@ export class EditorScene {
       this.onConfirm('delete', {
         count: n,
         message: t('{0}個のパーツを削除します', [n]),
-        note: t('ぶら下がっているパーツも一緒に消えます。Ctrl+Z で戻せます。'),
+        note: t('付いているパーツも一緒に消えます。'),
         yes: t('削除する'),
         danger: true,
         accept: () => this.deleteSelected(),

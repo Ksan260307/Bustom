@@ -77,8 +77,8 @@ export const EDITOR2 = {
 
   // ---- size
   '寸法 — {0} ブロック': 'Size — {0} blocks',
-  'えらんだブロックの寸法はばらばらです。下のスライダーは全部を同じ寸法にします。':
-    'The selected blocks are different sizes. The sliders below make them all the same.',
+  '寸法がばらばらです。スライダーで全部同じになります。':
+    'These are different sizes. The sliders make them all the same.',
   'えらんだものを、それぞれの寸法のまま大きくします': 'Scales each one, keeping its own proportions',
   '最後にえらんだものの寸法に揃えます': 'Matches the size of the one selected last',
   '寸法を揃える': 'Match sizes',
@@ -99,9 +99,8 @@ export const EDITOR2 = {
   'クリックでつなぎ替え': 'Click to re-attach',
   可動側: 'Moving half',
   固定側: 'Fixed half',
-  'この関節から先なので、ボーンと一緒に振れます。': 'Past the joint, so it swings with the bone.',
-  'ボーンの手前半分なので動きません。中点より先へ動かすと可動側になります。':
-    'On the near half, so it does not move. Past the midpoint it joins the moving half.',
+  'ボーンと一緒に動きます。': 'Moves with the bone.',
+  '動きません。ボーンの先側に置くと動きます。': 'Does not move. Put it on the far half of the bone and it will.',
   'ボーンの根元へ': 'To the bone’s root',
   根元へ: 'To root',
   '関節の少し先へ': 'Just past the joint',
@@ -134,36 +133,14 @@ export const EDITOR2 = {
   '回るパーツ': 'What turns',
 
   // ---- the ring diagnostic. Fragments; see the note at the top.
-  '線の上にパーツがありません。よくある原因は4つ:':
-    'Nothing is standing on the line. Four usual causes:',
-  '① 円線の向きが違う（上のボタンで変える）': '① The ring faces the wrong way — change it above',
-  '② 円の': '② It sits ',
   中: 'inside',
-  'に置いてある（線の上に動かすか半径を合わせる）': ' the circle — move it onto the line, or match the radius',
-  '③ 線から': '③ It is ',
-  '軸の方向に離れている': 'off the line along the axis',
-  '（半径は合っていても、線の高さから外れていると乗りません）':
-    ' — the radius can be right and it still misses the line’s height',
-  '④ 回したいパーツが、プレートより先の': '④ What you want to turn hangs from a ',
-  '関節にぶら下がっている': 'joint beyond the plate',
-  '（関節から先は、その関節が動かすので巻き取りません）':
-    ' — past a joint, that joint moves it, so the ring does not',
-  'パーツを先に置いてからプレートを貼ると、': 'Place the parts first and then the plate, and',
-  '半径はそれに合わせて決まります': 'the radius is chosen to match them',
   '円線に触れているパーツが回ります。': 'Whatever touches the ring line turns.',
-  '円の中に置いただけ・線から高さがずれているものは回りません。':
-    'Sitting inside the circle, or off its height, is not touching it.',
-  '線の上に立っていれば、足元が触れているので、': 'Standing on the line means the foot of it touches,',
-  '高く伸びたパーツもまるごと一緒に回ります。': 'so a tall part comes round whole.',
-  '円線はガレージだけの表示です（左パネルで消せます）。':
-    'The ring line is drawn in the garage only — the left panel hides it.',
   '貼った面の向きが回転軸。': 'The face it is stuck to is the axis.',
   'ボーンに貼っても回りません。ブロックに貼ってください。':
     'It does nothing on a bone. Put it on a block.',
   'コアだけでは実行できません。他のパーツを選んでください。':
     'The core alone cannot do that — select another part as well.',
-  'コアは回せません（機体ごと回ってしまうため）。':
-    'Not on the core — that would turn the whole machine.',
+  'コアは回せません。': 'The core cannot turn.',
 
   // ---- sculpt read-out
   中身: 'Solid',
@@ -173,8 +150,7 @@ export const EDITOR2 = {
   '削除 (Del)': 'Delete (Del)',
   '特性': 'Trait',
   'コアの特性': 'Core trait',
-  'コアブロックは削除できません。前面 (+Z) が進行方向です。':
-    'The core block cannot be deleted. Its front (+Z) is the way the machine faces.',
+  'コアは削除できません。前は +Z です。': 'The core cannot be deleted. Front is +Z.',
 
   // ---- bone motion
   前へ: 'Forward',
@@ -215,8 +191,7 @@ export const EDITOR2 = {
   股関節: 'Hip',
   'レッグの根元。しっかり踏み出す': 'The leg’s root. Takes a full stride',
   しなり: 'Whip',
-  'ひと呼吸遅れて追従。先端側に付けるとムチのように動く':
-    'Follows a beat late — near the tip it whips',
+  '遅れて付いてくる。ムチのように動く': 'Follows late, like a whip',
   固定: 'Fixed',
   'まったく動かさない': 'Does not move at all',
   '曲がる側': 'Bends',
@@ -224,11 +199,9 @@ export const EDITOR2 = {
   '両側おなじ': 'Same both ways',
   '一つずつ決めた動き。押すと上書きします':
     'Set one joint at a time. Picking one of these writes over it',
-  '上半身を支える腰。ひねりも前のめりも機体が自分で決める':
-    'What a chest stands on. The machine does the turning and the leaning itself',
+  '上半身を支える腰': 'A waist, holding up the top half',
   '背骨': 'Spine',
-  '先に脚の付いた胴の継ぎ目。動物型の機体が走ると、ここでしなる':
-    'A join in the body with legs beyond it. An Animal bends here as it runs',
+  '胴の継ぎ目。走るとしなる': 'A joint in the back. Bends as it runs',
   '腰ひねり': 'Waist twist',
   翼: 'Wing',
   'ゆっくり羽ばたき、ブーストで開く': 'Beats slowly, and opens on the boost',
@@ -309,8 +282,7 @@ export const EDITOR2 = {
     'Throw the unsaved work away and start clean',
   '機体を組む画面':
     'The screen where a machine is built',
-  '腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る':
-    'Build one limb at a time; what you make goes to the parts shelf',
+  '部品だけを作って、パーツ庫に入れる': 'Build a part on its own, for the parts library',
   '組んだ機体をそのまま動かして確かめる':
     'Fly what you have built, as it is',
   '編集中の機体を上書き保存（Ctrl+S）':
@@ -327,8 +299,7 @@ export const EDITOR2 = {
     'Open a machine from a .json file',
   '機体をQRコードにして渡す、または受け取る':
     'Hand a machine over as a QR code, or take one',
-  '選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする':
-    'Put the selection on the parts shelf, to graft onto other machines',
+  '選んだパーツを、パーツ庫に入れる': 'Put what is selected in the parts library',
   '空のパーツから作りはじめる':
     'Start from an empty part',
   'パーツ編集をやめてガレージに戻る':

@@ -47,10 +47,10 @@ export const TEMPER = {
 
 /** What each one is called, and what it is for, in the order they are offered. */
 export const TEMPERS = [
-  { id: 'scout', label: '軽快', note: '軽い機体。手足がしなって、先のほうほど遅れて付いてくる' },
+  { id: 'scout', label: '軽快', note: '軽い機体。手足がしなる' },
   { id: 'soldier', label: '標準', note: '二足の人型。迷ったらこれ' },
-  { id: 'crawler', label: '低く這う', note: '多脚。歩幅が小さく、足が先に出る' },
-  { id: 'heavy', label: '重い', note: '大型。ゆっくり大きく、全体で一度に動く' },
+  { id: 'crawler', label: '低く這う', note: '多脚。歩幅が小さい' },
+  { id: 'heavy', label: '重い', note: '大型。ゆっくり大きく動く' },
   { id: 'siege', label: '巨大', note: '超大型。ほとんどしならない' },
 ];
 

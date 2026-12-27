@@ -55,7 +55,7 @@ export const QUALITY = {
   low: {
     label: '軽い', shadows: false, bloom: false, msaa: 0, pixelCap: 1,
     shadowMap: 512, detail: 45,
-    blurb: '影とにじみを切り、描画も等倍。遠くの機体は簡略に。古いノートPC向け',
+    blurb: '影とにじみなし。古いPC向け',
   },
   medium: {
     label: 'ふつう', shadows: true, bloom: true, msaa: 2, pixelCap: 1.5,

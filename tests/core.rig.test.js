@@ -75,6 +75,42 @@ describe('boost flares', () => {
     belly.rig.dispose();
   });
 
+  /** Which way each of a plate's lit flames goes, in the machine's axes. */
+  const flames = ({ rig, plate }, ...way) => {
+    rig.root.updateMatrixWorld(true);
+    rig.setBoostGlow(1, 0, new THREE.Vector3(...way).normalize());
+    rig.root.updateMatrixWorld(true);
+    return rig.nodes.get(plate.id).boostFlare.jets.filter((j) => j.visible)
+      .map((j) => new THREE.Vector3(0, 1, 0).applyQuaternion(j.getWorldQuaternion(new THREE.Quaternion())));
+  };
+
+  it('leans to where it has to go for the machine to go where it is going', () => {
+    const back = plated('boost', 5);          // -Z
+    const [ahead] = flames(back, 0, 0, -1);
+    expect(ahead.z, 'going forward it is straight out').toBeLessThan(-0.99);
+    for (const side of [1, -1]) {
+      const all = flames(back, side, 0, 0);
+      expect(all).toHaveLength(1);
+      expect(all[0].x * side, 'going across, out to the other side').toBeGreaterThan(0.7);
+    }
+    back.rig.dispose();
+  });
+
+  it('and goes round both sides when what is in its way is the machine', () => {
+    const back = plated('boost', 5);
+    const all = flames(back, 0, 0, 1);
+    expect(all, 'two of them').toHaveLength(2);
+    for (const f of all) expect(f.z, 'forward, which is what pushes it back').toBeGreaterThan(0.5);
+    expect(all[0].x * all[1].x, 'one a side').toBeLessThan(0);
+    expect(flames(back, 0, 0, -1), 'and one again after').toHaveLength(1);
+    back.rig.dispose();
+
+    const front = plated('boost', 4);         // +Z
+    expect(flames(front, 0, 0, 1), 'one on the front has nothing in its way').toHaveLength(1);
+    expect(flames(front, 0, 0, 1)[0].z).toBeGreaterThan(0.99);
+    front.rig.dispose();
+  });
+
   it('every fitted plate lights together', () => {
     const a = Assembly.createDefault();
     const one = a.addEquipOnFace(a.rootId, 5, 'boost');

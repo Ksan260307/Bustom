@@ -39,6 +39,8 @@ export class KineticFeedback {
     this.muted = false;
     /** 0..1, from the options screen. Multiplies FULL_GAIN. */
     this.gain = 1;
+    /** Not before this, for the next of those. See `mend`. */
+    this._mendAt = 0;
 
     /**
      * Told when something loud happens, so the music can get out of its way.
@@ -593,6 +595,19 @@ export class KineticFeedback {
     src.start();
     src.onended = () => { g.disconnect(); };
     return true;
+  }
+
+  /**
+   * A piece of hull going back on: struck glass, and higher the more there is
+   * of it. A handful of them is a run up to wherever it has got to.
+   */
+  mend(left = 1) {
+    if (!this.audible) return;
+    const t = this.ctx.currentTime;
+    // One to a frame is a rattle.
+    if (t < this._mendAt) return;
+    this._mendAt = t + 0.045;
+    this._ring({ gain: 0.1, freq: 760 + 620 * left, life: 0.34, slide: 1.06, partials: [1, 2, 3.01] });
   }
 
   /** A target was acquired, or lost. Two notes, one order or the other. */

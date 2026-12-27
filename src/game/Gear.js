@@ -306,7 +306,7 @@ export class Gear {
     const { does, since, robot } = this;
     if (n > 0) since.hurt = 0;
     if (this.plain) return n;
-    if (does.convert) robot.body.energy = Math.min(1, robot.body.energy + (n / Math.max(1, robot.maxHp)) * does.convert.share);
+    if (does.convert) robot.body.energy = Math.min(1, robot.body.energy + (n / Math.max(1, robot.frame)) * does.convert.share);
     if (does.thorns && by?.by && by.by !== robot && !by.echo && (by.range ?? NEVER) <= does.thorns.near) {
       this.owe('thorns', { t: by.by, n: n * does.thorns.share });
     }

@@ -119,13 +119,13 @@ add('move', 'starter', 'スターター', 'STARTER', 0.6, '動き出しと切り
   { gives: { spool: 1.5, ground: 0.94, air: 0.94 } });
 add('move', 'reverser', 'リバース', 'REVERSER', 0.5, '後ろへ下がるときの力が強くなる',
   { gives: { reverse: 1.7 } });
-add('move', 'stride', 'ロングストライド', 'STRIDE', 0.7, '走り続けるとどんどん乗ってくる。止まると元に戻る',
+add('move', 'stride', 'ロングストライド', 'STRIDE', 0.7, '走り続けるほど速くなる',
   { during: ['running', { ground: 1.28 }] });
-add('move', 'counterstep', 'カウンターブースト', 'COUNTER-JET', 0.5, '進む向きを逆へ切り返したときの噴射が強くなる',
+add('move', 'counterstep', 'カウンターブースト', 'COUNTER-JET', 0.5, '切り返すときの噴射が強くなる',
   { gives: { counter: 1.8 } });
 add('move', 'overboost', 'オーバーブースト', 'OVERBOOST', 0.8, 'ブーストの最高速度が上がる。その間は曲がりにくい',
   { gives: { boostCap: 1.22, boostCost: 1.15 }, during: ['boosting', { turn: 0.7 }] });
-add('move', 'chaser', 'チェイサー', 'CHASER', 0.6, 'ロックした相手が遠いあいだ速くなり、間合いを詰めやすい',
+add('move', 'chaser', 'チェイサー', 'CHASER', 0.6, 'ロックした敵が遠いあいだ速くなる',
   { during: ['chasing', { ground: 1.22, air: 1.22 }] });
 
 // ---------------------------------------------------------------- 飛ぶ・跳ぶ
@@ -163,15 +163,15 @@ add('guard', 'flankguard', 'サイドアーマー', 'SIDE-ARMOR', 0.9, '左右�
   { gives: { flank: 0.74 } });
 add('guard', 'blastguard', '対爆装甲', 'BLAST-ARMOR', 0.8, 'グレネードや地雷などの爆風に強くなる',
   { gives: { hurtBlast: 0.55 } });
-add('guard', 'edgeguard', '格闘装甲', 'CLOSE-ARMOR', 0.8, '9m以内から受ける攻撃に強くなる。剣や杭への備え',
+add('guard', 'edgeguard', '格闘装甲', 'CLOSE-ARMOR', 0.8, '剣や杭など、近くからの攻撃に強くなる',
   { gives: { hurtNear: 0.68 } });
 add('guard', 'beamcoat', 'ビームコート', 'BEAM-COAT', 0.7, 'ビームやレーザーなど、光の武器に強くなる',
   { gives: { hurtLight: 0.72 } });
 add('guard', 'bulkhead', '増加装甲', 'BULKHEAD', 2.0, '耐久が大きく上がる代わりに、動きが重くなる',
   { gives: { hull: 1.25, ground: 0.9, air: 0.9, dash: 0.92 } });
-add('guard', 'crust', '使い捨て装甲', 'CRUST', 1.2, '最初に受けるダメージを肩代わりして、はがれ落ちる',
+add('guard', 'crust', '使い捨て装甲', 'CRUST', 1.2, '最初のダメージを肩代わりして落ちる',
   { does: { crust: { share: 0.16 } } });
-add('guard', 'mender', '自動修復', 'REPAIR', 1.0, '6秒間攻撃を受けないと少しずつ直る。6割まで',
+add('guard', 'mender', '自動修復', 'REPAIR', 1.0, '攻撃を受けないと少しずつ直る',
   { does: { mend: { wait: 6, share: 0.015, upTo: 0.6 } } });
 add('guard', 'ballast', 'バラスト', 'BALLAST', 1.4, '吹き飛ばされにくくなる。ジャンプは低くなる',
   { gives: { shove: 0.5, jump: 0.85 } });
@@ -181,7 +181,7 @@ add('guard', 'bracer', '踏みとどまり', 'BRACER', 0.9, '地上で足を止�
   { during: ['still', { hurt: 0.76 }] });
 add('guard', 'laststand', 'ラストスタンド', 'LAST-STAND', 0.8, '耐久が残り少なくなると硬くなる',
   { during: ['low', { hurt: 0.66 }] });
-add('guard', 'autobarrier', '自動バリア', 'AUTO-BARRIER', 1.3, '10秒間攻撃を受けないと、薄いバリアが張られる',
+add('guard', 'autobarrier', '自動バリア', 'AUTO-BARRIER', 1.3, '攻撃を受けないと、薄いバリアが張られる',
   { does: { film: { wait: 10, hull: 45, seconds: 30 } } });
 add('guard', 'afterimage', '残像', 'AFTERIMAGE', 0.6, 'ダッシュした直後だけダメージが減る',
   { during: ['dashed', { hurt: 0.5 }] });
@@ -194,7 +194,7 @@ add('energy', 'aircharge', 'エアチャージ', 'AIR-CHARGE', 0.6, '空中で�
   { gives: { airCharge: 0.16 } });
 add('energy', 'ecoboost', 'エコブースト', 'ECO-BOOST', 0.5, 'ブーストに使うENが減る',
   { gives: { boostCost: 0.66 } });
-add('energy', 'reserve', 'リザーブ', 'RESERVE', 0.9, 'ENが空になると予備に切り替わる。14秒で使い直せる',
+add('energy', 'reserve', 'リザーブ', 'RESERVE', 0.9, 'ENが空になると予備に切り替わる',
   { does: { reserve: { share: 0.4, wait: 14 } } });
 add('energy', 'siphon', 'サイフォン', 'SIPHON', 0.6, '攻撃を当てるとENが戻る',
   { does: { siphon: { share: 0.0024 } } });
@@ -204,9 +204,9 @@ add('energy', 'solar', 'ソーラー', 'SOLAR', 0.4, '地上で止まってい�
   { during: ['still', { charge: 2 }] });
 add('energy', 'overclock', 'オーバークロック', 'OVERCLOCK', 0.8, 'ENが満タンのあいだ、速さも威力も上がる',
   { during: ['brim', { damage: 1.1, ground: 1.1, air: 1.1 }] });
-add('energy', 'regenbrake', '回生ブレーキ', 'REGEN-BRAKE', 0.5, 'ブーストを0.8秒以上使ってから止めると、ENが少し戻る',
+add('energy', 'regenbrake', '回生ブレーキ', 'REGEN-BRAKE', 0.5, 'ブーストを止めると、ENが少し戻る',
   { does: { brake: { after: 0.8, share: 0.12 } } });
-add('energy', 'bloodfuel', 'ライフバーナー', 'LIFE-BURNER', 0.6, 'ENが切れても、耐久を削ってブーストと飛行を続ける',
+add('energy', 'bloodfuel', 'ライフバーナー', 'LIFE-BURNER', 0.6, 'ENが切れても、耐久を削って飛び続ける',
   { does: { blood: { share: 0.035, least: 0.1 } } });
 
 // ---------------------------------------------------------------- 撃つ・斬る
@@ -245,48 +245,48 @@ add('attack', 'longedge', 'ロングエッジ', 'LONG-EDGE', 0.7, '剣などの�
   { gives: { edge: 1.28 } });
 add('attack', 'lastround', 'ラストラウンド', 'LAST-ROUND', 0.5, '弾倉の最後の1発だけ威力が上がる',
   { shot: ['last', 1.5] });
-add('attack', 'opener', 'オープニング', 'OPENER', 0.5, '3秒撃たずにいた後の、最初の1発だけ威力が上がる',
+add('attack', 'opener', 'オープニング', 'OPENER', 0.5, '3秒撃たずにいると、次の1発が強い',
   { shot: ['rested', 1.4] });
 
 // ---------------------------------------------------------------- きっかけ
 
-add('trigger', 'stomp', 'ヒップドロップ', 'STOMP', 1.2, '高い所から着地すると、まわりに衝撃波が広がる',
+add('trigger', 'stomp', 'ヒップドロップ', 'STOMP', 1.2, '高い所から降りると、衝撃波が出る',
   { does: { stomp: { over: 13, radius: 11, damage: 32 } } });
-add('trigger', 'dashbomb', 'ダッシュボム', 'DASH-BOMB', 0.9, 'ダッシュした場所に小さな爆弾を残す。3秒に1個',
+add('trigger', 'dashbomb', 'ダッシュボム', 'DASH-BOMB', 0.9, 'ダッシュした場所に爆弾を残す',
   { does: { drop: { wait: 3, delay: 0.55, radius: 6.5, damage: 26 } } });
-add('trigger', 'thorns', 'ソーン', 'THORNS', 0.8, '10m以内から攻撃されると、ダメージの一部をはね返す',
+add('trigger', 'thorns', 'ソーン', 'THORNS', 0.8, '近くから受けたダメージを、一部はね返す',
   { does: { thorns: { near: 10, share: 0.3 } } });
-add('trigger', 'pulse', 'パルス', 'PULSE', 0.9, 'よろけるほど攻撃されると、まわりを吹き飛ばす。8秒に1回',
+add('trigger', 'pulse', 'パルス', 'PULSE', 0.9, 'よろけると、まわりを吹き飛ばす',
   { does: { pulse: { wait: 8, radius: 15, damage: 12, heft: 7 } } });
-add('trigger', 'phoenix', 'フェニックス', 'PHOENIX', 1.5, '倒される一撃を1度だけ耐える。もとの耐久は下がる',
+add('trigger', 'phoenix', 'フェニックス', 'PHOENIX', 1.5, '倒される一撃を1度だけ耐える。耐久は下がる',
   { gives: { hull: 0.88 }, does: { phoenix: { left: 0.2 } } });
 add('trigger', 'berserk', 'バーサーク', 'BERSERK', 0.8, '耐久が残り少なくなると攻撃が激しくなる',
   { during: ['low', { damage: 1.2, rate: 1.15 }] });
-add('trigger', 'killrush', 'キルラッシュ', 'KILL-RUSH', 0.6, '敵を倒すと全武器の弾が戻り、6秒間速くなる',
+add('trigger', 'killrush', 'キルラッシュ', 'KILL-RUSH', 0.6, '敵を倒すと弾が戻り、速くなる',
   { during: ['killed', { ground: 1.25, air: 1.25 }], does: { rearm: { share: 1 } } });
 add('trigger', 'scavenger', 'スカベンジャー', 'SCAVENGER', 0.8, '敵を倒すと耐久が戻る',
   { does: { scavenge: { share: 0.14 } } });
-add('trigger', 'quickdraw', 'クイックドロー', 'QUICK-DRAW', 0.5, '武器を持ち替えた直後の1発だけ威力が上がる',
+add('trigger', 'quickdraw', 'クイックドロー', 'QUICK-DRAW', 0.5, '持ち替えた直後の1発が強い',
   { shot: ['drawn', 1.3] });
-add('trigger', 'justdodge', 'ジャストドッジ', 'JUST-DODGE', 0.6, '弾が目の前まで来てからダッシュすると、ENが戻り次の1発が強くなる',
+add('trigger', 'justdodge', 'ジャストドッジ', 'JUST-DODGE', 0.6, 'ぎりぎりで避けると、次の1発が強い',
   { shot: ['dodged', 1.35], does: { dodge: { near: 9, share: 0.3 } } });
 add('trigger', 'payback', 'ペイバック', 'PAYBACK', 0.6, '攻撃を受けた直後は、こちらの威力が上がる',
   { during: ['stung', { damage: 1.2 }] });
-add('trigger', 'streak', 'コンボメーター', 'STREAK', 0.6, '続けて当てるほど威力が上がる。2.5秒当てないと元に戻る',
+add('trigger', 'streak', 'コンボメーター', 'STREAK', 0.6, '続けて当てるほど威力が上がる',
   { does: { streak: { each: 0.025, most: 0.2, lasts: 2.5 } } });
 
 // ---------------------------------------------------------------- 動くしかけ
 
 /** Moves the block it is stuck to, and everything on that. As many as you like. */
 const moves = (drives, rpm) => ({ unique: false, spins: true, rpm, drives });
-add('motion', 'swing', 'スイング', 'SWING', 0.3, '貼りついたブロックを、振り子のように左右へ揺らす', moves('swing', 24));
-add('motion', 'piston', 'ピストン', 'PISTON', 0.3, '貼りついたブロックを、プレートの向きへ出し入れする', moves('piston', 40));
+add('motion', 'swing', 'スイング', 'SWING', 0.3, '貼りついたブロックを、左右に揺らす', moves('swing', 24));
+add('motion', 'piston', 'ピストン', 'PISTON', 0.3, '貼りついたブロックを、出し入れする', moves('piston', 40));
 add('motion', 'throb', '脈動', 'THROB', 0.3, '貼りついたブロックが、鼓動のようにふくらむ', moves('throb', 60));
 add('motion', 'bob', '浮き沈み', 'BOB', 0.3, '貼りついたブロックが、水に浮くように漂う', moves('bob', 12));
-add('motion', 'shiver', '振動', 'SHIVER', 0.3, '貼りついたブロックが、エンジンのように細かく震える', moves('shiver', 200));
-add('motion', 'ratchet', 'ラチェット', 'RATCHET', 0.3, '貼りついたブロックが、かちりと90度ずつ回る', moves('ratchet', 15));
-add('motion', 'hatch', 'ハッチ', 'HATCH', 0.3, 'ロックオンしているあいだ、貼りついたブロックが開く', moves('hatch', 60));
-add('motion', 'kickback', 'キックバック', 'KICKBACK', 0.3, '撃つたびに、貼りついたブロックが後ろへ下がって戻る', moves('kickback', 60));
+add('motion', 'shiver', '振動', 'SHIVER', 0.3, '貼りついたブロックが、細かく震える', moves('shiver', 200));
+add('motion', 'ratchet', 'ラチェット', 'RATCHET', 0.3, '貼りついたブロックが、90度ずつ回る', moves('ratchet', 15));
+add('motion', 'hatch', 'ハッチ', 'HATCH', 0.3, 'ロックオン中、貼りついたブロックが開く', moves('hatch', 60));
+add('motion', 'kickback', 'キックバック', 'KICKBACK', 0.3, '撃つたびに、貼りついたブロックが下がる', moves('kickback', 60));
 
 // ---------------------------------------------------------------- 光・かざり
 
@@ -296,7 +296,7 @@ add('light', 'beacon', 'ビーコン', 'BEACON', 0.1, 'ゆっくり点滅する�
 add('light', 'aura', 'オーラ', 'AURA', 0.2, '機体のまわりを光の輪が回る', shine('aura', 0x8cf5ff));
 add('light', 'streamer', 'トレイル', 'TRAIL', 0.1, '動いた跡に光の帯が残る', shine('trail', 0x7ab8ff));
 add('light', 'smoker', 'スモーク', 'SMOKE', 0.2, '煙を吐き続ける。ブースト中は勢いが増す', shine('smoke', 0xc8d0dc));
-add('light', 'crest', '足もとの紋章', 'CREST', 0.1, '着地やダッシュのたびに、足もとへ紋章が広がる', shine('crest', 0xffd35a));
+add('light', 'crest', '足もとの紋章', 'CREST', 0.1, '着地やダッシュで、足もとに紋章が出る', shine('crest', 0xffd35a));
 
 export const PLATES = rows;
 

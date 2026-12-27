@@ -29,7 +29,7 @@ import { Help } from './Help.js';
 import { partSketch } from './PartSketch.js';
 import { shapeIcon } from './ShapeIcon.js';
 import { Ask } from './Ask.js';
-import { Shelf } from './Shelf.js';
+import { Shelf, signs } from './Shelf.js';
 import {
   Catalogue, COUNTS, factsOf, plateIcon, recentPlates, rememberPlate, weaponOptions,
 } from './Catalogue.js';
@@ -1176,10 +1176,10 @@ export class EditorUI {
     h('div', { class: 'draftbox' },
       h('div', { class: 'drafthead' }, t('ようこそ')),
       h('div', { class: 'firstlist' },
-        h('p', {}, t('① 上の「プリセット」から機体を選ぶ。まずはそれで十分です')),
-        h('p', {}, t('② 左のツールでブロックを足し、ボーンで関節を作る')),
-        h('p', {}, t('③ 「装備プレート」で武器とブーストを貼る')),
-        h('p', {}, t('④ 右上の「TEST FIELD」で動かしてみる')),
+        h('p', {}, t('① 「プリセット」から機体を選ぶ')),
+        h('p', {}, t('② ブロックとボーンを足す')),
+        h('p', {}, t('③ 武器とブーストを貼る')),
+        h('p', {}, t('④ 「TEST FIELD」で動かす')),
       ),
       /*
        * And an actual answer to the hard part.
@@ -1189,9 +1189,9 @@ export class EditorUI {
        * presets were the answer and they said nothing about themselves,
        * so "pick one from the menu" meant opening them one at a time.
        *
-       * They carry a line each now, so three of them can be offered here
-       * with the reason to take one. Loading one is the same thing the
-       * preset menu does; what is new is knowing why.
+       * They say how they get about and what they are holding now, so three
+       * of them can be offered here with something to choose by. Loading one
+       * is the same thing the preset menu does.
        */
       h('div', { class: 'firstpicks' },
         h('div', { class: 'k' }, t('迷ったら、ここから')),
@@ -1200,9 +1200,8 @@ export class EditorUI {
           if (!p) return null;
           return h('button', {
             class: 'firstpick',
-            title: t(p.blurb),
             onClick: () => { this.app.loadPreset(id); this.foldFirstRun(); },
-          }, h('canvas', { width: 1, height: 1, 'data-of': id }), h('b', {}, t(p.label)), h('span', {}, t(p.blurb)));
+          }, h('canvas', { width: 1, height: 1, 'data-of': id }), h('b', {}, t(p.label)), signs(p));
         }),
       ),
       h('div', { class: 'row draftrow' },
@@ -1259,7 +1258,7 @@ export class EditorUI {
   }, '⋮');
 
   this.presetBtn = h('button', {
-    title: t('はじめから用意されている機体と、保存した機体を、写真で選ぶ'),
+    title: t('用意された機体と、保存した機体から選ぶ'),
     onClick: () => this.shelf.show(),
   }, t('プリセット'));
 
@@ -1274,7 +1273,7 @@ export class EditorUI {
     class: 'ghost notphone', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
   }, t('⌂ タイトル'));
   this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here notphone', onClick: () => app.setMode('edit') }, t('ガレージ'));
-  this.partBtn = h('button', { class: 'notphone', title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
+  this.partBtn = h('button', { class: 'notphone', title: t('部品だけを作って、パーツ庫に入れる'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
   this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') },
     '▶ TEST', h('span', { class: 'secondword' }, ' FIELD'));
 
@@ -1378,7 +1377,7 @@ export class EditorUI {
     this.partUndoBtn,
     this.partRedoBtn,
     h('div', { class: 'sep' }),
-    h('button', { title: t('いま作っているパーツをパーツ庫に入れて、どの機体にも置けるようにする'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
+    h('button', { title: t('いま作っているパーツを、パーツ庫に入れる'), class: 'primary', onClick: () => app.savePart(this.partNameInput.value) }, t('パーツ庫に保存')),
     h('button', { title: t('QRで共有 / 読み込み'), onClick: () => this.share.show() }, t('⧉ 共有')),
     h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
     h('div', { class: 'spacer' }),
@@ -1449,7 +1448,7 @@ export class EditorUI {
   this.pickGroup = collapsible(t('選ぶ'), h('div', { class: 'body' },
     row(
       btn(t('全選択'), null, () => app.editor.selectAll()),
-      btn(t('配下ごと'), t('選んだパーツの下にあるもの全部を足します（削除で消えるのと同じ範囲）'),
+      btn(t('配下ごと'), t('その先に付いているもの全部を足します'),
         () => app.editor.selectSubtree()),
       btn(t('同じ種類'), t('同じ形のブロック・同じ種類のプレートを全部足します'),
         () => app.editor.selectSimilar()),
@@ -1466,7 +1465,7 @@ export class EditorUI {
     ),
     h('h3', { class: 'inline' }, t('まとまりとして残す')),
     this.setRow,
-    row(btn(t('今の選択を残す'), t('選び出すのに手間のかかる組を、名前を付けて残します'),
+    row(btn(t('今の選択を残す'), t('この組み合わせに名前を付けて残します'),
       () => this.keepSelectionSet())),
   ));
 
@@ -1875,7 +1874,7 @@ export class EditorUI {
         h('div', { class: 'inspector-empty' },
           t('まだパーツがありません。'),
           h('br'), t('「パーツ編集」で作るか、選択中のパーツを下のボタンで登録できます。')),
-        h('button', { title: t('選んだパーツをパーツ庫に入れて、他の機体でも使えるようにする'),
+        h('button', { title: t('選んだパーツを、パーツ庫に入れる'),
           class: 'ghost wide', onClick: () => app.saveSelectionAsPart(),
         }, t('選択パーツを登録')),
       );
@@ -2406,7 +2405,7 @@ export class EditorUI {
       // the thing people actually mean next to it.
       if (blocks.length > 1 && new Set(blocks.map((b) => b.size.join())).size > 1) {
         rows.push(h('div', { class: 'note warn' },
-          t('えらんだブロックの寸法はばらばらです。下のスライダーは全部を同じ寸法にします。')));
+          t('寸法がばらばらです。スライダーで全部同じになります。')));
       }
       rows.push(h('div', { class: 'row tight' },
         h('button', {
@@ -2584,8 +2583,8 @@ export class EditorUI {
           h('span', { class: `v ${half === 'far' ? 'good' : 'warn'}` },
             half === 'far' ? t('可動側') : t('固定側'))));
         rows.push(h('div', { class: 'note' }, half === 'far'
-          ? t('この関節から先なので、ボーンと一緒に振れます。')
-          : t('ボーンの手前半分なので動きません。中点より先へ動かすと可動側になります。')));
+          ? t('ボーンと一緒に動きます。')
+          : t('動きません。ボーンの先側に置くと動きます。')));
         rows.push(h('div', { class: 'row tight' },
           h('button', { title: t('ボーンの根元へ'), onClick: () => app.editor.slideAlongBone(0) }, t('根元へ')),
           h('button', { title: t('関節の少し先へ'), onClick: () => app.editor.slideAlongBone(0.55) }, t('可動側へ')),
@@ -2600,7 +2599,7 @@ export class EditorUI {
 
     if (isCore) {
       rows.push(h('div', { class: 'inspector-empty', style: 'margin-top:6px' },
-        t('コアブロックは削除できません。前面 (+Z) が進行方向です。')));
+        t('コアは削除できません。前は +Z です。')));
     }
 
     return rows;
@@ -2768,24 +2767,11 @@ export class EditorUI {
         // what would fix it instead of just showing a 0.
         if (!riders) {
           rows.push(h('div', { class: 'inspector-empty warn' },
-            t('線の上にパーツがありません。よくある原因は4つ:'),
-            h('br'), t('① 円線の向きが違う（上のボタンで変える）'),
-            h('br'), t('② 円の'), h('b', {}, t('中')), t('に置いてある（線の上に動かすか半径を合わせる）'),
-            h('br'), t('③ 線から'), h('b', {}, t('軸の方向に離れている')),
-            t('（半径は合っていても、線の高さから外れていると乗りません）'),
-            h('br'), t('④ 回したいパーツが、プレートより先の'),
-            h('b', {}, t('関節にぶら下がっている')),
-            t('（関節から先は、その関節が動かすので巻き取りません）'),
-            h('br'), t('パーツを先に置いてからプレートを貼ると、'),
-            h('b', {}, t('半径はそれに合わせて決まります')), '。'));
+            t('線に触れているパーツがありません。'),
+            h('br'), t('線の向きか半径を変えるか、パーツを線の上へ動かしてください。')));
         }
 
-        rows.push(h('div', { class: 'note' },
-          t('円線に触れているパーツが回ります。'),
-          h('br'), t('円の中に置いただけ・線から高さがずれているものは回りません。'),
-          h('br'), t('線の上に立っていれば、足元が触れているので、'),
-          h('br'), t('高く伸びたパーツもまるごと一緒に回ります。'),
-          h('br'), t('円線はガレージだけの表示です（左パネルで消せます）。')));
+        rows.push(h('div', { class: 'note' }, t('円線に触れているパーツが回ります。')));
       } else {
         rows.push(h('div', { class: 'note' },
           t('貼った面の向きが回転軸。')));
@@ -2795,7 +2781,7 @@ export class EditorUI {
           t('ボーンに貼っても回りません。ブロックに貼ってください。')));
       } else if (part.parent === app.assembly.rootId) {
         rows.push(h('div', { class: 'inspector-empty warn' },
-          t('コアは回せません（機体ごと回ってしまうため）。')));
+          t('コアは回せません。')));
       }
     }
 
@@ -3136,7 +3122,7 @@ export class EditorUI {
     rows.push(h('div', { class: 'row tight' },
       recipe(t('肩'), t('アームの根元。脚と逆に、大きく振る'), { gain: TEMPER[app.editor.temper ?? TEMPER_DEFAULT].arm, lag: 0 }),
       recipe(t('股関節'), t('レッグの根元。しっかり踏み出す'), { gain: TEMPER[app.editor.temper ?? TEMPER_DEFAULT].hip, lag: 0 }),
-      recipe(t('しなり'), t('ひと呼吸遅れて追従。先端側に付けるとムチのように動く'), { gain: 0.8, lag: 0.12 }),
+      recipe(t('しなり'), t('遅れて付いてくる。ムチのように動く'), { gain: 0.8, lag: 0.12 }),
       recipe(t('固定'), t('まったく動かさない'), { gain: 0, lag: 0 }),
     ));
     // The travel is part of the joint, not a separate decision: a knee that
@@ -3261,10 +3247,10 @@ export class EditorUI {
       onClick: () => { set(motion); redraw(); },
     }, label);
     rows.push(h('div', { class: 'row tight' },
-      recipe(t('腰'), t('上半身を支える腰。ひねりも前のめりも機体が自分で決める'), {
+      recipe(t('腰'), t('上半身を支える腰'), {
         ...waistJoint().custom, offset: 0, offsetGain: 0, amp2: 0,
       }),
-      recipe(t('背骨'), t('先に脚の付いた胴の継ぎ目。動物型の機体が走ると、ここでしなる'), {
+      recipe(t('背骨'), t('胴の継ぎ目。走るとしなる'), {
         ...backJoint().custom, offset: 0, offsetGain: 0, amp2: 0,
       }),
       recipe(t('腰ひねり'), t('歩調に合わせてひねる'), {

@@ -657,6 +657,42 @@ describe('equipment on the body', () => {
     expect(bare.energy, 'and it costs nothing').toBeGreaterThan(0.9);
   });
 
+  /** Where a boost held that way has got to, and how fast it is going. */
+  const boosted = (x, z, seconds = 1.5, dash = false) => {
+    const b = makeBody(plated('boost', 'boost'));
+    const i = new SyntheticInput();
+    i.move.set(x, 0, z);
+    i.intensity = Math.hypot(x, z);
+    i.hold('boost', true);
+    if (dash) i.dash = { dir: V(x, 0, z), t: 0 };
+    run(b, i, seconds);
+    return b;
+  };
+
+  it('a boost pushes the way the stick is held', () => {
+    for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      // The push, in its own axes: one going sideways comes round as it goes.
+      const { spool, velocity } = boosted(x, z, 0.6).inertia;
+      expect(spool.x * x + spool.z * z, `held ${x},${z}`).toBeGreaterThan(0.7);
+      expect(Math.abs(spool.x * z) + Math.abs(spool.z * x), `and nowhere else, held ${x},${z}`).toBeLessThan(0.05);
+      expect(velocity.length()).toBeGreaterThan(20);
+    }
+  });
+
+  it('a dash backwards goes on going backwards', () => {
+    // It turned round an eighth of a second in, and flew at whatever it was
+    // getting away from.
+    for (const seconds of [0.1, 0.2, 0.4, 1, 2]) {
+      expect(boosted(0, -1, seconds, true).inertia.velocity.z, `${seconds}s in`).toBeLessThan(-12);
+    }
+  });
+
+  it('and with nothing held it is ahead', () => {
+    const v = boosted(0, 0).inertia.velocity;
+    expect(v.z).toBeGreaterThan(8);
+    expect(Math.abs(v.x)).toBeLessThan(0.5);
+  });
+
   it('a boost plate switches the thruster on', () => {
     const b = makeBody(plated('boost'));
     expect(b.canBoost).toBe(true);
@@ -1306,6 +1342,20 @@ describe('Robot', () => {
     i.intensity = 1;
     for (let k = 0; k < 120; k++) { robot.update(i, 1 / 60); i.endFrame(); }
     expect(robot.plume.material.opacity).toBeGreaterThan(0.05);
+  });
+
+  it('the exhaust goes out the other side from the way it is pushed', () => {
+    for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const robot = new Robot(PRESETS.biped.build(), testWorld());
+      const i = new SyntheticInput();
+      i.move.set(x, 0, z);
+      i.intensity = 1;
+      i.hold('boost', true);
+      for (let k = 0; k < 60; k++) { robot.update(i, 1 / 60); i.endFrame(); }
+      const out = V(0, 0, -1).applyQuaternion(robot.plume.quaternion);
+      expect(out.x * x + out.z * z, `pushed ${x},${z}`).toBeLessThan(-0.95);
+      expect(robot.plume.material.opacity, `and lit, pushed ${x},${z}`).toBeGreaterThan(0.1);
+    }
   });
 
   it('a dash lights nothing on the machine itself', () => {

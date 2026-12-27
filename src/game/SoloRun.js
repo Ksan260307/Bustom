@@ -18,6 +18,8 @@ import { Random } from '../core/Random.js';
 import { drawUpgrades, perksOf, tally } from './Upgrades.js';
 import { buildKey, kitted } from './Kits.js';
 import { OPPONENTS, REACH } from './Opponents.js';
+import { SOLO_BALANCE } from './SoloBalance.js';
+import { CRYSTAL } from './Crystals.js';
 
 export { OPPONENTS, REACH };
 
@@ -169,35 +171,35 @@ const OF_SIZE = (size) => OPPONENTS.filter((o) => o.size === size);
 export const DIFFICULTIES = {
   easy: {
     label: 'EASY',
-    blurb: '機体を試すため。数も少なく、強くなるのもゆっくり。',
+    blurb: '敵が少なく、ゆっくり強くなる',
     base: 0.72, ramp: 0.030, ceiling: 1.8,
     press: 0.65, lives: 5, score: 0.6,
     atOnce: 4, aceEvery: 7, sizeStep: -1,
   },
   normal: {
     label: 'NORMAL',
-    blurb: '基準。20ウェーブでちょうど手に負えなくなる。',
+    blurb: '標準',
     base: 1.00, ramp: 0.060, ceiling: 2.6,
     press: 1.00, lives: 3, score: 1.0,
     atOnce: 6, aceEvery: 5, sizeStep: 0,
   },
   hard: {
     label: 'HARD',
-    blurb: '最初から強く、数も多い。上がり方も速い。',
+    blurb: '最初から強く、数も多い',
     base: 1.25, ramp: 0.095, ceiling: 3.6,
     press: 1.20, lives: 3, score: 1.6,
     atOnce: 6, aceEvery: 4, sizeStep: 0,
   },
   superhard: {
     label: 'SUPER HARD',
-    blurb: '中盤で並の機体は保たない。大型機が早く出てくる。',
+    blurb: '大型機が早く出てくる',
     base: 1.55, ramp: 0.140, ceiling: 5.0,
     press: 1.40, lives: 2, score: 2.4,
     atOnce: 7, aceEvery: 4, sizeStep: 1,
   },
   hell: {
     label: 'HELL',
-    blurb: '残機1。最初から囲まれ、3ウェーブに1度は強化個体が出る。',
+    blurb: '最初から囲まれる',
     base: 1.90, ramp: 0.200, ceiling: 7.0,
     press: 1.60, lives: 1, score: 4.0,
     atOnce: 8, aceEvery: 3, sizeStep: 1,
@@ -430,6 +432,9 @@ export class SoloRun {
   /** The setting's own numbers. */
   get rules() { return getDifficulty(this.difficulty); }
 
+  /** And what is true of a run and of nothing else. See SoloBalance.js. */
+  get balance() { return SOLO_BALANCE[this.difficulty]; }
+
   /** How strong the opposition is right now. Shown to the player. */
   get power() { return powerAt(this.difficulty, Math.max(1, this.wave)); }
 
@@ -491,6 +496,8 @@ export class SoloRun {
     this.field.retireEnemies();
     // Everything the last run handed out goes back on the shelf.
     this.field.player?.setPerks?.(null);
+    this.field.player?.setStout?.(this.balance.hull);
+    this.field.crystals?.ready(this.seed, !!this.balance.crystals);
     // What took the machine apart LAST time is not part of this run.
     // `revive()` clears the blow list between lives and this is not on it,
     // so a second run in the same session showed the first one's damage
@@ -801,7 +808,20 @@ export class SoloRun {
     const p = this.field.player;
     const share = p?.perks?.salvage ?? 0;
     if (share > 0 && p.alive) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * share);
+    this._spill(robot);
     return this;
+  }
+
+  /** What there is to pick up out of one of them. See Crystals.js. */
+  _spill(robot) {
+    const { crystals } = this.balance;
+    if (!crystals) return;
+    const ace = robot.ace === true;
+    if (!ace && this.kills % crystals.every) return;
+    this.field.crystals?.scatter(
+      robot.position, ace ? crystals.ace : crystals.heals,
+      ace ? CRYSTAL.ace : CRYSTAL.pieces, robot.hitRadius,
+    );
   }
 
   // ---------------------------------------------------------- internals

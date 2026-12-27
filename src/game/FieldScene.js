@@ -8,6 +8,7 @@ import { Debris } from './Debris.js';
 import { Effects } from './Effects.js';
 import { Wake } from './Wake.js';
 import { Barriers } from './Barrier.js';
+import { Crystals } from './Crystals.js';
 import { CUTS } from '../anim/Poses.js';
 import { Tempo } from './Tempo.js';
 import { Hud } from './Hud.js';
@@ -311,6 +312,8 @@ export class FieldScene {
     /** Light off the thrusters and blades, laid down once a frame. */
     this.wake = new Wake(this.scene);
     this.barriers = new Barriers(this.scene);
+    /** What there is to pick up, in a run. */
+    this.crystals = new Crystals(this.scene, this.world);
     /** How fast the fight's clock is being let run. Read by App.frame. */
     this.tempo = new Tempo();
     /**
@@ -373,6 +376,7 @@ export class FieldScene {
     // Their heads stay with them on the shelf: without one, a practice
     // opponent is a statue the next time it is wanted.
     this.director = null;
+    this.crystals.ready();
     this.retireEnemies();
     this._toBuild.length = 0;
 
@@ -768,6 +772,7 @@ export class FieldScene {
     this.world.setArena(arenaId);
     // Each place gets its own exposure; see World.applyExposure.
     this.world.applyExposure(this.renderer, getArena(arenaId));
+    this.crystals.clear();
     // Cover, wrecks and rounds all belonged to the old place.
     this.projectiles.clear();
     this.debris.clear();
@@ -820,6 +825,9 @@ export class FieldScene {
       director.begin();
       return this;
     }
+    // What a run makes of a machine goes with the run. See SoloBalance.js.
+    this.player?.setStout(1);
+    this.crystals.ready();
     // Free play: the standing three, built once and then put back on their
     // feet. Building them again on every visit would leak a rig a time.
     if (!this.enemies.length) this._spawnEnemies();
@@ -1677,6 +1685,19 @@ export class FieldScene {
     }
   }
 
+  /** Crystals, on their way to whoever put down what they came out of. */
+  _pickUp(dt) {
+    if (!this.director) return;
+    const p = this.player;
+    const back = p.mend(this.crystals.update(dt, p, this.director.remaining === 0));
+    if (!(back > 0)) return;
+    this.feedback.mend?.(p.hp / p.maxHp);
+    this.hud.mended = 1;
+    this.effects.mark({
+      kind: 'ring', position: p.position, scale: (p.hitRadius ?? 1) * 1.5, color: 0x7dffae,
+    });
+  }
+
   /**
    * A wreck that takes its neighbours with it.
    *
@@ -1861,7 +1882,7 @@ export class FieldScene {
     for (const robot of this._machines()) {
       if (!robot.blows?.length) continue;
       for (const blow of robot.blows) {
-        const weight = clamp01(blow.damage / (robot.maxHp * 0.14));
+        const weight = clamp01(blow.damage / (robot.frame * 0.14));
         if (robot === this.player) {
           if (blow.from) this.hud.markHurt(blow.from, weight);
           if (this.director) this.director.tookHits = true;
@@ -2214,6 +2235,7 @@ export class FieldScene {
 
     this._checkDeaths();
     this.director?.update(dt);
+    this._pickUp(dt);
     this._buildAhead();
     this._updateRespawns(dt);
     this.debris.update(dt);
@@ -2471,6 +2493,7 @@ export class FieldScene {
       legs: p.stats.legs,
       weapons: p.weapons.readout(),
       mission: this.director?.readout ?? null,
+      crystals: this.director ? this.crystals.pool : null,
       /*
        * The practice range, with something to read.
        *

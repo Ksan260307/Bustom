@@ -23,6 +23,7 @@ const _flat = new THREE.Vector3();
 const _knock = new THREE.Vector3();
 const _wear = new THREE.Vector3();
 const _face = new THREE.Vector3();
+const _aft = new THREE.Vector3(0, 0, -1);
 
 /** How near a round has to land to count as hitting a joint, in metres. */
 const WEAR_REACH = 2.2;
@@ -241,6 +242,9 @@ export class Robot {
     // Durability follows the core and the machine's weight, then whatever
     // the plates add to it.
     this.maxHp = Math.round(this.stats.durability * (1 + (this.stats.hpBonus ?? 0)));
+    /** See `setToughness` and `setStout`. */
+    this.toughness = 1;
+    this.stout = 1;
     this.hp = this.maxHp;
     /** What its other plates do while a fight is going on, and what has been done to it. */
     this.gear = new Gear(this);
@@ -332,9 +336,10 @@ export class Robot {
     this.fxScale = k;
 
     const geo = new THREE.ConeGeometry(0.22 * k, 1.5 * k, 10, 1, true);
-    // Wide at the machine and coming to a point behind it, along -Z. It was
+    // Wide at the machine and coming to a point away from it, along -Z. It was
     // on backwards: every machine in the game that was moving had a pale
-    // megaphone sticking out of its back, open end last.
+    // megaphone sticking out of its back, open end last. `_updateFx` turns it
+    // round to whichever side of the machine the push is coming from.
     geo.translate(0, 0.75 * k, 0);
     geo.rotateX(-Math.PI / 2);
     const mat = burning(new THREE.MeshBasicMaterial({
@@ -342,6 +347,7 @@ export class Robot {
     }));
     const plume = new THREE.Mesh(geo, mat);
     plume.position.set(0, 0, -0.55 * k);
+    this._exhaust = new THREE.Vector3(0, 0, -1);
     plume.frustumCulled = false;
     this.rig.root.add(plume);
     this.plume = plume;
@@ -371,7 +377,7 @@ export class Robot {
       this.shock *= Math.exp(-dt / STAGGER.memory);
       if (this.shock < 1e-4) this.shock = 0;
       this.rocked = Math.min(this.rocked, Math.max(0,
-        (this.shock - this.maxHp * STAGGER.threshold) / (this.maxHp * STAGGER.span)));
+        (this.shock - this.frame * STAGGER.threshold) / (this.frame * STAGGER.span)));
     }
     if (this.lockTarget) {
       // keep the tracked handle pointing at live data
@@ -445,6 +451,7 @@ export class Robot {
       locked: b.locked ? 1 : 0,
       shooting: shooting ? 1 : 0,
       thrust: b.inertia.thrustOutput,
+      push: b.inertia.spool,
       jerk: b.inertia.jerkMag,
       stagger: b.stagger,
       staggerDir: b.staggerDir,
@@ -511,10 +518,30 @@ export class Robot {
     return push * (Math.sin(t * 31) * Math.sin(t * 17.3) > 0.15 ? 0.25 : 0.85);
   }
 
+  /**
+   * Which way out of the machine its exhaust goes: the other way from the way
+   * it is being pushed. Handed out as `_exhaust`, in the machine's own axes.
+   *
+   * @returns {boolean} whether that is a different engine from the last one.
+   */
+  _pointExhaust(dt) {
+    const { inertia, dashDir, dashFlash } = this.body;
+    _v.copy(inertia.spool).addScaledVector(dashDir, dashFlash ?? 0);
+    if (_v.lengthSq() < 0.01) return false;
+    _v.normalize().negate();
+    // Round to the other side is another engine lighting, not this one
+    // swinging through the middle of the machine to get there.
+    const other = _v.dot(this._exhaust) < 0.2;
+    if (other) this._exhaust.copy(_v);
+    else this._exhaust.lerp(_v, 1 - Math.exp(-14 * dt)).normalize();
+    return other;
+  }
+
   _updateFx(dt) {
+    const relit = this._pointExhaust(dt);
     // The boost flame belongs to the plates that produce it, not to the
     // machine's general exhaust.
-    this.rig.setBoostGlow(this.body.boostOutput ?? 0, Math.sin(this.body.time * 47) * 0.5 + 0.5);
+    this.rig.setBoostGlow(this.body.boostOutput ?? 0, Math.sin(this.body.time * 47) * 0.5 + 0.5, this._exhaust);
     this.rig.setPower(this._power(), this._flow += dt * (4 + (this.body.boostOutput ?? 0) * 14));
 
     if (this.hitFlash > 0) {
@@ -525,11 +552,18 @@ export class Robot {
     // two things just happened is the single most useful bit on the screen.
     this.rig.setHitFlash(this.hitFlash, this.isPlayer ? HIT_FLASH.mine : HIT_FLASH.theirs);
 
-    const out = this.body.inertia.thrustOutput;
-    const fwd = Math.max(0, this.body.inertia.spool.z);
-    const amt = clamp01(out * 0.6 + fwd * 0.9);
-    this.plume.material.opacity = damp(this.plume.material.opacity, amt * 0.42, 0.05, dt);
-    this.plume.scale.set(0.7 + amt * 0.4, 0.7 + amt * 0.4, 0.6 + amt * 1.4);
+    const { thrustOutput: out, spool } = this.body.inertia;
+    // Ahead it burns however slow it is going. Any other way it is a dash or
+    // a boost that does, and a side-step is a side-step.
+    const flat = Math.hypot(spool.x, spool.z);
+    const thrown = Math.max(this.body.dashFlash ?? 0, flat * (this.body.boostOutput ?? 0));
+    const amt = clamp01(out * 0.6 + Math.max(0, spool.z, thrown) * 0.9);
+    const { plume } = this;
+    if (relit) plume.material.opacity = 0;
+    plume.material.opacity = damp(plume.material.opacity, amt * 0.42, 0.05, dt);
+    plume.scale.set(0.7 + amt * 0.4, 0.7 + amt * 0.4, 0.6 + amt * 1.4);
+    plume.position.copy(this._exhaust).multiplyScalar(0.55 * this.fxScale);
+    plume.quaternion.setFromUnitVectors(_aft, this._exhaust);
   }
 
   /**
@@ -595,9 +629,37 @@ export class Robot {
 
   setToughness(scale = 1) {
     this.baseMaxHp = this.baseMaxHp ?? this.maxHp;
-    this.maxHp = Math.max(1, Math.round(this.baseMaxHp * scale));
+    this.toughness = scale;
+    this.maxHp = Math.max(1, Math.round(this.baseMaxHp * scale * this.stout));
     this.hp = Math.min(this.hp, this.maxHp);
     return this;
+  }
+
+  /**
+   * How many times over it can take what it was built to, and nothing else.
+   *
+   * Toughness makes a harder machine: more to get through, and more to rock.
+   * This is for one that has to last longer without being hit any less. Five
+   * times the hull by the other road is a machine nothing ever staggers, and a
+   * fight where being shot is a number going down.
+   */
+  setStout(times = 1) {
+    const left = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+    this.stout = Math.max(0.01, times);
+    this.setToughness(this.toughness);
+    this.hp = Math.min(this.maxHp, this.maxHp * left);
+    return this;
+  }
+
+  /** The hull a blow is felt against, however much of it there is behind. */
+  get frame() { return this.maxHp / this.stout; }
+
+  /** Give it back a share of its hull. Returns what that came to. */
+  mend(share) {
+    if (!this.alive || !(share > 0)) return 0;
+    const was = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * share);
+    return this.hp - was;
   }
 
   /**
@@ -620,7 +682,7 @@ export class Robot {
     // Remembered for one frame so a bone can flinch. Measured against this
     // machine's own hull, so a graze on a siege frame is a graze.
     if (n > 0 && this.maxHp > 0) {
-      this.hurtThisFrame = Math.max(this.hurtThisFrame, Math.min(1, (n / this.maxHp) * 6));
+      this.hurtThisFrame = Math.max(this.hurtThisFrame, Math.min(1, (n / this.frame) * 6));
     }
     // A raised barrier takes the hit first, and only what it cannot absorb
     // reaches the machine. It breaks when it runs out rather than lingering
@@ -646,7 +708,7 @@ export class Robot {
       // `glare` is for what lands ten times a second: a flash that never goes
       // out is a machine painted white, and the shape of it is gone.
       this.hitFlash + Math.max(
-        n >= 1 ? HIT_FLASH.least * (by?.glare ?? 1) : 0, (n * (by?.glare ?? 1)) / Math.max(1, this.maxHp * HIT_FLASH.share),
+        n >= 1 ? HIT_FLASH.least * (by?.glare ?? 1) : 0, (n * (by?.glare ?? 1)) / Math.max(1, this.frame * HIT_FLASH.share),
       ),
     );
     // Lit HERE, not on the next step's effects pass. Damage is resolved
@@ -761,7 +823,7 @@ export class Robot {
   _takeShock(n, from = null, along = null) {
     if (!(n > 0)) return 0;
     this.shock += n;
-    const gate = this.maxHp * STAGGER.threshold;
+    const gate = this.frame * STAGGER.threshold;
     if (this.shock < gate) return 0;
     // Measured in full staggers, and NOT clamped: past 1 the body turns the
     // surplus into lift and throws the machine instead of rocking it. A cap
@@ -771,7 +833,7 @@ export class Robot {
     // the moment it passed the gate, so the fourth of nine pellets went over
     // by a hair, was a twitch, and the other five started again from nothing:
     // a whole shotgun in the chest rocked a machine a twentieth of the way.
-    const all = (this.shock - gate) / (this.maxHp * STAGGER.span);
+    const all = (this.shock - gate) / (this.frame * STAGGER.span);
     const had = this.rocked;
     if (all - had < 0.01) return 0;
     this.rocked = all;
@@ -1158,7 +1220,8 @@ export class SimpleAI {
     if (this.style === 'flyer') {
       inp.hold('up', r.position.y < 16 || Math.sin(this.t * 0.6) > 0.2);
     } else if (this.style === 'rusher') {
-      inp.hold('boost', range > this.preferredRange * 1.4);
+      // To get there with. One that is backing off to reload does it on foot.
+      inp.hold('boost', range > this.preferredRange * 1.4 && drive > 0);
       if (Math.sin(this.t * 1.1) > 0.94) inp.press('up');
     } else if (Math.sin(this.t * 0.9 + this.phase) > 0.93) {
       inp.press('up');

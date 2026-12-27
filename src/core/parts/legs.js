@@ -170,7 +170,7 @@ export const LEGS = [
     wheel(5, (at) => f.span(q, at(0.1, 0.45), at(1.05, 0.45), [0.25, 0.25], S.BEVEL, C.white, 'SPOKE'));
     f.block(q, [0.66, 0, 0], [0.5, 0.25, 0.5], S.HEX, C.orange, 'CAP', [0, 0, 90]);
   }),
-  part('wheel-tracks', '履帯', '四つの転輪が回るキャタピラ', ON.SIDE, (f) => {
+  part('wheel-tracks', 'キャタピラ', '四つの車輪にベルトを巻いた、戦車の足まわり', ON.SIDE, (f) => {
     const p = f.root([0.25, 0.75, 1.5], S.BEVEL, C.dark, 'SPONSON');
     const base = f.block(p, [0.5, -0.45, 0], [0.75, 0.5, 2.5], S.BEVEL, C.dark, 'CHASSIS');
     f.block(base, [0.5, -0.02, 0], [0.75, 0.25, 3], S.BEVEL, C.black, 'TRACK');

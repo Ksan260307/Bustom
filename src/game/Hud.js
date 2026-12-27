@@ -203,6 +203,8 @@ export class Hud {
 
     this.lockProgress = 0;   // 0..1 acquisition animation
     this.lockPulse = 0;
+    /** 1 as a piece of hull goes back on, and down from there. */
+    this.mended = 0;
     this.visible = true;
     /** Where the corner dial was last drawn, or null before the first. */
     this.mapAt = null;
@@ -412,6 +414,7 @@ export class Hud {
       ? want : damp(this.lockProgress, want, s.lock ? 0.07 : 0.05, dt);
     this.lockPulse = (this.lockPulse + dt * 0.35) % 1;
     this.weaponFlash = Math.max(0, this.weaponFlash - dt);
+    this.mended = Math.max(0, this.mended - dt * 1.8);
 
     this._drawSpeedLines(s, ctx);
     this._drawCandidates(s, ctx);
@@ -548,6 +551,14 @@ export class Hud {
       place(x, z, at);
       const w = Math.max(2, r * 2 * scale);
       ctx.strokeRect(at[0] - w / 2, at[1] - w / 2, w, w);
+    }
+
+    // ---- what there is to pick up
+    ctx.fillStyle = GOOD;
+    for (const { left, at: lies } of s.crystals ?? []) {
+      if (left <= 0) continue;
+      place(lies.x, lies.z, at);
+      ctx.fillRect(at[0] - 1.2, at[1] - 1.2, 2.4, 2.4);
     }
 
     // ---- the machines
@@ -705,7 +716,9 @@ export class Hud {
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = left > 0.6 ? GOOD : left > 0.3 ? GOLD : HOT;
       ctx.font = type(700, 15);
-      ctx.fillText(`HULL ${Math.round(player.hp)} / ${player.maxHp}`, this.w / 2, y - 38);
+      // The figure the garage gives for it, whatever a run makes of that.
+      const full = Math.round(player.frame ?? player.maxHp);
+      ctx.fillText(`HULL ${Math.round(left * full)} / ${full}`, this.w / 2, y - 38);
     }
 
     offer.choices.forEach((c, i) => {
@@ -1598,7 +1611,9 @@ export class Hud {
     const p = s.player;
     if (p?.maxHp) {
       const left = clamp01(p.hp / p.maxHp);
-      gauge(ctx, ex + 3, ey - 4.5, 172, 2.5, left, left > 0.6 ? INK : left > 0.3 ? GOLD : HOT);
+      const back = this.mended;
+      gauge(ctx, ex + 3, ey - 4.5, 172, 2.5 + back * 2.5, left,
+        back > 0.05 ? GOOD : left > 0.6 ? INK : left > 0.3 ? GOLD : HOT);
     }
 
     // ---- right-hand diagnostics
