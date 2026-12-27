@@ -13,7 +13,10 @@ export const TOUCH = {
   次の敵: 'Next',
   ロック: 'Lock',
 
-  // ---- the workbench
+  // ---- the fight
+  解除: 'Release',
+
+  // ---- the garage
   道具: 'Tools',
   機体と色: 'Parts',
   まとめて選ぶ: 'Select several',
@@ -58,7 +61,7 @@ export const TOUCH = {
   // ---- help
   画面をさわって操作する: 'Playing by touch',
   左側をなぞる: 'Drag on the left',
-  '移動。指を置いた所がスティックの中心になります': 'Move. The stick centres where your thumb lands',
+  '移動。円の中心から見た指の向きへ進みます。円は動きません': 'Move the way your thumb is from the middle of the ring. The ring stays put',
   右側をなぞる: 'Drag on the right',
   '向きを変える。2本指でカメラだけを回し、広げると近づきます':
     'Turn. Two fingers turn only the camera; spread them to come closer',
@@ -68,9 +71,9 @@ export const TOUCH = {
     'Tap to dash the way the stick leans; hold to boost',
   '上昇 / 下降': 'Up / Down',
   '跳ぶ・飛ぶ、降りる': 'Jump or fly, and come down',
-  '近くの敵をロックオン。もう一度で外す': 'Lock the nearest enemy. Again to let go',
-  '次の武器に持ち替える。右上の武器の名前を直接さわっても選べます':
-    'Take the next weapon. Or touch its name at the top right',
+  '近くの敵をロックオン。押すたびに次の敵へ移り、長押しで外す': 'Lock the nearest enemy. Each press goes on to the next; hold to let go',
+  '次の武器に持ち替える。撃つボタンの絵と縁の色が、いまの武器と残弾です':
+    'Take the next weapon. The trigger shows which it is, and the rounds left round its edge',
   '速さの段階。計器の左の文字をさわると切り替わります':
     'The speed layer. Touch the letter by the gauges to change it',
 };

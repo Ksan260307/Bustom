@@ -390,7 +390,7 @@ export class ResultScreen {
         this.rowsEl,
         h('div', { class: 'resultbuttons' },
           h('button', { class: 'primary wide', onClick: () => this.app.startSolo() }, t('▶ もう一度')),
-          h('button', { class: 'wide', onClick: () => this.app.setMode('edit') }, t('機体を組む')),
+          h('button', { class: 'wide', onClick: () => this.app.setMode('edit') }, t('ガレージへ')),
           h('button', { class: 'wide', onClick: () => this.app.goTitle() }, t('← タイトルへ')),
         ),
       ),

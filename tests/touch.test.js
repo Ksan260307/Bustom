@@ -183,9 +183,16 @@ describe('what it is being played on', () => {
   });
 
   it('asked for bigger buttons, gives as big as there is room for', () => {
-    expect(buttonScale(1.4, { phone: true, tall: true, h: 932 })).toBe(1.4);
-    expect(buttonScale(1.4, { phone: true, tall: false, h: 375 })).toBeLessThan(1.1);
-    expect(buttonScale(1.4, { phone: true, tall: false, h: 320 })).toBe(1);
+    expect(buttonScale(1.4, { phone: true, tall: true, w: 430, h: 932 })).toBeGreaterThan(1.15);
+    // Two thumbs across: the wheel and the stick have the width to share.
+    expect(buttonScale(1, { phone: true, tall: true, w: 320, h: 568 })).toBeCloseTo(0.9, 1);
+    expect(buttonScale(1.4, { phone: true, tall: false, h: 375 })).toBeLessThan(1.2);
+    // And sideways on the shortest there is, under the last of five weapons
+    // and clear of the gauges, but never so small a thumb is on two of them.
+    expect(buttonScale(1.4, { phone: true, tall: false, w: 568, h: 320 })).toBeCloseTo(0.87, 2);
+    expect(buttonScale(1.4, { phone: true, tall: false, w: 480, h: 260 })).toBe(0.8);
+    const notch = { phone: true, tall: false, w: 700, h: 390 };
+    expect(buttonScale(1.4, { ...notch, safe: { l: 59 } })).toBeLessThan(buttonScale(1.4, notch));
     expect(buttonScale(0.8, { phone: true, tall: false, h: 320 })).toBe(0.8);
     expect(buttonScale(1.4, { phone: false, tall: false, h: 820 })).toBe(1.4);
   });
@@ -215,18 +222,98 @@ describe('the buttons', () => {
     };
     reader = new TouchReader();
     pad = new TouchPad(app, reader);
+    // Where the stylesheet puts it on this phone.
+    pad.ring.getBoundingClientRect = () => ({ left: 40, top: 240, width: 124, height: 124 });
     pad.setShown(true);
   });
   afterEach(() => { [globalThis.innerWidth, globalThis.innerHeight] = size; dom.restore(); });
 
   it('has everything a fight needs', () => {
-    expect(FAN.map((b) => b.id).sort())
-      .toEqual(['arm', 'dash', 'down', 'fire', 'lock', 'next', 'up']);
+    expect([...pad.buttons.keys()].sort()).toEqual(['arm', 'dash', 'down', 'fire', 'target', 'up']);
+  });
+
+  it('is one wheel: no two pieces of it share any of it', () => {
+    for (const a of FAN) {
+      expect(a.in, `${a.id} is clear of the trigger`).toBeGreaterThan(43);
+      for (const b of FAN) {
+        if (a === b) continue;
+        const beside = a.to <= b.from || b.to <= a.from;
+        const outside = a.out <= b.in || b.out <= a.in;
+        expect(beside || outside, `${a.id} and ${b.id}`).toBe(true);
+      }
+      // A thumb is 44 px wide wherever it comes down on it.
+      const mid = (a.in + a.out) / 2;
+      expect(((a.to - a.from) * Math.PI / 180) * mid, a.id).toBeGreaterThan(44);
+      expect(a.out - a.in, a.id).toBeGreaterThanOrEqual(43);
+    }
+  });
+
+  it('the ring stays where it is, wherever the thumb comes down', () => {
+    const at = () => [pad.ring.style.left, pad.ring.style.top, pad.ring.style.transform];
+    const was = at();
+    // Down on the right of it is already a push to the right.
+    ev('pointerdown', 1, 190, 302);
+    reader.poll(DT);
+    expect(reader.move.x).toBeCloseTo(1);
+    ev('pointermove', 1, 300, 302);
+    ev('pointermove', 1, 102, 190);
+    reader.poll(DT);
+    expect(reader.move.z, 'measured from the ring and not from the thumb').toBeCloseTo(1);
+    expect(at()).toEqual(was);
+    expect(pad.knob.style.transform, 'the knob never leaves it').toMatch(/^translate\(0px, -4\d\./);
+    ev('pointerup', 1, 102, 190);
+    expect(pad.knob.style.transform).toBe('');
+  });
+
+  it('one button for whoever is being aimed at, and it says which', () => {
+    const btn = pad.buttons.get('target');
+    const says = () => { pad.tick(DT); return btn.getAttribute('aria-label'); };
+    const press = () => {
+      ev('pointerdown', 5, 700, 250, 'target');
+      ev('pointerup', 5, 700, 250);
+      reader.poll(DT);
+      const got = ['lock', 'cycleTarget'].filter((a) => reader.wasPressed(a));
+      // A thumb is off the glass for a step before it is on it again.
+      reader.poll(DT);
+      return got;
+    };
+    expect(says()).toBe('ロック');
+    expect(press()).toEqual(['lock']);
+    app.field.lock = {};
+    expect(says(), 'nobody else to go to').toBe('解除');
+    expect(press()).toEqual(['lock']);
+    app.field.enemies.push({ alive: true });
+    expect(says()).toBe('次の敵');
+    expect(press()).toEqual(['cycleTarget']);
+    // Held down, it lets go of whoever it is.
+    ev('pointerdown', 5, 700, 250, 'target');
+    reader.poll(DT);
+    for (let i = 0; i < 40; i++) pad.tick(DT);
+    reader.poll(DT);
+    reader.poll(DT);
+    expect(reader.wasPressed('lock')).toBe(true);
+  });
+
+  it('the trigger wears what is in hand, and is only drawn when that changes', () => {
+    const hand = { type: 'blade', group: 'melee', label: 'BLADE', color: 0x60ffd0, back: false, left: 1 };
+    app.field.player = { weapons: { slots: [{}, {}], inHand: () => hand } };
+    const fire = pad.buttons.get('fire');
+    pad.tick(DT);
+    const drawn = fire.innerHTML;
+    expect(drawn).toContain('BLADE');
+    fire.innerHTML = 'untouched';
+    hand.left = 0.5;
+    pad.tick(DT);
+    expect(fire.innerHTML).toBe('untouched');
+    hand.type = 'beam'; hand.label = 'BEAM';
+    pad.tick(DT);
+    expect(fire.innerHTML).toContain('BEAM');
+    expect(pad.buttons.get('arm').classList.contains('off')).toBe(false);
   });
 
   it('left thumb walks, right thumb looks, at the same time', () => {
-    ev('pointerdown', 1, 100, 300);
-    ev('pointermove', 1, 100, 240);
+    ev('pointerdown', 1, 102, 302);
+    ev('pointermove', 1, 102, 240);
     ev('pointerdown', 2, 600, 150);
     ev('pointermove', 2, 640, 150);
     reader.poll(DT);

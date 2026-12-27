@@ -24,6 +24,9 @@ export class EnvironmentInterference {
     this.landingSpeed = 0;         // smoothed 0..1
     this.groundY = 0;
     this.contact = null;       // nearest non-ground contact
+    this._touch = {
+      normal: new THREE.Vector3(), penetration: 0, distance: 0, box: null,
+    };
     this.slideFactor = 0;      // 0..1, how much we are grazing a surface
     this.impactImpulse = 0;    // set on a hard hit, consumed by feedback
 
@@ -159,7 +162,13 @@ export class EnvironmentInterference {
         deepestPen = pen;
         if (d > 1e-4) _n.copy(position).sub(_closest).divideScalar(d);
         else _n.set(0, 1, 0);
-        deepest = { normal: _n.clone(), penetration: pen, distance: d, box };
+        // The same one written over. A machine sliding along a wall asked for
+        // two of these a substep, and there are four substeps and six machines.
+        deepest = this._touch;
+        deepest.normal.copy(_n);
+        deepest.penetration = pen;
+        deepest.distance = d;
+        deepest.box = box;
       }
     }
 

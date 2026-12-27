@@ -339,67 +339,91 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
 }
 :root[data-touch]:not([data-phone]) #touchpad { --k: calc(var(--tp, 1) * 1.22px); }
 
+/* One wheel round the trigger. Each piece of it is a button cut to its own
+   shape, so what is pressed is what is drawn; see ui/TouchPad.js, which
+   works the shapes out and gives them here as a box in units of --k. */
 .tpb {
   position: absolute;
-  right: calc(var(--sr) + (var(--x) - var(--d) / 2) * var(--k));
-  bottom: calc(max(var(--sb), 6px) + (var(--y) - var(--d) / 2) * var(--k));
-  width: calc(var(--d) * var(--k)); height: calc(var(--d) * var(--k));
-  min-height: 0 !important; padding: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  border-radius: 50%; border: 1.5px solid rgba(190, 255, 246, 0.5);
-  background: rgba(4, 16, 20, 0.42); color: #eafffb;
+  right: calc(var(--sr) + var(--x) * var(--k));
+  bottom: calc(max(var(--sb), 6px) + var(--lift, 0px) + var(--y) * var(--k));
+  width: calc(var(--w) * var(--k)); height: calc(var(--h) * var(--k));
+  min-width: 0 !important; min-height: 0 !important; padding: 0; border: 0; border-radius: 0;
+  display: block; background: none; box-shadow: none; color: #d8fff8;
   touch-action: none;
 }
-.tpb:hover { background: rgba(4, 16, 20, 0.42); }
-.tpb svg {
-  width: 42%; height: 42%; fill: none; stroke: currentColor;
-  stroke-width: 1.8; stroke-linecap: square; pointer-events: none;
+.tpb:hover, .tpb:active { background: none; border: 0; box-shadow: none; transform: none; }
+.tpb svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tpface { fill: rgba(3, 14, 19, 0.5); stroke: rgba(150, 236, 224, 0.34); stroke-width: 1; }
+.tprim { fill: none; stroke: #5ff0dc; stroke-width: 2.4; stroke-linecap: butt; opacity: 0.85; }
+.tpmark { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: miter; }
+.tpb text {
+  fill: currentColor; font-size: 9.5px; text-anchor: middle; letter-spacing: 0;
+  paint-order: stroke; stroke: rgba(0, 0, 0, 0.75); stroke-width: 2.4px; stroke-linejoin: round;
 }
-.tpb span { font-size: calc(9.5 * var(--k)); line-height: 1; letter-spacing: 0; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
-.tpb.down, .tpb.down:hover { background: rgba(95, 240, 220, 0.5); border-color: #fff; transform: scale(0.95); }
-.tpb-fire { border-color: rgba(255, 186, 120, 0.85); background: rgba(70, 30, 8, 0.45); }
-.tpb-fire:hover { background: rgba(70, 30, 8, 0.45); }
-.tpb-fire.down, .tpb-fire.down:hover { background: rgba(255, 160, 84, 0.6); }
-.tpb.lit { border-color: #ffd166; color: #ffd166; }
+/* What is asked for now and then stands back a little. */
+.tpb.far .tprim { stroke-width: 1.4; opacity: 0.5; }
+.tpb.far .tpface { fill: rgba(3, 14, 19, 0.38); stroke: rgba(150, 236, 224, 0.24); }
+.tpb.off { opacity: 0.35; }
+.tpb.lit { color: #ffd166; }
+.tpb.lit .tprim { stroke: #ffd166; opacity: 1; }
+.tpb.down { color: #fff; }
+.tpb.down .tpface { fill: rgba(95, 240, 220, 0.5); stroke: #fff; }
+.tpb.down .tprim { stroke: #fff; opacity: 1; }
+
+/* The trigger: the weapon's own colour, and what is left in it round the edge. */
+.tpb-fire { --wc: #ffba78; --wl: var(--wc); color: #fff; }
+/* A deep blue is a colour for a beam and not for a line a millimetre wide. */
+@supports (color: color-mix(in srgb, red 50%, blue)) { .tpb-fire { --wl: color-mix(in srgb, var(--wc) 66%, #fff); } }
+.tpb-fire .tpface { fill: rgba(22, 12, 6, 0.6); fill: color-mix(in srgb, var(--wc) 20%, rgba(4, 12, 16, 0.62)); stroke: var(--wl); stroke-width: 1.4; }
+.tpb-fire .tprim { stroke: var(--wl); stroke-width: 1.6; opacity: 0.8; }
+.tpb-fire text { font-weight: 600; }
+.tptrack { fill: none; stroke: rgba(0, 0, 0, 0.55); stroke-width: 4.5; }
+.tpammo {
+  fill: none; stroke: var(--wl); stroke-width: 3.6;
+  stroke-dasharray: calc(var(--ammo, 100) * 1px) 200px;
+}
+.tpb-fire.back .tpammo { stroke: #fff; opacity: 0.6; }
+.tpb-fire.back .tpmark { opacity: 0.4; }
+.tpb-fire.down .tpface { fill: var(--wc); fill: color-mix(in srgb, var(--wc) 66%, transparent); stroke: #fff; }
+
 .tpb-pause {
   top: max(6px, var(--st)); left: max(8px, var(--sl)); right: auto; bottom: auto;
-  width: 44px; height: 44px; border-radius: 4px; border-width: 1px;
+  width: 44px; height: 44px; background: rgba(3, 14, 19, 0.45);
+  clip-path: polygon(0 0, 100% 0, 100% 74%, 74% 100%, 0 100%);
 }
+.tpb-pause:hover { background: rgba(3, 14, 19, 0.45); }
+.tpb-pause svg { width: 26px; height: 26px; margin: 9px; }
 
+/* On a phone held upright the bottom edge is the home bar's and the palm's. */
+:root[data-tall] #touchpad { --lift: 70px; }
+
+/* The stick. The ring stays where it is; only the knob goes anywhere. */
 .tpring {
-  position: absolute; width: 0; height: 0;
-  left: calc(max(var(--sl), 10px) + 92 * var(--k)); bottom: calc(max(var(--sb), 10px) + 88 * var(--k));
-  pointer-events: none; opacity: 0.55;
-}
-.tpring::before {
-  content: ''; position: absolute; left: calc(-62 * var(--k)); top: calc(-62 * var(--k));
-  width: calc(124 * var(--k)); height: calc(124 * var(--k)); border-radius: 50%;
-  border: 1.5px solid rgba(190, 255, 246, 0.6); background: rgba(4, 16, 20, 0.3);
-}
-:root[data-tall] .tpb:not(.tpb-pause) {
-  --w: var(--td, var(--d));
-  right: calc(var(--sr) + (var(--tx, var(--x)) - var(--w) / 2) * var(--k));
-  bottom: calc(max(var(--sb), 6px) + 70px + (var(--ty, var(--y)) - var(--w) / 2) * var(--k));
-  width: calc(var(--w) * var(--k)); height: calc(var(--w) * var(--k));
+  position: absolute; --r: 62;
+  width: calc(2 * var(--r) * var(--k)); height: calc(2 * var(--r) * var(--k));
+  left: calc(max(var(--sl), 10px) + 30 * var(--k)); bottom: calc(max(var(--sb), 10px) + 26 * var(--k));
+  pointer-events: none;
 }
 :root[data-tall] .tpring {
-  left: calc(max(var(--sl), 10px) + 64 * var(--k)); bottom: calc(max(var(--sb), 6px) + 70px + 72 * var(--k));
+  --r: 52;
+  left: calc(max(var(--sl), 10px) + 12 * var(--k)); bottom: calc(max(var(--sb), 6px) + var(--lift) + 20 * var(--k));
 }
-:root[data-tall] .tpring::before {
-  left: calc(-52 * var(--k)); top: calc(-52 * var(--k));
-  width: calc(104 * var(--k)); height: calc(104 * var(--k));
+.tpdial, .tpdial svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tpdead { fill: none; stroke: rgba(150, 236, 224, 0.28); stroke-width: 1; stroke-dasharray: 3 5; }
+.tpring .tpface { fill: rgba(3, 14, 19, 0.36); stroke: rgba(150, 236, 224, 0.5); stroke-width: 1.4; }
+.tpring .tprim { stroke-width: 2; opacity: 0.6; }
+.tplean {
+  fill: none; stroke: #5ff0dc; stroke-width: 4; opacity: var(--lean, 0);
+  transform: rotate(var(--way, 0rad)); transform-origin: 0 0;
 }
-.tpring.held { opacity: 0.95; }
 .tpknob {
-  position: absolute; left: calc(-27 * var(--k)); top: calc(-27 * var(--k));
-  width: calc(54 * var(--k)); height: calc(54 * var(--k)); border-radius: 50%;
-  background: rgba(190, 255, 246, 0.35); border: 1.5px solid rgba(234, 255, 251, 0.8);
+  position: absolute; left: 50%; top: 50%;
+  width: calc(46 * var(--k)); height: calc(46 * var(--k));
+  margin: calc(-23 * var(--k)) 0 0 calc(-23 * var(--k)); border-radius: 50%;
+  background: radial-gradient(circle, rgba(95, 240, 220, 0.5) 0 22%, rgba(3, 14, 19, 0.55) 24% 100%);
+  border: 1.5px solid rgba(190, 255, 246, 0.8);
 }
-.tpring > span {
-  position: absolute; left: -40px; width: 80px; top: calc(42 * var(--k)); text-align: center;
-  font-size: calc(9.5 * var(--k)); color: #eafffb; text-shadow: 0 0 4px #000, 0 0 2px #000;
-}
-.tpring.held > span { display: none; }
+.tpring.held .tpknob { border-color: #fff; box-shadow: 0 0 10px rgba(95, 240, 220, 0.6); }
 .tptip {
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
   bottom: calc(max(var(--sb), 6px) + 92px); pointer-events: none;
@@ -407,13 +431,13 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
   transition: opacity 0.4s;
 }
 .tptip.spent { opacity: 0; }
-:root[data-tall] .tptip { bottom: calc(max(var(--sb), 6px) + 80px + 226 * var(--k)); }
+:root[data-tall] .tptip { bottom: calc(max(var(--sb), 6px) + 80px + 232 * var(--k)); }
 #touchpad.choosing .tptip { display: none; }
 #touchpad.bare > :not(.tpb-pause) { display: none; }
 
 .threelines { display: grid; gap: 4px; width: 18px; }
 .threelines i { height: 2px; background: currentColor; }
-#touchpad.choosing :is(.tpb-lock, .tpb-next, .tpb-arm) { display: none; }
+#touchpad.choosing :is(.tpb-target, .tpb-arm) { display: none; }
 :root[data-phone] #touchpad.choosing :is(.tpb-up, .tpb-down) { display: none; }
 
 /* The narrowest there is. */

@@ -2931,6 +2931,24 @@ const CHECKS = [
     const stuck = !document.getElementById('pause').classList.contains('hidden');
     return { ok: paused && !stuck, note: 'shown ' + paused + ', stuck after title ' + stuck };
   })()`],
+
+  ['the rubbish is taken out under the pause menu, and not in the fight', `(() => {
+    const a = window.__blostom;
+    const { sweeper } = a;
+    a.setMode('field');
+    a.resumeField();
+    const run = (seconds) => { for (let t = 0; t < seconds; t += 0.05) sweeper.tick(0.05, a._lull()); };
+    run(40);
+    const before = sweeper.done.major;
+    run(40);
+    const fighting = sweeper.done.major - before;
+    a.pauseField();
+    run(1);
+    const paused = sweeper.done.major - before;
+    a.resumeField();
+    a.goTitle();
+    return { ok: fighting === 0 && paused === 1, note: fighting + ' in a fight, ' + paused + ' paused' };
+  })()`],
 ];
 
 /**

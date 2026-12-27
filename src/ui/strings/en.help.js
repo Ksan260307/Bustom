@@ -25,7 +25,6 @@ export const HELP = {
   '閉じる': 'Close',
   'F1 または ？ で開閉 / Esc で閉じる': 'F1 or ？ opens and closes ・ Esc closes',
   はじめに: 'Start here',
-  編集画面: 'Workbench',
   装備: 'Equipment',
   操作: 'Controls',
   'ソロプレイ': 'Solo',
@@ -278,7 +277,7 @@ export const HELP = {
   'それ以外は「しまう角度」に戻ります。': 'and otherwise returns to the stowed one.',
   '切り替えた瞬間だけ動くので、今どれを持っているかが姿勢で分かります。':
     'It moves only at the switch, so the pose tells you what is in hand.',
-  '編集画面で動かして確かめる': 'Trying it on the bench',
+  'ガレージで動かして確かめる': 'Trying it in the garage',
   'カスタムボーンかウェポンボーンを選ぶと、': 'Select a custom or weapon bone and ',
   ' が出ます。走らせる・撃つ・武器を持たせる、を手で流せます。':
     ' appears. Run it, fire it, hand it a weapon — by hand.',
@@ -306,8 +305,8 @@ export const HELP = {
   'サークルは「線に触れているもの」を回す': 'A ring turns whatever touches its line',
   '回したいパーツを先に置いてから貼れば、半径は自動で合います。':
     'Place what you want turned first and the radius matches it on its own.',
-  '向き・回転方向・半径は「選んだパーツ」で変えられます。円線は編集画面だけの表示です。':
-    'Facing, direction and radius are under “Selected part”. The line is drawn on the bench only.',
+  '向き・回転方向・半径は「選んだパーツ」で変えられます。円線はガレージだけの表示です。':
+    'Facing, direction and radius are under “Selected part”. The line is drawn in the garage only.',
   '回る': 'Turns',
   '円線に触れているパーツ（別のブロックに付いていても構いません）':
     'Anything touching the ring line — it can hang from a different block',
@@ -326,8 +325,8 @@ export const HELP = {
   '武器': 'Weapons',
   '装備した武器はサブウエポンのように切り替えて撃ちます':
     'Fitted weapons are switched between and fired one at a time',
-  '一時停止（そのまま編集画面やタイトルへ戻れます）':
-    'Pause — the workbench and the title are reachable from there',
+  '一時停止（そのままガレージやタイトルへ戻れます）':
+    'Pause — the garage and the title are reachable from there',
   '戦う場所': 'Where you fight',
   'テストフィールドでは、上部バーか一時停止画面から場所を選べます。':
     'In the test field the arena is chosen from the top bar or the pause screen.',
@@ -419,7 +418,7 @@ export const HELP = {
   'ベストスコアはタイトル画面に残ります': 'Your best score stays on the title screen',
 
   '持ち込む機体': 'What you take in',
-  '編集画面で組んだ機体がそのまま出ます。': 'Whatever you built on the bench, exactly as it is.',
+  'ガレージで組んだ機体がそのまま出ます。': 'Whatever you built in the garage, exactly as it is.',
   '武器を積んでいないと素の機関砲だけ': 'With no weapons fitted you get the bare autocannon',
   'になるので、出撃前に装備プレートを確認してください。':
     ', so check your plates before you go.',
@@ -451,8 +450,8 @@ export const HELP = {
   'パーツ編集で開き、自分用のパーツとして保存できる': 'Open it on the part bench and save one of your own',
   '置いたあとは普通のブロックやボーンです。ばらばらにして使っても構いません。':
     'Once on, it is ordinary blocks and bones. Take it apart if you like.',
-  '編集画面の「武器一覧」「装備一覧」からも、種類や言葉で探せます。':
-    'The Weapons and Plates lists on the bench can be searched by kind or by word.',
+  'ガレージの「武器一覧」「装備一覧」からも、種類や言葉で探せます。':
+    'The Weapons and Plates lists in the garage can be searched by kind or by word.',
 
   // ---- what an opponent has on
   '敵の装備': 'What they carry',

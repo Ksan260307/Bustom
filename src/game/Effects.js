@@ -351,7 +351,7 @@ export class Effects {
   _makeRing() {
     const mat = this._own(new THREE.MeshBasicMaterial({
       color: DUST_COLOR, map: this.ringTex, transparent: true, opacity: 0,
-      depthWrite: false, side: THREE.DoubleSide,
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     }));
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.visible = false;
@@ -878,7 +878,7 @@ export class Effects {
    * on top of something possible.
    */
   track(machines) {
-    for (const [robot, mesh] of [...this.shadows]) {
+    for (const [robot, mesh] of this.shadows) {
       if (robot.alive && machines.includes(robot)) continue;
       mesh.visible = false;
       mesh.material.opacity = 0;

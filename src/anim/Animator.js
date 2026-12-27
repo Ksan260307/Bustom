@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../zmf/math.js';
 import { reachAlong } from '../core/Assembly.js';
 import { seatSocket } from '../core/Rig.js';
-import { carries, isBack, isWaist } from '../core/Temper.js';
+import { carries, isArmed, isBack, isWaist } from '../core/Temper.js';
 import { chase, Sprung } from './Spring.js';
 import {
   aloftAt, BEAST, dutyAt, jarAt, paceAt, standsLikeABeast, tuckAt, turnAt, weightAt,
@@ -160,6 +160,19 @@ const MEET = { from: 0.4, by: 0.13, sit: 0.012, most: 0.2 };
 
 /** Carried forward, how much further it lies down into it than it ran. */
 const GLIDE = { lean: 0.16 };
+/**
+ * Carried forward on two legs: where the feet are on the floor, not what the
+ * joints are doing over it.
+ *
+ * It was drawn in angles, off a body that was itself lying down into it, so
+ * the further something leaned the further back its front shin went: the four
+ * quickest machines there are went along flat out on one knee. So the front
+ * foot is put down where a foot would go, `fore` of a leg ahead of its hip,
+ * and the other one is strung out behind at `long` of its length. `low` is how
+ * much of the leg the hips come down by, and `belly` how much of the room
+ * there is under the machine.
+ */
+const STRIDE_OUT = { low: 0.27, belly: 0.6, fore: 0.27, long: 0.955, toe: 0.05 };
 /** How much of its lean a machine that is carried level gives up. */
 const PRONE = 0.6;
 /**
@@ -171,8 +184,16 @@ const PRONE = 0.6;
  * nodding, and a tank slid along its rails. A dash is the same effort for all
  * of them. This is a knock rather than a pose, so what weighs more goes over
  * further and is longer about coming back.
+ *
+ * Going forward on two legs it was a knock of three degrees on a machine with
+ * its feet together, and before that had come to anything it was stopping. So
+ * for `held` of a second it is thrown `over` this far, in radians, and is not
+ * stopping. Anything that goes along level sits back on its tail instead, by
+ * `squat` times the knock, as whatever has its engines behind it does. And
+ * what is on wheels keeps them on the floor: `wheels` of it, and no further
+ * over than `edge`.
  */
-const SURGE = { lean: 2.6, dip: 1.5 };
+const SURGE = { lean: 2.6, dip: 1.5, held: 0.2, over: 0.34, squat: 1.9, three: 5, wheels: 0.4, edge: 0.1 };
 /**
  * How far down a leg may let the body, carried along the floor: out of the
  * length of the leg, and out of how much room there is under the belly.
@@ -410,6 +431,8 @@ const STREAM = { lean: 0.42, tip: 0.24, fore: 36, across: 15, knee: 13 };
 const PLOD = { from: [0.45, 0.85], freq: 0.62, sink: 2.4, rock: 2 };
 /** How far an animal's head goes up and down with its front feet, in radians. */
 const NOD = 0.16;
+/** How much of the way toward where it is going a turret looks, of what a head does. */
+const TURRET = 0.2;
 /** And how far it rocks from one side's feet to the other's, in degrees. */
 const ROCK = { roll: 1.5, pitch: 0.8 };
 /** Arms on a body with more than two legs under it: how much of a stride they take. */
@@ -770,6 +793,10 @@ export class Animator {
     /** How far round into the way it is going it has turned, in radians. */
     this.veer = 0;
     this._floorQ = new THREE.Quaternion();
+    /** Seconds left of being thrown forward by a dash. See SURGE. */
+    this._flungT = 0;
+    /** How far down on its legs it goes to be carried. See STRIDE_OUT. */
+    this.crouched = 0;
     /** The joints in its back, which are the ones with legs beyond them. */
     this.backs = [];
     /** The sine of the widest its hips swing. */
@@ -881,6 +908,7 @@ export class Animator {
     this.cut = 0;
     this.bodyTwist = 0;
     this.veer = 0;
+    this._flungT = 0;
     this.trot = 0;
     this.gallop = 0;
     for (const k in this.gaits) this.gaits[k] = 0;
@@ -1112,6 +1140,11 @@ export class Animator {
       && Math.abs(limb.soleAt.x - hip.x) < LEAP.under * (limb.reach ?? 1);
     /** How much of a crouch this leg takes. See `_belly`. */
     limb.give = 1;
+    limb.backs = [];
+    /** Where it ends, for a leg being told where to put it, and how far that can be. */
+    limb.footAt = chain.find((n) => n.ankle)?.pivot ?? limb.soleAt;
+    limb.long = chain.reduce((n, at, i) => (at.ankle ? n
+      : n + at.pivot.distanceTo(chain[i + 1]?.pivot ?? limb.soleAt)), 0);
   }
 
   /**
@@ -1125,6 +1158,8 @@ export class Animator {
     /** Whether anything on it is a wheel, which is another way to touch the floor. */
     this.wheels = (rig.customBones ?? []).some((n) => n.part.custom?.source === 'roll');
     this.strideWaist = this.spines.some((n) => n.part.custom?.source === 'stride');
+    /** Nothing under it at all: whatever hangs off it hangs, in the air or not. */
+    this.hangs = !rig.limbs.length && !this.wheels;
 
     for (const node of rig.joints) {
       node.over = [];
@@ -1154,6 +1189,11 @@ export class Animator {
       n.mind ??= n.over.find((o) => o.part.boneType === 'face').mind;
     }
     this.minds = necks.length;
+    // One with a gun in it is a turret, whatever it is shaped like.
+    this.turrets = new Set((rig.faceBones ?? [])
+      .filter((n) => isArmed(rig.assembly, n.part)).map((n) => n.mind));
+    /** Something to turn under its own guns: a hull, and what stands on it. */
+    this.hull = this.wheels && !rig.limbs.length && (this.turrets.size > 0 || this.spines.length > 0);
 
     // A tail of six links is one tail. Each of them thrown as far as a wing
     // is came to six times as far at the end of it, and it stood up on end.
@@ -1414,6 +1454,7 @@ export class Animator {
     this._cutting(s, dt);
     this._surge(s);
     pitch = this._burn(s, pitch);
+    if (this._flungT > 0) pitch = Math.max(pitch, SURGE.over * (1 - PRONE * this.prone));
     if (s.jolt?.lengthSq() > 1e-6) this._jolted(s);
     let drop = 0;
     // ---- flinch: rocked away from the blow, and snappier than a lean.
@@ -1426,7 +1467,8 @@ export class Animator {
     // Skating sideways, the feet are held back and the top carries on: the
     // machine tips the way it is being taken, further than a strafe ever
     // does. Same sign as the strafe lean, just more of it.
-    if (this.slide > 1e-3) {
+    const rolls = this.wheels && !this.rig.limbs.length;
+    if (this.slide > 1e-3 && !rolls) {
       const share = gait === 'multileg' ? Math.min(1, this.legReach / (6 * this.stands.x)) * 0.4 : 1;
       roll -= SLIDE.lean * this.slide * this.slideDir * share;
     }
@@ -1468,6 +1510,12 @@ export class Animator {
       const most = lerp(TIP.upright, TIP.level, this.level);
       pitch = lerp(pitch, clamp(nose + pitch, -most, most) - nose, air);
     }
+    // Four wheels are four wheels. Up on its edge, three hundred tonnes of it
+    // was falling over every time it dodged.
+    if (rolls) {
+      const edge = lerp(SURGE.edge, 2, air);
+      roll = clamp(roll, -edge, edge);
+    }
     // Thrown off its feet, it goes right over.
     const sprawl = clamp01(s.downed ?? 0);
     const lean = this._lean;
@@ -1487,7 +1535,7 @@ export class Animator {
       quick = 32;
       damped = 0.8;
     }
-    quick = lerp(quick, 34, Math.max(this.skid, this.lunge, this.meet * 0.4));
+    quick = lerp(quick, 34, Math.max(this.skid, this.lunge, this.meet * 0.4, this._flungT > 0 ? 1 : 0));
     // Sprung, so a machine that stops does not stop all at once.
     this.bodyLean.set(lean.x.to(pitch, quick, damped, dt), lean.y.to(roll, quick, damped, dt));
     if (beast) {
@@ -1509,7 +1557,7 @@ export class Animator {
     // going is not how the machine does.
     let sideOn = localVel.x;
     let headOn = localVel.z;
-    if (beast) {
+    if (beast || this.hull) {
       this._veers(planar, weight, floating ? 0 : s.grounded, dt);
       const cos = Math.cos(this.veer);
       const sin = Math.sin(this.veer);
@@ -1631,7 +1679,7 @@ export class Animator {
     const glideWant = Math.max(this._past ? 1 : 0, along(headOn)) * s.grounded;
     this.glide = damp(
       this.glide, glideWant,
-      glideWant > this.glide ? RUN.riseHalfLife : RUN.fallHalfLife, dt,
+      this._flungT > 0 ? 0.012 : glideWant > this.glide ? RUN.riseHalfLife : RUN.fallHalfLife, dt,
     );
 
     this._sway(dt);
@@ -1772,6 +1820,7 @@ export class Animator {
   _flow(s, dt) {
     const { x, y, z } = this.localVel;
     const { flow, air } = this;
+    const hung = this.hangs ? 1 : air;
     const full = Math.max(7, (s.dashSpeed ?? 30) * 0.5);
     const v = Math.hypot(x, y, z);
     const e = this.effort;
@@ -1799,7 +1848,7 @@ export class Animator {
     let top = 1e-6;
     for (const k in want) top = Math.max(top, want[k] * (1 + 0.3 * flow[k]));
     for (const k in want) {
-      const to = want[k] * air * smoothstep(0.45, 0.95, want[k] * (1 + 0.3 * flow[k]) / top);
+      const to = want[k] * hung * smoothstep(0.45, 0.95, want[k] * (1 + 0.3 * flow[k]) / top);
       flow[k] = damp(flow[k], to, to > flow[k] ? 0.03 : 0.05, dt);
     }
     for (const k in want) flow[k] *= 1 - this.meet;
@@ -1817,7 +1866,7 @@ export class Animator {
     this._easing = dt > 0 ? damp(this._easing, (this._wasThrust - thrust) / dt, 0.02, dt) : 0;
     this._wasThrust = thrust;
     const letGo = Math.max(1 - smoothstep(0.1, 0.5, thrust), smoothstep(0.8, 2, this._easing));
-    const skid = this.rig.limbs.length === 2
+    const skid = this.rig.limbs.length === 2 && !(this._flungT > 0)
       ? smoothstep(0.5, 1.1, this._bleed / Math.max(3, v)) * letGo * smoothstep(3, 6, v)
         * (1 - air) * smoothstep(0.5, 0.85, z / Math.max(1, v)) : 0;
     this.skid = damp(this.skid, skid, skid > this.skid ? SKID.on : SKID.off, dt);
@@ -1826,7 +1875,7 @@ export class Animator {
     flow.skate = Math.max(this.glide, this.slide * 0.7) * (1 - air) * (1 - this.skid);
     if (Math.abs(x) > 1.5) this.sideWay = Math.sign(x);
     mixPoses(this.pose, flow, this.sideWay);
-    this.loose = clamp01(Math.max(air, this.slide, this.glide, this.brace, this.skid));
+    this.loose = clamp01(Math.max(hung, this.slide, this.glide, this.brace, this.skid));
     // And hovering, none of them held still: a slow roll of the weight from
     // one side to the other, each part a little after the one above it. Going
     // anywhere, it is HELD. There was a shiver in every joint here as well,
@@ -1916,6 +1965,7 @@ export class Animator {
   _surge(s) {
     const n = s.dashes ?? 0;
     const now = n > this.dashed;
+    this._flungT = Math.max(0, this._flungT - s.dt);
     if (this.stats.fighter) return;
     this.dashed = n;
     if (!now) return;
@@ -1923,8 +1973,15 @@ export class Animator {
     // On six legs, by as much as it can tip without picking half of them up.
     const many = this.rig.limbs.length > 2 && this.air < 0.5;
     const share = (half) => (many ? Math.min(1, (STREAM.tip * this.legReach) / Math.max(0.5, half)) * 0.6 : 1);
-    this._lean.x.kick(SURGE.lean * z * share(this.stands.y));
-    this._lean.y.kick(-SURGE.lean * x * share(this.stands.x));
+    // Three legs stand under a thing rather than along it: that one is thrown
+    // forward like anything upright, and there is no far foot to go over on.
+    const three = this.rig.limbs.length === 3;
+    const sits = this.hull ? this.air < 0.5 : this.level > 0.9 && !three;
+    this._lean.x.kick(SURGE.lean * z * share(this.stands.y)
+      * (sits ? -SURGE.squat : three && this.air < 0.5 ? SURGE.three : 1));
+    this._lean.y.kick(-SURGE.lean * x * share(this.stands.x)
+      * (this.wheels && this.air < 0.5 && !this.rig.limbs.length ? SURGE.wheels : 1));
+    if (this.air < 0.5 && this.stats.gait === 'walk' && z > 0.5) this._flungT = SURGE.held;
     if (this.air > 0.5 || !this.rig.limbs.length) return;
     this._lean.sink.kick(-SURGE.dip * Math.sqrt(this.legReach));
     // Its feet are off the job from the first of it, however slow it is.
@@ -2433,7 +2490,9 @@ export class Animator {
   /** How much of the low, carried pose these legs have room for. See CROUCH. */
   _crouches() {
     const { limbs } = this.rig;
-    const most = Math.max(0.1, Math.min(CROUCH.leg * this.legReach, CROUCH.belly * this._belly()));
+    const room = this._belly();
+    const most = Math.max(0.1, Math.min(CROUCH.leg * this.legReach, CROUCH.belly * room));
+    this.crouched = Math.max(0.05, Math.min(STRIDE_OUT.low * this.legReach, STRIDE_OUT.belly * room));
     const { pose } = this;
     const { air } = this;
     this.pose = POSES.skate;
@@ -2828,7 +2887,26 @@ export class Animator {
         if (lunge > 1e-3) this._lunging(limb, node, i, lunge);
       });
     }
+    const out = glide * (1 - skid) * (1 - skate) * (1 - plant) * (1 - lunge);
+    if (out > 0.01) this._strideOut(s, out);
     this._even(smoothstep(0.5, 1, Math.max(plant, skid, skate, lunge)) * (1 - glide * (1 - skid)));
+  }
+
+  /** Both feet where STRIDE_OUT has them, by `much` of it. */
+  _strideOut(s, much) {
+    this._floors(s);
+    for (const limb of this.rig.limbs) {
+      const { footAt, chain: [hip, knee] } = limb;
+      if (!knee || knee.ankle) continue;
+      const lead = limb.root.side > 0;
+      // The hip as it is now, and how far over the floor it is to be.
+      const at = _v.copy(hip.pivot).applyQuaternion(this._floorQ);
+      const up = lead ? 0 : STRIDE_OUT.toe * this.legReach;
+      const low = Math.max(0.3 * limb.long, hip.pivot.y - footAt.y - this.crouched) - up;
+      const behind = Math.sqrt(Math.max(0, (limb.long * STRIDE_OUT.long) ** 2 - low ** 2));
+      _t2.set(at.x - hip.pivot.x, at.z - footAt.z + (lead ? STRIDE_OUT.fore * limb.long : -behind));
+      this._stands(limb, at.y - low - footAt.y, _t2, { much, down: 1, hold: 1 });
+    }
   }
 
   /** One joint of a leg going in under a cut. The poses are in Poses.js. */
@@ -3000,6 +3078,15 @@ export class Animator {
     this.veer = damp(this.veer, to, lerp(...half, weight), dt);
   }
 
+  /** How the body lies on the floor, whichever way round it is facing. */
+  _floors(s) {
+    this._floorQ.copy(this.carriage);
+    if (!s.bodyQ) return;
+    const nose = _dir.copy(BODY_Z).applyQuaternion(s.bodyQ);
+    this._floorQ.premultiply(s.bodyQ)
+      .premultiply(_tq.setFromAxisAngle(BODY_Y, -this.yaw - Math.atan2(nose.x, nose.z)));
+  }
+
   /**
    * One foot of an animal, at the height it ought to be off the floor its leg
    * was drawn on: folded up to it, or stretched down to it.
@@ -3148,13 +3235,7 @@ export class Animator {
     gaits.floor = clamp(floor, 0, this.folds);
 
     if (this.backs.length) this._arch(s, dt, carried);
-    // How the body lies on the floor, whichever way round it is facing.
-    this._floorQ.copy(this.carriage);
-    if (s.bodyQ) {
-      const nose = _dir.copy(BODY_Z).applyQuaternion(s.bodyQ);
-      this._floorQ.premultiply(s.bodyQ)
-        .premultiply(_tq.setFromAxisAngle(BODY_Y, -this.yaw - Math.atan2(nose.x, nose.z)));
-    }
+    this._floors(s);
 
     const passes = this.inLine
       ? smoothstep(0.75, 1.3, Math.min(perStep * duty * 4, this.stepMax) / this.nextTo) : 0;
@@ -3436,7 +3517,7 @@ export class Animator {
    */
   _trunk(s, dt) {
     const { pose, flow } = this;
-    const up = Math.max(this.air, flow.skate, this.slide * 0.8, this.skid);
+    const up = Math.max(this.hangs ? 1 : this.air, flow.skate, this.slide * 0.8, this.skid);
     const g = clamp01(this.gaitFreq / 2.2) * (1 - this.loose) * (1 - 0.75 * this.turning);
     const beat = this.gaitPhase * TAU;
     const idle = (1 - clamp01(this.gaitFreq * 2.2)) * (1 - up);
@@ -3464,6 +3545,8 @@ export class Animator {
     // middle of a machine that ought to be one line.
     pitch -= this.push.z * 9;
     roll += this.push.x * 6;
+    // On a hull that has turned into the way it is going, it has not.
+    if (this.hull) yaw -= this.veer / DEG;
     // Turning where it stands, the chest goes first and the feet come after.
     yaw += clamp(this.spin.y * 2, -8, 8) * (1 + 1.2 * this.turning);
     pitch += this.load * 22;
@@ -3508,7 +3591,7 @@ export class Animator {
     // Six legs going at a scuttle under it is not something to pump an arm to:
     // a lance went up over its own machine's head four times a second.
     // Nor is going round on the spot, however quickly it is stepping.
-    const drive = clamp01(this.gaitFreq / 2.6) * (1 - this.loose)
+    const drive = (this.rig.limbs.length ? clamp01(this.gaitFreq / 2.6) : 0) * (1 - this.loose)
       * (this.stats.gait === 'multileg' ? RIDER : 1) * (1 - 0.88 * this.turning);
     const swingAmp = lerp(4, 47, drive);
     /**
@@ -3578,7 +3661,9 @@ export class Animator {
       } else pitch -= swap * 48;
 
       // Off them, or being carried.
-      pitch = lerp(pitch, depth === 0 ? pose.arm[k] : -pose.elbow[k] / depth, up) + breath;
+      // An elbow shuts forward. What has no elbow streams out behind it.
+      const shut = node.jointed ? -1 : lerp(0.5, -1, this.calm);
+      pitch = lerp(pitch, depth === 0 ? pose.arm[k] : (shut * pose.elbow[k]) / depth, up) + breath;
       out = lerp(out, depth === 0 ? pose.armOut[k] : 0, up);
 
       // An elbow folds the one way it folds, wherever the machine is going.
@@ -3654,6 +3739,9 @@ export class Animator {
     const travel = _v.copy(this.localVel);
     travel.y *= 0.3;
     const speed = travel.length();
+    // Only round: giving ground took most of the ahead out of it, and then any
+    // little thing left over had a turret looking at the sky.
+    travel.z = Math.max(0, travel.z);
     // Ahead, by default, and part of the way round toward where it is going.
     const ahead = _push.set(0, 0, 1);
     if (speed > 1.1) ahead.addScaledVector(travel, 0.8 / speed);
@@ -3662,6 +3750,9 @@ export class Animator {
     const looks = this._looks;
     for (let i = 0; i < this.minds; i++) {
       const look = (looks[i] ??= new THREE.Vector3()).copy(ahead);
+      // A gun is not curious. It stays level and in front, whatever is under
+      // it is doing: a tank went up with its barrel pointing at the moon.
+      if (this.turrets.has(i)) look.set(ahead.x * TURRET, 0, 1);
       // Nothing doing: it looks about, now and then, and holds each look.
       if (bored > 0.01) {
         const at = this.time * (0.42 + i * 0.07) + i * 0.37;
@@ -3780,7 +3871,8 @@ export class Animator {
       node.turns = 0;
     }
     // On the bench there is a speed and no machine going at it.
-    const v = s.velocity ? this.localVel : _push.set(0, 0, s.planarSpeed ?? 0);
+    const v = _push.set(0, 0, s.planarSpeed ?? 0);
+    if (s.velocity) v.copy(this.localVel).applyAxisAngle(BODY_Y, -this.veer);
     const along = _dir.crossVectors(node.axle, BODY_Y).dot(v) / (TAU * node.rim);
     // Off the floor there is nothing to turn it, and nothing to stop it.
     const down = !s.velocity || (s.grounded ?? 1) > 0.5;
@@ -4253,7 +4345,8 @@ export class Animator {
       // Nothing to stand on: the toe hangs.
       _q2.setFromAxisAngle(node.axisStride, 30 * DEG);
       // Unless it is standing on it to stop.
-      _q.slerp(_q2, Math.max(this.air, this.loose * 0.4 * (1 - Math.max(this.skid, this.brace))));
+      _q.slerp(_q2, Math.max(this.air, this.loose * 0.4
+        * (1 - Math.max(this.skid, this.brace, limb.root.side > 0 ? this.glide : 0))));
     }
     _q2.identity().slerp(_q, clamp01(Animator.gainOf(node)));
     chase(pose, node.vel, _q2, 46, 1, dt);

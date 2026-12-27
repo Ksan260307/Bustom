@@ -20,6 +20,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const light = (own, color, opacity) => {
   const mat = burning(new THREE.MeshBasicMaterial({
     color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    forceSinglePass: true,
   }));
   own.materials.push(mat);
   return mat;

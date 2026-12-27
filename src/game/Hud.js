@@ -654,7 +654,7 @@ export class Hud {
     const stack = n * gap > this.w;
     // Higher up under two thumbs, and clear of what they are resting on.
     const y = stack ? Math.max(this.h * 0.3, this._edge('t') + 196)
-      : this.h * (this.glass.touch ? 0.45 : 0.62);
+      : this.h * (this.glass.touch ? 0.42 : 0.62);
     return { y, stack, gap };
   }
 

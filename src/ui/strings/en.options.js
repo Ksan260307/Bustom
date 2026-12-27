@@ -77,8 +77,8 @@ export const OPTIONS = {
   '問題が起きました': 'Something went wrong',
   'ゲームは動き続けているかもしれませんが、何かが失敗しました。':
     'The game may still be running, but something failed.',
-  '作業中の内容は自動保存されています。次に編集画面を開いたときに復元できます。':
-    'Your work is saved automatically. It can be restored next time you open the workbench.',
+  '作業中の内容は自動保存されています。次にガレージを開いたときに復元できます。':
+    'Your work is saved automatically. It can be restored next time you open the garage.',
   '保存していない変更はありません。': 'There are no unsaved changes.',
   '内容をコピー': 'Copy the details',
   '再起動': 'Restart',

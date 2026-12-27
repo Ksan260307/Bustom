@@ -99,7 +99,7 @@ export const ACTION_GROUPS = [
   },
   { label: 'カメラ', actions: ['camera'] },
   { label: 'システム', actions: ['layerA', 'layerB', 'layerC', 'reset'] },
-  { label: '編集画面のツール', actions: TOOL_ACTIONS },
+  { label: 'ガレージのツール', actions: TOOL_ACTIONS },
 ];
 
 export const ACTION_LABEL = {

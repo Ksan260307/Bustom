@@ -1037,9 +1037,9 @@ export class EditorUI {
         // Nor this, mid-run: the editor rebuilds the machine the run is
         // being fought with, and there is no coming back to the wave you
         // left. Leaving is what タイトルへ is for.
-        this.pauseEditBtn = h('button', { title: t('戦闘をやめて機体の編集に戻る'),
+        this.pauseEditBtn = h('button', { title: t('戦闘をやめてガレージに戻る'),
           class: 'wide', onClick: () => app.setMode('edit'),
-        }, t('← 編集画面に戻る')),
+        }, t('← ガレージに戻る')),
         h('button', { title: t('タイトル画面に戻る'), class: 'wide', onClick: () => app.goTitle() }, t('⌂ タイトルへ')),
       ),
     );
@@ -1273,7 +1273,7 @@ export class EditorUI {
   this.titleBtn = h('button', {
     class: 'ghost notphone', title: t('タイトル画面に戻ります'), onClick: () => app.goTitle(),
   }, t('⌂ タイトル'));
-  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here notphone', onClick: () => app.setMode('edit') }, 'EDIT');
+  this.editBtn = h('button', { title: t('機体を組む画面'), class: 'active here notphone', onClick: () => app.setMode('edit') }, t('ガレージ'));
   this.partBtn = h('button', { class: 'notphone', title: t('腕や脚などの部品を単体で作る画面。作ったものはパーツ庫に入る'), onClick: () => app.openPartEditor() }, t('パーツ編集'));
   this.testBtn = h('button', { title: t('組んだ機体をそのまま動かして確かめる'), class: 'primary', onClick: () => app.setMode('field') },
     '▶ TEST', h('span', { class: 'secondword' }, ' FIELD'));
@@ -1383,7 +1383,7 @@ export class EditorUI {
     h('button', { title: t('空のパーツから作りはじめる'), onClick: () => app.newPart() }, t('新規')),
     h('div', { class: 'spacer' }),
     h('span', { class: 'note nottouch', style: 'margin:0' }, t('「パーツ庫」から呼び出せます')),
-    h('button', { title: t('パーツ編集をやめて機体の編集に戻る'), onClick: () => app.setMode('edit') }, t('← メイン編集')),
+    h('button', { title: t('パーツ編集をやめてガレージに戻る'), onClick: () => app.setMode('edit') }, t('← ガレージに戻る')),
   );
 
     return this;
@@ -1895,7 +1895,7 @@ export class EditorUI {
           // and the row said nothing either way.
           item.builtin ? h('div', { class: 'libtag' }, t('最初から入っているパーツ')) : null,
           h('div', { class: 'row tight' },
-            h('button', { title: t('メイン編集に置く'), onClick: () => app.placePart(item.id) }, t('配置')),
+            h('button', { title: t('機体に置く'), onClick: () => app.placePart(item.id) }, t('配置')),
             h('button', { title: t('パーツ編集で開く'), onClick: () => app.openPartEditor(item.id) }, t('編集')),
             h('button', {
               class: 'danger', title: t('パーツ庫から削除'), onClick: () => app.deletePart(item.id),
@@ -2785,7 +2785,7 @@ export class EditorUI {
           h('br'), t('円の中に置いただけ・線から高さがずれているものは回りません。'),
           h('br'), t('線の上に立っていれば、足元が触れているので、'),
           h('br'), t('高く伸びたパーツもまるごと一緒に回ります。'),
-          h('br'), t('円線は編集画面だけの表示です（左パネルで消せます）。')));
+          h('br'), t('円線はガレージだけの表示です（左パネルで消せます）。')));
       } else {
         rows.push(h('div', { class: 'note' },
           t('貼った面の向きが回転軸。')));

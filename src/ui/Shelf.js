@@ -9,13 +9,10 @@ export const SIZE_LABEL = {
   tiny: '極小', small: '小型', medium: '中型', large: '大型', huge: '超大型',
 };
 
-/** ...and each of the three sorts of machine there are. */
-export const KIND_LABEL = { classic: '正統派', offbeat: '変わり種', wild: '奇抜' };
-
 /** What somebody might call one of them. */
 const words = (p) => plainWord([
   p.label, t(p.label), p.id, p.blurb, t(p.blurb),
-  SIZE_LABEL[p.size], t(SIZE_LABEL[p.size]), KIND_LABEL[p.kind], t(KIND_LABEL[p.kind]),
+  SIZE_LABEL[p.size], t(SIZE_LABEL[p.size]),
 ].join('|'));
 
 /** The machines a typed word finds. Any of them, if there is no word. */
@@ -33,18 +30,17 @@ export function machinesLike(typed) {
 //  the welcome screen had just told them to use.
 //
 //  There are a hundred now. All of them are still one long page, smallest
-//  first; what is down the left of it makes it a shorter one, by what sort
-//  of thing it is and by how big, and the two go together. Nothing in it is
-//  built to be listed: a machine is stood up when somebody has scrolled to
+//  first; what is down the left of it makes it a shorter one, by how big.
+//  Which of them are the odd ones is ours to keep count of (core/Roster.js)
+//  and nothing to file a machine under. Nothing in it is built to be listed: a machine is stood up when somebody has scrolled to
 //  it and its turn to be photographed comes (see game/Studio.js).
 // ============================================================
 
 export class Shelf {
   constructor(app) {
     this.app = app;
-    /** What is being looked at: 'saved' or nothing, and which of each. */
+    /** What is being looked at: the saved ones, or one size, or all of it. */
     this.mine = false;
-    this.kind = null;
     this.size = null;
 
     this.search = h('input', {
@@ -104,10 +100,9 @@ export class Shelf {
     const slots = app.slots();
     if (!slots.length) this.mine = false;
     const like = machinesLike(typed);
-    const kind = looked ? null : this.kind;
     const size = looked ? null : this.size;
     const mine = !looked && this.mine;
-    const everything = !looked && !mine && !kind && !size;
+    const everything = !looked && !mine && !size;
 
     // What it would come to, next to the name of it.
     const tab = (name, n, on, to) => h('button', {
@@ -115,21 +110,17 @@ export class Shelf {
       onClick: () => this._narrow(to),
     }, h('span', {}, name), h('span', { class: 'count' }, String(n)));
     this.side.replaceChildren(
-      tab(t('すべて'), like.length, everything, { mine: false, kind: null, size: null }),
-      ...(slots.length ? [tab(t('保存したもの'), slots.length, mine, { mine: true, kind: null, size: null })] : []),
-      h('div', { class: 'cathead' }, t('系統')),
-      ...Object.entries(KIND_LABEL).map(([id, name]) => tab(t(name),
-        like.filter((p) => p.kind === id && (!size || p.size === size)).length, kind === id,
-        { mine: false, kind: kind === id ? null : id })),
+      tab(t('すべて'), like.length, everything, { mine: false, size: null }),
+      ...(slots.length ? [tab(t('保存したもの'), slots.length, mine, { mine: true, size: null })] : []),
       h('div', { class: 'cathead' }, t('大きさ')),
       ...SIZE_CLASSES.map((id) => tab(t(SIZE_LABEL[id]),
-        like.filter((p) => p.size === id && (!kind || p.kind === kind)).length, size === id,
+        like.filter((p) => p.size === id).length, size === id,
         { mine: false, size: size === id ? null : id })));
 
     const group = (name, ...cards) => (cards.length ? [h('div', { class: 'shelfhead' }, name),
       h('div', { class: 'shelfrow' }, ...cards)] : []);
     const saved = slots.filter((s) => (looked ? plainWord(s.name).includes(looked) : mine || everything));
-    const shown = mine ? [] : like.filter((p) => (!kind || p.kind === kind) && (!size || p.size === size));
+    const shown = mine ? [] : like.filter((p) => !size || p.size === size);
     const rows = [
       ...group(t('保存したもの'), ...saved.map((s) => this._card({
         key: `slot:${s.id}`,
@@ -142,8 +133,6 @@ export class Shelf {
         ...shown.filter((p) => p.size === id).map((p) => this._card({
           key: `preset:${p.id}`,
           name: t(p.label),
-          // What everything else is, nobody has to be told.
-          tag: p.kind === 'classic' ? null : t(KIND_LABEL[p.kind]),
           about: t(p.blurb),
           doc: () => p.build(),
           open: () => app.loadPreset(p.id),
@@ -162,7 +151,7 @@ export class Shelf {
     return this;
   }
 
-  _card({ key, name, tag = null, about, doc, open }) {
+  _card({ key, name, about, doc, open }) {
     const picture = h('canvas', { width: 1, height: 1 });
     this.album.add(picture, () => this.app.studio?.request(doc, picture, key));
     return h('button', {
@@ -170,6 +159,6 @@ export class Shelf {
       // Shut only once it is there. A no to "what is on the bench has not been
       // saved" comes back to the shelf, not to the bench.
       onClick: async () => { if (await open()) this.close(); },
-    }, picture, h('b', {}, name, tag ? h('small', { class: 'cattag' }, tag) : null), h('span', {}, about));
+    }, picture, h('b', {}, name), h('span', {}, about));
   }
 }

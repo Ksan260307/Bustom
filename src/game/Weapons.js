@@ -13,7 +13,7 @@ import { blow } from './Gear.js';
 import { ACTS } from './Rounds.js';
 import { sameSide } from './Sides.js';
 import { letOff, waiting, wallAlong } from './Tricks.js';
-import { ARM_LOOKS } from '../core/Arms.js';
+import { ARM_LOOKS, FIRST_GROUPS } from '../core/Arms.js';
 
 // ============================================================
 //  Weapons : what the equipment plates actually do in the field.
@@ -690,7 +690,7 @@ export class Projectiles {
   draw(robots = []) {
     this.strokes.begin();
     this.signs.begin();
-    const bodies = Object.values(this.bodies);
+    const bodies = this._solids ??= Object.values(this.bodies);
     for (const m of bodies) m.count = 0;
     for (const s of this.pool) if (s.life > 0) this._drawRound(s);
     for (const t of this.traces) if (t.life > 0) this._drawTrace(t);
@@ -1468,6 +1468,24 @@ export class WeaponSystem {
     for (const s of this.slots) { s.heat = 0; s.lit = false; s.wind = 0; s.pull = 0; s.left = 0; }
     this.robot.shield = null;
     return this;
+  }
+
+  /**
+   * The one in hand, for something that asks on every frame: the same object
+   * filled in again, so that asking leaves nothing behind to be swept up.
+   */
+  inHand() {
+    const s = this.slots[this.activeIndex];
+    if (!s) return null;
+    const out = this._hand ??= {};
+    out.type = s.type;
+    out.group = s.meta.group ?? FIRST_GROUPS[s.type];
+    out.label = s.meta.en ?? s.meta.label;
+    out.color = s.part.bulletColor ?? s.meta.accent;
+    out.back = s.reloadT > 0;
+    out.left = s.meta.beam ? 1 - s.heat : s.pull > 0 ? s.pull
+      : out.back ? 1 - clamp01(s.reloadT / this.reloadTime(s.meta)) : s.ammo / Math.max(1, this.magazine(s.meta));
+    return out;
   }
 
   /** What the HUD draws: one row per plate, with the live one marked. */

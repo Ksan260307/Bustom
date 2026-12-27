@@ -20,7 +20,7 @@ export const EDITOR2 = {
 
   // ---- the pause screen and the field legend
   '？ 使い方': '？ Help',
-  '← 編集画面に戻る': '← Back to the workbench',
+  '← ガレージに戻る': '← Back to the garage',
   '⌂ タイトルへ': '⌂ Title',
   '武器を撃つ': 'Fire',
   武器切替: 'Next weapon',
@@ -42,7 +42,7 @@ export const EDITOR2 = {
     'Make one in “Edit part”, or add the current selection with the button below.',
   '選択パーツを登録': 'Add the selection',
   '最初から入っているパーツ': 'Built in',
-  'メイン編集に置く': 'Place in the main build',
+  '機体に置く': 'Place on the machine',
   配置: 'Place',
   'パーツ編集で開く': 'Open in the part editor',
   'パーツ庫から削除': 'Remove from the store',
@@ -125,7 +125,7 @@ export const EDITOR2 = {
   '{0} 発 / {1}s': '{0} rounds / {1}s',
   '4連撃の合計': 'All four cuts',
   止める: 'Stop',
-  '編集中だけ': 'Workbench only',
+  '編集中だけ': 'Garage only',
   '正転 ↻': 'Forward ↻',
   '逆転 ↺': 'Reverse ↺',
   速さ: 'Speed',
@@ -155,8 +155,8 @@ export const EDITOR2 = {
     'Sitting inside the circle, or off its height, is not touching it.',
   '線の上に立っていれば、足元が触れているので、': 'Standing on the line means the foot of it touches,',
   '高く伸びたパーツもまるごと一緒に回ります。': 'so a tall part comes round whole.',
-  '円線は編集画面だけの表示です（左パネルで消せます）。':
-    'The ring line is drawn in the workbench only — the left panel hides it.',
+  '円線はガレージだけの表示です（左パネルで消せます）。':
+    'The ring line is drawn in the garage only — the left panel hides it.',
   '貼った面の向きが回転軸。': 'The face it is stuck to is the axis.',
   'ボーンに貼っても回りません。ブロックに貼ってください。':
     'It does nothing on a bone. Put it on a block.',
@@ -331,8 +331,8 @@ export const EDITOR2 = {
     'Put the selection on the parts shelf, to graft onto other machines',
   '空のパーツから作りはじめる':
     'Start from an empty part',
-  'パーツ編集をやめて機体の編集に戻る':
-    'Leave the part and go back to the machine',
+  'パーツ編集をやめてガレージに戻る':
+    'Leave the part bench and go back to the garage',
   'ギズモで位置を動かす':
     'Drag the handles to move it',
   'ギズモで向きを変える':
@@ -347,8 +347,8 @@ export const EDITOR2 = {
     'Change what the keys do',
   '操作と仕組みの説明':
     'How it is played, and how it works',
-  '戦闘をやめて機体の編集に戻る':
-    'Leave the fight and go back to building',
+  '戦闘をやめてガレージに戻る':
+    'Leave the fight and go back to the garage',
   'タイトル画面に戻る':
     'Back to the title screen',
   '迷ったら、ここから': 'Not sure? Start with one of these',
@@ -367,10 +367,6 @@ export const EDITOR2 = {
 
   // ---- src/ui/Shelf.js, src/ui/Sortie.js: which of the hundred
   '名前や特徴で探す': 'Search by name or what it is',
-  '系統': 'KIND',
-  '正統派': 'Classic',
-  '変わり種': 'Offbeat',
-  '奇抜': 'Wild',
   'この組み合わせの機体はありません': 'There is no machine like that',
   '装備中 ×{0}': 'On it ×{0}',
   '装備中': 'On it',

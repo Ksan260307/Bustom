@@ -158,14 +158,21 @@ export class Wake {
     }
     for (const robot of robots) {
       if (!robot.alive || !robot.object3D.visible) continue;
-      let had = this.streaks.filter((s) => s.robot === robot && !s.node.tip).length;
-      for (const node of [...this._tips(robot), ...robot.rig.equipNodes]) {
+      let had = 0;
+      for (const s of this.streaks) if (s.robot === robot && !s.node.tip) had++;
+      const tips = this._tips(robot);
+      const plates = robot.rig.equipNodes;
+      for (let i = 0; i < tips.length + plates.length; i++) {
+        const node = i < tips.length ? tips[i] : plates[i - tips.length];
         if (had >= EACH && !node.tip) break;
         if (Wake.lit(robot, node) < 0.12) continue;
-        if (this.streaks.some((s) => s.robot === robot && s.node === node)) continue;
-        const free = this.streaks.find((s) => (
-          !s.robot && s.sheet === !!node.bladeGlow && s.wing === !!node.tip));
-        if (!free) continue;
+        let free = null;
+        let has = false;
+        for (const s of this.streaks) {
+          if (s.robot === robot && s.node === node) has = true;
+          else if (!s.robot && !free && s.sheet === !!node.bladeGlow && s.wing === !!node.tip) free = s;
+        }
+        if (has || !free) continue;
         free.robot = robot;
         free.node = node;
         free.glow = 0.05;

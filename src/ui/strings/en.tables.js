@@ -269,7 +269,7 @@ export const TABLES = {
   '右Ctrl': 'Right Ctrl',
   '左Alt': 'Left Alt',
   '右Alt': 'Right Alt',
-  '編集画面のツール': 'Workbench tools',
+  'ガレージのツール': 'Garage tools',
   '削る': 'Carve',
   '盛る': 'Add',
   '左クリック': 'Left click',

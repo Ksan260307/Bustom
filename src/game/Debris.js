@@ -71,7 +71,7 @@ export class Debris {
     const mk = (geo, color, side) => {
       const mat = new THREE.MeshBasicMaterial({
         color, transparent: true, opacity: 0, side,
-        blending: THREE.AdditiveBlending, depthWrite: false,
+        blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true,
       });
       // Fire has no outline.
       if (geo === this.flashGeo) softEdges(mat, side === THREE.BackSide ? 1.6 : 2.4);

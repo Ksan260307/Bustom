@@ -502,6 +502,15 @@ function smokeTest(win) {
 
 // Steam launches one copy and expects one copy. A second launch should wake
 // the window that is already open, not start a second game on top of it.
+/*
+ * The page is handed the engine's own `gc`, and nothing else by this.
+ *
+ * A game knows when nobody is looking and an engine does not: see
+ * src/core/Sweep.js, which is the one thing that calls it. It has to be said
+ * before there is a page, and there is no saying it from inside one.
+ */
+app.commandLine.appendSwitch('js-flags', '--expose-gc');
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

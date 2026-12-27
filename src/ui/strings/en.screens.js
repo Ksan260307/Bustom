@@ -53,8 +53,8 @@ export const SCREENS = {
   '読み込む': 'Load',
   'QR画像をここにドロップするか、コードを貼り付けてください。':
     'Drop a QR image here, or paste a code.',
-  '機体は編集画面に、パーツはパーツ庫に入ります。':
-    'A machine goes to the workbench; a part goes to the parts store.',
+  '機体はガレージに、パーツはパーツ庫に入ります。':
+    'A machine goes to the garage; a part goes to the parts store.',
   'QR画像をドロップ / クリックして選択': 'Drop a QR image, or click to pick one',
   'スマホのカメラで読み取ってください。もう一度クリックで戻ります':
     'Scan it with a phone camera. Click again to go back',
@@ -76,7 +76,7 @@ export const SCREENS = {
   // ---- sortie
   'ENTER 出撃 ・ ESC 戻る': 'Enter to launch ・ Esc to go back',
   '← 戻る': '← Back',
-  '機体を組み直す': 'Back to the workbench',
+  'ガレージで組み直す': 'Back to the garage',
   '出撃 ▶': 'Launch ▶',
   編集中: 'Working copy',
   'プリセット': 'Presets',
@@ -100,7 +100,7 @@ export const SCREENS = {
   'ゲームを終了': 'Quit',
   'まだ記録がありません': 'No record yet',
   '▶ もう一度': '▶ Again',
-  '機体を組む': 'Build a machine',
+  'ガレージへ': 'To the garage',
   '← タイトルへ': '← Title',
   '到達ステージ': 'Stage reached',
   '到達ウェーブ': 'Wave reached',

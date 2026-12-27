@@ -121,7 +121,7 @@ export class ShareDialog {
             h('h3', { class: 'inline' }, t('読み込む')),
             h('div', { class: 'note' },
               t('QR画像をここにドロップするか、コードを貼り付けてください。'),
-              h('br'), t('機体は編集画面に、パーツはパーツ庫に入ります。')),
+              h('br'), t('機体はガレージに、パーツはパーツ庫に入ります。')),
             h('div', {
               class: 'dropzone',
               onClick: () => this.fileInput.click(),

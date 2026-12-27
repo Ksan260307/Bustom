@@ -72,7 +72,6 @@ export const EDITOR = {
   '⧉ 共有': '⧉ Share',
   新規: 'New',
   '「パーツ庫」から呼び出せます': 'Available from the parts store',
-  '← メイン編集': '← Main build',
 
   // ---- the gizmo and its frames
   '移動 (T)': 'Move (T)',

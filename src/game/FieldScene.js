@@ -1932,13 +1932,14 @@ export class FieldScene {
    * ones with their trigger down and us in front of it.
    */
   _threats() {
-    _threats.length = 0;
+    let n = 0;
     for (const ai of this.ais) {
       if (!ai.aiming || !ai.robot.alive) continue;
       // Between people it may well be somebody else it is after.
       if (this.seated && ai.after !== this.player) continue;
-      _threats.push(ai.robot);
+      _threats[n++] = ai.robot;
     }
+    _threats.length = n;
     return _threats;
   }
 
@@ -1949,10 +1950,15 @@ export class FieldScene {
    * order, and each of them has itself first in the other list.
    */
   _machines() {
-    _machines.length = 0;
-    if (this.seated) { _machines.push(...this.netSeats); return _machines; }
-    if (this.player) _machines.push(this.player);
-    for (const e of this.enemies) _machines.push(e);
+    // Written over rather than emptied and filled: it is asked for a dozen
+    // times a step, and an array emptied is an array thrown away.
+    let n = 0;
+    if (this.seated) for (const r of this.netSeats) _machines[n++] = r;
+    else {
+      if (this.player) _machines[n++] = this.player;
+      for (const e of this.enemies) _machines[n++] = e;
+    }
+    _machines.length = n;
     return _machines;
   }
 

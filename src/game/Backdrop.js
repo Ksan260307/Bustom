@@ -103,7 +103,7 @@ function nebula(radius, { color = 0x2a4a8c, seed = 11 } = {}) {
     const mat = new THREE.MeshBasicMaterial({
       color, map: tex, transparent: true, opacity: rng.range(0.05, 0.13),
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide, forceSinglePass: true,
     });
     const a = rng.range(0, Math.PI * 2);
     const m = new THREE.Mesh(geo, mat);

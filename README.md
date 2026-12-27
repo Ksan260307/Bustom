@@ -75,11 +75,12 @@ npm run game
 
 | | |
 |---|---|
-| 左下をなぞる | 移動。指を置いた所がスティックの中心になる |
+| 左下の円 | 移動。円の中心から見た指の向きへ進む。円は動かない |
 | それ以外をなぞる | 向きを変える |
-| 「撃つ」 | 押しながらなぞると、撃ったまま狙える。何もロックしていなければ、近くの敵をロックする |
+| 右下の丸（撃つ） | 押しながらなぞると、撃ったまま狙える。何もロックしていなければ、近くの敵をロックする。中の絵と縁の色が、いまの武器と残弾 |
 | 「ダッシュ」 | スティックを倒した方へ。押しっぱなしでブースト |
-| 「上昇」「下降」「武器」「ロック」「次の敵」 | キーボードと同じ |
+| 「ロック」 | 近くの敵をロック。ロック中は「次の敵」になり、長押しで外す |
+| 「上昇」「下降」「武器」 | キーボードと同じ |
 | 右上の武器の名前 | その武器に持ち替える |
 | 下の `A` `B` `C` | レイヤーを切り替える |
 | 2本指 | カメラを回す・近づける |
@@ -137,7 +138,7 @@ npm run game
 - **見分け方は光や煙。** 違う装備の機体だけが、光のプレートを1枚付けている
 - **ロックオンすると、円の右に武器の名前が出る**
 - 壁を立ててから撃つ、背後へ飛んでから斬るなど、2つの武器を決まった順で使う敵もいる
-- 敵が使う装備は、どれも編集画面で同じように付けられる
+- 敵が使う装備は、どれもガレージで同じように付けられる
 
 ### ウェーブの合間
 
@@ -190,7 +191,7 @@ npm run game
 遅らせるとしなる。可動域は前と後ろで別々に決められるので、膝は前にだけ深く曲がる。
 
 カスタムボーンは歩き方だけでなく、**ブースト・着地・空中・発砲・被弾・耐久・EN・武器切替**
-でも動かせる。「転がり」にすると車輪になり、進んだ距離と車輪の大きさの分だけ回る。インスペクタの `動作テスト` から、編集画面でも走らせて確かめられる。
+でも動かせる。「転がり」にすると車輪になり、進んだ距離と車輪の大きさの分だけ回る。インスペクタの `動作テスト` から、ガレージでも走らせて確かめられる。
 
 ### ミニマップ
 
@@ -245,21 +246,21 @@ npm run game
 
 ### 収録機体（100）
 
-5階級。質量で **3.5 〜 398**、身長で **1.5m 〜 21.7m**。系統は3つで、正統派70・変わり種20・奇抜10。
+5階級。質量で **3.5 〜 398**、身長で **1.5m 〜 21.7m**。
 
-| 階級 | 正統派 | 変わり種 | 奇抜 |
-|---|---|---|---|
-| 極小（10） | GNAT / MITE / PICO / SPRITE / WASP / PAWN / HOB | SPARK / TICK / QUILL | |
-| 小型（22） | DART / GRUNT / ROOK / SABRE / KAGE / KITE / SWIFT / RANGER / WARDEN / MASON / MERCY / JOLT / HOPLITE / HARRIER / DUNE / SLED | POGO / SCARAB / PIP / FANG | KASA / ROTA |
-| 中型（38） | VESPER / STRIDER / CRAWLER / LANCE / TURTLE / PALADIN / RONIN / MARSHAL / VULCAN / SCOPE / MAUL / WRAITH / HUSSAR / BASTION / CORSAIR / IGNIS / GLACIER / TEMPEST / SERAPH / ECLIPSE / HOWITZER / BOXER / ORACLE / TRIDENT / PANZER / FALCON / HELIX | FUNNEL / SAGITTA / TRIAD / RAPTOR / NAGA / CRANE / BIAS | MANUS / JESTER / MANTA / SCORPIO |
-| 大型（20） | TITAN / SPIDER / HAULER / ANVIL / GOLIATH / BARON / ARSENAL / SHOGUN / SENTINEL / ATLAS / ARCHON / JUGGERNAUT / CONDOR | WYVERN / ASURA / BRUTE / MYRIAPOD | GEMINI / HYDRA / IZBA |
-| 超大型（10） | COLOSSUS / LEVIATHAN / FORTRESS / EMPEROR / GIGAS / BEHEMOTH / ARMADA | KRAKEN / MAMMOTH | TATSU |
+| 階級 | |
+|---|---|
+| 極小（10） | GNAT / MITE / PICO / SPRITE / WASP / PAWN / HOB / SPARK / TICK / QUILL |
+| 小型（22） | DART / GRUNT / ROOK / SABRE / KAGE / KITE / SWIFT / RANGER / WARDEN / MASON / MERCY / JOLT / HOPLITE / HARRIER / DUNE / SLED / POGO / SCARAB / PIP / FANG / KASA / ROTA |
+| 中型（38） | VESPER / STRIDER / CRAWLER / LANCE / TURTLE / PALADIN / RONIN / MARSHAL / VULCAN / SCOPE / MAUL / WRAITH / HUSSAR / BASTION / CORSAIR / IGNIS / GLACIER / TEMPEST / SERAPH / ECLIPSE / HOWITZER / BOXER / ORACLE / TRIDENT / PANZER / FALCON / HELIX / FUNNEL / SAGITTA / TRIAD / RAPTOR / NAGA / CRANE / BIAS / MANUS / JESTER / MANTA / SCORPIO |
+| 大型（20） | TITAN / SPIDER / HAULER / ANVIL / GOLIATH / BARON / ARSENAL / SHOGUN / SENTINEL / ATLAS / ARCHON / JUGGERNAUT / CONDOR / WYVERN / ASURA / BRUTE / MYRIAPOD / GEMINI / HYDRA / IZBA |
+| 超大型（10） | COLOSSUS / LEVIATHAN / FORTRESS / EMPEROR / GIGAS / BEHEMOTH / ARMADA / KRAKEN / MAMMOTH / TATSU |
 
-正統派は、人型・戦車・戦闘機・多脚のように、見ただけで何か分かる機体。奇抜なほうには、唐傘お化け（KASA）、
-一輪の車輪（ROTA）、指で歩く手（MANUS）、逆立ちの道化（JESTER）、二人三脚の双子（GEMINI）、鶏の脚が生えた家（IZBA）、
-龍（TATSU）がいる。どれもエディタで同じものが作れる。
+人型・戦車・戦闘機・多脚・獣のほかに、唐傘お化け（KASA）、一輪の車輪（ROTA）、指で歩く手（MANUS）、
+逆立ちの道化（JESTER）、二人三脚の双子（GEMINI）、鶏の脚が生えた家（IZBA）、龍（TATSU）もいる。
+どれもエディタで同じものが作れる。
 
-機体庫では系統・大きさ・検索で、SORTIE 画面では大きさ・検索で絞り込める。
+機体庫と SORTIE 画面では、大きさと検索で絞り込める。
 
 エディタの出発点にもなり、ソロプレイの相手としても出てくる。序盤のウェーブは極小、
 終盤は超大型が先頭に立つ。
@@ -309,8 +310,8 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # <!-- counted:tests -->2,740件（100ファイル）<!-- /counted:tests -->。約1分
-npm run smoke    # 実物のシェルで<!-- counted:smoke -->81件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
+npm test         # <!-- counted:tests -->2,771件（101ファイル）<!-- /counted:tests -->。約1分
+npm run smoke    # 実物のシェルで<!-- counted:smoke -->82件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
 
@@ -333,9 +334,9 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 |---|---|
 <!-- counted:size -->| アセットキット `public/kit/` | 31.5 MB |
 | ビルド `dist/` | 41.1 MB |
-| うちソースマップ | 7.4 MB |<!-- /counted:size -->
+| うちソースマップ | 7.5 MB |<!-- /counted:size -->
 
-日英の対訳は <!-- counted:strings -->2,401件<!-- /counted:strings -->。
+日英の対訳は <!-- counted:strings -->2,395件<!-- /counted:strings -->。
 `npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
 
 **本番は Electron です。** ブラウザ版は同じビルドをそのまま GitHub Pages に置いたもので、
@@ -355,8 +356,8 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（<!-- counted:tests -->2,740件（100ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
-- **`npm run smoke`（<!-- counted:smoke -->81件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
+- **`npm test`（<!-- counted:tests -->2,771件（101ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm run smoke`（<!-- counted:smoke -->82件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
   実際のポインタイベントがエディタに届くか、100機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか
 - **`npm run smoke:packaged`** — electron-builder が作った .exe が起動するか。
@@ -382,7 +383,7 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 | **タッチ操作** | 視点の速さ、ボタンの大きさ、撃つとロックオン（指で遊ぶとき） |
 | **操作** | マウス感度、上下反転、横移動反転 |
 
-キーの割り当ては **「キー設定」** から。編集画面のツールキーもここで変えられます。
+キーの割り当ては **「キー設定」** から。ガレージのツールキーもここで変えられます。
 ゲームパッドは挿せば使えます（設定不要、キーボードと同時に生きています）。
 
 英訳は `src/ui/strings/` にあり、**キーは日本語の原文そのもの**です。

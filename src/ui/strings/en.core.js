@@ -185,7 +185,6 @@ export const CORE = {
   '「{0}」を削除しました': 'Deleted “{0}”',
   'パーツ庫「{0}」': 'Parts store “{0}”',
   共有コード読み込み: 'Load share code',
-  メイン編集: 'Main build',
   '2つ以上選んでください。最後に選んだパーツが連結先になります': 'Select two or more. The last one selected becomes the parent',
   '連結できませんでした（自分の子には連結できません）': 'Could not attach — a part cannot hang from its own child',
   '{0} 個は対象外': '{0} not eligible',

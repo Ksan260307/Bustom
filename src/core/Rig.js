@@ -1022,6 +1022,7 @@ export class Rig {
     const coneMat = burning(new THREE.MeshBasicMaterial({
       color: meta.accent, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      forceSinglePass: true,
     }));
     this._ownedMaterials.push(coneMat);
     const cone = new THREE.Mesh(coneGeo, coneMat);
@@ -1036,6 +1037,7 @@ export class Rig {
     const discMat = new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
     this._ownedMaterials.push(discMat);
     const disc = new THREE.Mesh(discGeo, discMat);
@@ -1061,6 +1063,7 @@ export class Rig {
       const cardMat = new THREE.MeshBasicMaterial({
         map: plume, color: meta.accent, transparent: true, opacity: 0,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        forceSinglePass: true,
       });
       this._ownedMaterials.push(cardMat);
       for (const turn of [0, Math.PI / 2]) {

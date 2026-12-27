@@ -148,6 +148,7 @@ export class TitleScene {
       const mat = new THREE.MeshBasicMaterial({
         color: ENERGY.mine, transparent: true, opacity: bright,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        forceSinglePass: true,
       });
       const arc = new THREE.Mesh(geo, mat);
       arc.userData.rate = rate;

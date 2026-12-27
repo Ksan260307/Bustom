@@ -587,6 +587,7 @@ export class World {
       new THREE.MeshBasicMaterial({
         color: arena.accent, transparent: true, opacity: 0.55,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        forceSinglePass: true,
       }),
     );
     edge.rotation.x = -Math.PI / 2;

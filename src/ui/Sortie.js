@@ -9,7 +9,7 @@ import { ARENAS } from '../game/Arenas.js';
 import { EQUIP_META } from '../core/constants.js';
 import { t, num } from './i18n.js';
 import { plainWord } from './Browse.js';
-import { KIND_LABEL, SIZE_LABEL, machinesLike } from './Shelf.js';
+import { SIZE_LABEL, machinesLike } from './Shelf.js';
 
 // ============================================================
 //  The last screen before a run.
@@ -109,7 +109,7 @@ export class SortieScreen {
         ),
         h('div', { class: 'sortiefoot' },
           h('button', { class: 'ghost', onClick: () => this.back() }, t('← 戻る')),
-          h('button', { class: 'ghost', onClick: () => this.toEditor() }, t('機体を組み直す')),
+          h('button', { class: 'ghost', onClick: () => this.toEditor() }, t('ガレージで組み直す')),
           h('div', { class: 'spacer' }),
           h('button', { class: 'primary', onClick: () => this.launch() }, t('出撃 ▶')),
         ),
@@ -365,7 +365,8 @@ export class SortieScreen {
       },
         this._portrait(json, 52),
         h('span', { class: 'pl' }, label),
-        h('span', { class: 'ps' }, sub),
+        // One size at a time is what the list is, unless a word was typed.
+        sub ? h('span', { class: 'ps' }, sub) : null,
         c ? h('span', { class: 'pstats' },
           h('b', {}, num(c.hp)),
           h('i', {}, c.tw.toFixed(1)),
@@ -391,7 +392,7 @@ export class SortieScreen {
         // every click.
         if (!this._presetDocs.has(p.id)) this._presetDocs.set(p.id, PRESETS[p.id].build().toJSON());
         const json = this._presetDocs.get(p.id);
-        return entry(t(p.label), t(typed ? SIZE_LABEL[p.size] : KIND_LABEL[p.kind]), json, 'preset',
+        return entry(t(p.label), typed ? t(SIZE_LABEL[p.size]) : null, json, 'preset',
           this.pickedFrom === 'preset' && this.picked?.name === json.name);
       }),
     );

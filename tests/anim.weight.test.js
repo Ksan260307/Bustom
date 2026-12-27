@@ -458,3 +458,90 @@ describe('the way up in the air a machine is', () => {
     expect(new THREE.Euler().setFromQuaternion(an.carriage, 'YXZ').x * DEG).toBeGreaterThan(20);
   });
 });
+
+/** A dash asked for, the way the reader asks. */
+const dashes = (m, x, z) => {
+  m.go(x, z);
+  m.input.dash = { dir: new THREE.Vector3(x, 0, z) };
+  m.step(DT);
+  m.input.dash = null;
+  return m;
+};
+
+describe('carried forward on two legs', () => {
+  // The quickest there are, a bird's knees, and one nobody would have drawn.
+  it.each(['sabre', 'jolt', 'swift', 'pico', 'hob'])('%s goes along on a foot, not on its knee', (id) => {
+    const m = drive(id).go(0, 1).step(1.6);
+    expect(m.an.glide, 'carried').toBeGreaterThan(0.9);
+    const lead = m.robot.rig.limbs.find((l) => l.root.side > 0);
+    const [foot] = m.soles().filter((_, i) => m.robot.rig.limbs[i] === lead);
+    const knee = lead.chain[1].joint.getWorldPosition(new THREE.Vector3());
+    expect(knee.y / m.an.legReach, 'the knee is up').toBeGreaterThan(0.25);
+    expect(Math.abs(foot.y) / m.an.legReach, 'the foot is down').toBeLessThan(0.2);
+  });
+
+  it.each(['biped', 'titan', 'pico', 'howitzer', 'izba'])('%s is thrown into a dash at once, and stays there', (id) => {
+    const m = dashes(drive(id), 0, 1);
+    const at = [];
+    m.step(0.3, () => at.push(m.hips()));
+    // Four steps in, and still there at the fifth of a second: it used to
+    // come to twelve degrees and be braking already.
+    expect(Math.max(...at.slice(0, 5))).toBeGreaterThan(17);
+    expect(at[10]).toBeGreaterThan(17);
+    expect(m.an.skid).toBeLessThan(0.9);
+  });
+});
+
+describe('what goes along level', () => {
+  it.each(['juggernaut', 'dune', 'pawn'])('%s keeps its wheels on the floor when it dodges', (id) => {
+    const m = dashes(drive(id), 1, 0);
+    let most = 0;
+    m.step(0.5, () => {
+      const e = new THREE.Euler().setFromQuaternion(m.an.carriage, 'YXZ');
+      most = Math.max(most, Math.abs(e.z) * DEG);
+    });
+    expect(most).toBeGreaterThan(0.5);
+    expect(most).toBeLessThan(9);
+  });
+
+  /** How far a gun on a neck is off level, and off straight ahead. */
+  const barrel = (m) => {
+    m.robot.object3D.updateMatrixWorld(true);
+    let up = 0;
+    let side = 0;
+    const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(m.body.quaternion ?? m.robot.object3D.quaternion);
+    for (const n of m.robot.rig.faceBones) {
+      if (!m.an.turrets.has(n.mind)) continue;
+      const d = new THREE.Vector3(0, 0, 1).applyQuaternion(n.joint.getWorldQuaternion(new THREE.Quaternion()));
+      up = Math.max(up, Math.abs(Math.asin(d.y)) * DEG);
+      side = Math.max(side, Math.abs(Math.atan2(d.x, d.z) - Math.atan2(ahead.x, ahead.z)) * DEG);
+    }
+    return { up, side };
+  };
+
+  it.each(['pawn', 'dune', 'sled', 'pip'])('%s keeps its gun level and in front of it', (id) => {
+    for (const way of [[0, -1], [1, 0]]) {
+      const m = drive(id).go(...way).step(1);
+      expect(m.an.turrets.size, 'it has one').toBeGreaterThan(0);
+      expect(barrel(m).up, `${way}`).toBeLessThan(14);
+      expect(barrel(m).side, `${way}`).toBeLessThan(22);
+    }
+    // And going up, which is where it pointed at the moon.
+    const m = drive(id);
+    m.input.hold('up', true);
+    m.step(0.8);
+    expect(m.robot.position.y, 'it is climbing').toBeGreaterThan(2);
+    expect(barrel(m).up, 'up').toBeLessThan(20);
+  });
+
+  it('a thing hung with tentacles leaves them behind it', () => {
+    const m = drive('kraken').go(0, 1).step(1.6);
+    m.robot.object3D.updateMatrixWorld(true);
+    const arms = m.robot.rig.armBones;
+    const z = (n) => n.joint.getWorldPosition(new THREE.Vector3()).z;
+    const roots = arms.filter((n) => n.chainDepth === 0);
+    const ends = arms.filter((n) => n.chainDepth === 3);
+    const mean = (list) => list.reduce((n, a) => n + z(a), 0) / list.length;
+    expect(mean(ends)).toBeLessThan(mean(roots));
+  });
+});

@@ -30,6 +30,7 @@ import { KineticFeedback } from './zmf/KineticFeedback.js';
 import { SIZE_STEP, ACTION_BITS, STEP } from './core/constants.js';
 import { Settings } from './core/Settings.js';
 import { RenderScale, stepsFor } from './core/RenderScale.js';
+import { Sweeper } from './core/Sweep.js';
 import { packDoc, unpackDoc, isPacked } from './core/Codec.js';
 import { Replay, saveReplay } from './game/Replay.js';
 import { recordMatch } from './game/Standing.js';
@@ -476,6 +477,11 @@ export class App {
     this.resize();
 
     this.clock = new THREE.Clock();
+    /** The rubbish, taken out at a rest and never in a fight. */
+    this.sweeper = new Sweeper({
+      // What was drawn last, which is how a machine that has gone is kept.
+      chores: [() => this.renderer.renderLists?.dispose?.()],
+    });
     /** Real time owed to the simulation but not yet stepped. */
     this.stepBank = 0;
     this.stepsThisFrame = 0;
@@ -520,6 +526,8 @@ export class App {
       this.music?.setAway(away);
       if (!away) return;
       if (FIELD_MODES.has(this.mode) && !this.field.paused && !this.field.seated) this.pauseField();
+      // Nobody is looking at all, and other people's fights do not wait.
+      if (!this.field.seated) this.sweeper.sweep();
       if ((this.dirty || this.partDirty) && !this._draftHeld) {
         this._draftIn = Math.min(this._draftIn || 1, 0.001);
         this.tickDraft(0.01);
@@ -1781,7 +1789,7 @@ export class App {
     this._adopt(assembly, { keepHistory: true });
     // It is nowhere but here, so it is worth not losing.
     this.touch();
-    return t('メイン編集');
+    return t('ガレージ');
   }
 
   openShare() { return this.ui.share.show(); }
@@ -2648,6 +2656,26 @@ export class App {
   }
 
   /**
+   * What kind of rest this is, for the sweeper; null is a fight, or anything
+   * else that would show it.
+   *
+   * Never in a match or a recording of one: nothing stops for a menu there,
+   * and everybody in it is waiting for everybody else's presses.
+   */
+  _lull() {
+    const { field, ui } = this;
+    if (this.options?.open || ui.shelf.open || ui.catalogue.open) {
+      if (!FIELD_MODES.has(this.mode)) return 'panel';
+    }
+    if (!FIELD_MODES.has(this.mode)) return this.mode;
+    if (field.seated) return null;
+    if (ui.result.open) return 'result';
+    if (field.paused) return 'paused';
+    const now = field.director?.state;
+    return now === 'break' || now === 'stageclear' ? 'breath' : null;
+  }
+
+  /**
    * One displayed frame.
    *
    * The fight advances in FIXED steps, however fast the screen happens to
@@ -2682,6 +2710,7 @@ export class App {
     // and the workbench — where it plays longest — is one of the ones that
     // never reaches the bottom of this function.
     this.music?.update(elapsed);
+    this.sweeper.tick(elapsed, this._lull());
 
     if (this.mode === 'title') {
       // A turntable and a menu. Nothing here is a fight, so it simply
@@ -2740,6 +2769,9 @@ export class App {
     // player changes the arena goes stale the first time a stage clears.
     if (FIELD_MODES.has(this.mode) && this.field.world.arenaId !== this._shownArena) {
       this._shownArena = this.field.world.arenaId;
+      // A whole place has just been put up, and the picture has stopped for
+      // it already. The last one is what there is to sweep.
+      if (!this.field.seated) this.sweeper.sweep();
       this.ui?.syncArena?.(
         this._shownArena, this.field.enemyFire, !this.field.director && !this.field.seated,
       );

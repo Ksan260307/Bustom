@@ -137,7 +137,7 @@ export class CrashReporter {
   /** An exception or a rejected promise. */
   show(entry) {
     const saved = this.hasWork()
-      ? t('作業中の内容は自動保存されています。次に編集画面を開いたときに復元できます。')
+      ? t('作業中の内容は自動保存されています。次にガレージを開いたときに復元できます。')
       : t('保存していない変更はありません。');
     return this._render(
       t('問題が起きました'),
@@ -163,7 +163,7 @@ export class CrashReporter {
       [
         h('p', {}, t('グラフィックドライバがリセットされたようです。')),
         h('p', {}, this.hasWork()
-          ? t('作業中の内容は自動保存されています。次に編集画面を開いたときに復元できます。')
+          ? t('作業中の内容は自動保存されています。次にガレージを開いたときに復元できます。')
           : t('保存していない変更はありません。')),
       ],
       '',

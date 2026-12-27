@@ -312,7 +312,7 @@ describe('the workbench panels', () => {
       expect(new Set(asked.map(([, key]) => key)).size).toBe(cards.length);
     });
 
-    it('is made shorter by what sort of thing it is, by how big, and by both', () => {
+    it('is made shorter by how big, and never says which ones are odd', () => {
       const b = bench(); made.push(b);
       b.app.slots = () => [];
       b.ui.shelf.show();
@@ -320,13 +320,14 @@ describe('the workbench panels', () => {
       const cards = () => shelf.list.querySelectorAll('.shelfcard').map((c) => c.querySelector('b').textContent);
       const press = (name) => shelf.side.querySelectorAll('.cattab').find((x) => x.textContent.startsWith(name)).click();
       const those = (f) => PRESET_LIST.filter(f).length;
-      press('奇抜');
-      expect(cards().length).toBe(those((p) => p.kind === 'wild'));
+      // The mix of the hundred is ours to keep, not a drawer in the shelf.
+      expect(shelf.el.textContent).not.toMatch(/正統派|変わり種|奇抜|系統/);
       press('大型');
-      expect(cards().length).toBe(those((p) => p.kind === 'wild' && p.size === 'large'));
-      // Again is off again, and the other one stays.
-      press('奇抜');
       expect(cards().length).toBe(those((p) => p.size === 'large'));
+      // Again is off again.
+      press('大型');
+      expect(cards().length).toBe(PRESET_LIST.length + 1);
+      press('小型');
       press('すべて');
       expect(cards().length).toBe(PRESET_LIST.length + 1);
       // A word is looked for everywhere, however it was typed.

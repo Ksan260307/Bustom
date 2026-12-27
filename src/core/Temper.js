@@ -1,4 +1,4 @@
-import { BONE, CUSTOM_DEFAULT } from './constants.js';
+import { BONE, CUSTOM_DEFAULT, EQUIP_META } from './constants.js';
 
 // ============================================================
 //  How a machine MOVES, as opposed to what it is made of.
@@ -118,6 +118,18 @@ export function carries(assembly, part, kinds) {
     const p = assembly?.get(stack.pop());
     if (!p) continue;
     if (p.kind === 'bone' && kinds.includes(p.boneType)) return true;
+    stack.push(...(p.children ?? []));
+  }
+  return false;
+}
+
+/** Whether there is a weapon plate on anything past a joint. */
+export function isArmed(assembly, part) {
+  const stack = [...(part?.children ?? [])];
+  while (stack.length) {
+    const p = assembly?.get(stack.pop());
+    if (!p) continue;
+    if (p.kind === 'equip' && EQUIP_META[p.equipType]?.category === 'weapon') return true;
     stack.push(...(p.children ?? []));
   }
   return false;
