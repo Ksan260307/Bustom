@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 OUT = sys.argv[1]
@@ -89,12 +90,27 @@ def get(url, binary=False):
     return data if binary else data.decode('utf-8')
 
 
-os.makedirs(OUT, exist_ok=True)
-blocks = []
-total = 0
+def latin(spec):
+    """The parts of a face with the basic letters in them: weight, range, file.
 
-for name, spec, slug in FACES:
+    Asked again if the answer is not one that can be used. The same question
+    is now and then answered with an address that does not end in .woff2, and
+    one such answer used to stop the page being published. What the file IS
+    settles it, not what it is called.
+    """
+    for wait in (3, 10, None):
+        try:
+            return _latin(spec)
+        except (OSError, ValueError) as e:
+            print('  %s: %s' % (spec, e))
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def _latin(spec):
     css = get('https://fonts.googleapis.com/css2?family=%s&display=swap' % spec)
+    out = []
     # Each @font-face is one subset. Latin is the one with the basic block
     # in its range; everything else is Cyrillic, Greek or Vietnamese, and
     # this interface is Japanese and English.
@@ -103,9 +119,25 @@ for name, spec, slug in FACES:
         rng = re.search(r'unicode-range:\s*([^;]+);', body)
         if not rng or 'U+0000-00FF' not in rng.group(1):
             continue
-        url = re.search(r'url\((https://[^)]+\.woff2)\)', body).group(1)
-        weight = re.search(r'font-weight:\s*([^;]+);', body).group(1).strip()
-        data = get(url, binary=True)
+        url = re.search(r'url\([\'"]?(https://[^)\'"]+)[\'"]?\)', body)
+        weight = re.search(r'font-weight:\s*([^;]+);', body)
+        if not url or not weight:
+            raise ValueError('no file in the answer')
+        data = get(url.group(1), binary=True)
+        if data[:4] != b'wOF2':
+            raise ValueError('not a woff2: %r' % data[:4])
+        out.append((weight.group(1).strip(), rng.group(1).strip(), data))
+    if not out:
+        raise ValueError('no Latin in the answer')
+    return out
+
+
+os.makedirs(OUT, exist_ok=True)
+blocks = []
+total = 0
+
+for name, spec, slug in FACES:
+    for weight, rng, data in latin(spec):
         fname = '%s-%s.woff2' % (slug, weight.split()[0])
         with open(os.path.join(OUT, fname), 'wb') as fh:
             fh.write(data)
@@ -119,7 +151,7 @@ for name, spec, slug in FACES:
             # CSS urls resolve against the STYLESHEET, not the page.
             "  src: url('./%s') format('woff2');\n"
             '  unicode-range: %s;\n'
-            '}\n' % (name, weight, fname, rng.group(1).strip())
+            '}\n' % (name, weight, fname, rng)
         )
         print('  %-16s %s  %d KB' % (name, weight, len(data) // 1024))
 
