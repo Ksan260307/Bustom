@@ -536,7 +536,11 @@ export class App {
     document.addEventListener('visibilitychange', this._onAway);
     // Sound is only ever started by a touch, and a phone stops it for a call
     // without a word. Every touch asks for whatever ought to be playing.
-    this._onTouched = () => { this.feedback.wake(); this.music?.wake(); };
+    this._onTouched = () => {
+      if (this.feedback.init()) this.music?.through(this.feedback.ctx);
+      this.feedback.wake();
+      this.music?.wake();
+    };
     for (const k of TOUCHED) window.addEventListener(k, this._onTouched, true);
     return this;
   }

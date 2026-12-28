@@ -88,6 +88,25 @@ describe('the fight screen', () => {
       .toContain(field.world.arenaId);
   });
 
+  it('hears a dash that happened, and not a key that was pressed', () => {
+    field.load(PRESETS.biped.build());
+    const heard = [];
+    field.feedback.dash = (w, from) => heard.push(from);
+    field.feedback.ignite = () => heard.push('lit');
+    const { body } = field.player;
+    field._launches();
+    field.input.dash = { dir: { x: 1, y: 0, z: 0 } };
+    field._launches();
+    expect(heard, 'pressed is not thrown').toEqual([]);
+    body.dashes++;
+    field._launches();
+    field._launches();
+    expect(heard, 'once, and here').toEqual([null]);
+    body.boosting = true;
+    for (let i = 0; i < 5; i++) field._launches();
+    expect(heard, 'and it catches once').toEqual([null, 'lit']);
+  });
+
   it('moves to another place and takes the last one down', () => {
     const first = field.world.group;
     field.setArena('canyon');

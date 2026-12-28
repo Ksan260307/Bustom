@@ -313,7 +313,7 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # <!-- counted:tests -->2,800件（102ファイル）<!-- /counted:tests -->。約1分
+npm test         # <!-- counted:tests -->2,811件（102ファイル）<!-- /counted:tests -->。約1分
 npm run smoke    # 実物のシェルで<!-- counted:smoke -->82件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
@@ -359,7 +359,7 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（<!-- counted:tests -->2,800件（102ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm test`（<!-- counted:tests -->2,811件（102ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
 - **`npm run smoke`（<!-- counted:smoke -->82件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
   実際のポインタイベントがエディタに届くか、100機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか

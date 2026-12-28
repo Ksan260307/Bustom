@@ -1601,7 +1601,7 @@ export class WeaponSystem {
           s.armed = false;
           s.cooldown = Math.max(s.cooldown, 0.3);
           letOff(projectiles, out, targets);
-          feedback?.fire?.(0.5, this.robot.isPlayer, BEAM_GATHERS);
+          feedback?.fire?.(0.5, this.robot.isPlayer, BEAM_GATHERS, this.robot.position);
           continue;
         }
       }
@@ -1697,7 +1697,7 @@ export class WeaponSystem {
     if (s.reloadT > 0 || s.cooldown > 0 || s.ammo <= 0) return;
     if (!(s.pull > 0)) {
       if (!s.armed) return;
-      ctx.feedback?.fire?.(0.3, this.robot.isPlayer, BEAM_GATHERS);
+      ctx.feedback?.fire?.(0.3, this.robot.isPlayer, BEAM_GATHERS, this.robot.position);
     }
     const was = s.pull;
     s.pull = Math.min(1, s.pull + dt / (s.meta.charge.seconds / this.rate));
@@ -1725,7 +1725,7 @@ export class WeaponSystem {
       s.wind = spec.wind / this.rate;
       const { direction } = this.muzzle(s, ctx, _from, _wanted);
       if (s.meta.pile) this._stepIn(spec, direction, ctx.lockTarget);
-      else { s.aim.copy(direction); ctx.feedback?.fire?.(0.3, this.robot.isPlayer, BEAM_GATHERS); }
+      else { s.aim.copy(direction); ctx.feedback?.fire?.(0.3, this.robot.isPlayer, BEAM_GATHERS, this.robot.position); }
       return;
     }
     s.wind = Math.max(0, s.wind - dt);
@@ -1895,7 +1895,7 @@ export class WeaponSystem {
     // How big it sounds is how hard it hits, not how big the plate is —
     // and WHICH gun it sounds like is what kind of weapon it is.
     feedback?.fire?.(heft / 1.4, this.robot.isPlayer,
-      WEAPON_VOICE[slot.type] ?? DEFAULT_VOICE);
+      WEAPON_VOICE[slot.type] ?? DEFAULT_VOICE, this.robot.position);
 
     if (meta.act === 'orbital') { this._callDown(slot, ctx, position, direction, color, worth); return; }
     if (meta.act === 'wave') {
@@ -2061,7 +2061,7 @@ export class WeaponSystem {
       slot.wind = spec.charge / rate;
       slot.worth = this.robot.gear?.shot(slot) ?? 1;
       slot.heat = 0;
-      feedback?.fire?.(0.4, this.robot.isPlayer, BEAM_GATHERS);
+      feedback?.fire?.(0.4, this.robot.isPlayer, BEAM_GATHERS, this.robot.position);
     }
 
     const { position, direction } = this.muzzle(slot, ctx, _from, _wanted);
@@ -2089,7 +2089,7 @@ export class WeaponSystem {
         scale: 1.2 * beamScale(slot.part.size) * grandOf(this.robot), color: look.color, type: slot.type,
       });
       this._kick(1.4, direction);
-      feedback?.fire?.(1, this.robot.isPlayer, WEAPON_VOICE[slot.type] ?? DEFAULT_VOICE);
+      feedback?.fire?.(1, this.robot.isPlayer, WEAPON_VOICE[slot.type] ?? DEFAULT_VOICE, this.robot.position);
     } else {
       const off = slot.aim.angleTo(direction);
       const far = ctx.lockTarget?.alive ? position.distanceTo(ctx.lockTarget.position) : 0;

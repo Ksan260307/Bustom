@@ -26,12 +26,12 @@ const FADE = 1.1;
  * How far the music stands down under gunfire, how fast it gets there, and
  * how long it takes to come back.
  *
- * A third is enough to hear a shot through and not enough to notice the
- * music moving. The attack is short because a dip that arrives after the
+ * Half is enough to hear a shot through, and comes back before anybody has
+ * noticed the music moving. The attack is short because a dip that arrives after the
  * bang has opened a hole for nothing; the recovery is long enough that
  * sustained fire holds the music down smoothly rather than pumping it.
  */
-const DUCK_DEPTH = 0.34;
+const DUCK_DEPTH = 0.5;
 const DUCK_ATTACK = 0.05;
 const DUCK_RECOVER = 0.55;
 
@@ -57,6 +57,9 @@ export const TRACKS = {
   space: 'space.ogg',
 };
 
+/** One that was mastered hotter than the ones it takes turns with. */
+const TRIM = { 'fight.mp3': 0.55 };
+
 /** How many pieces are on offer for one name. */
 export function trackCount(name) {
   const v = TRACKS[name];
@@ -78,6 +81,45 @@ export class Music {
     this.available = typeof Audio !== 'undefined';
     /** Nobody is looking at the page. */
     this.away = false;
+    /** el -> what turns it up and down, where the element will not be told. */
+    this.faders = new Map();
+    this.ctx = null;
+  }
+
+  /**
+   * Take the music through the same graph the guns are in — on a phone that
+   * needs it, and nowhere else.
+   *
+   * An iPhone's audio element is as loud as the phone is: `volume` reads one
+   * whatever is written to it. So the slider did nothing there, nor the dip
+   * under gunfire, nor the fade between two pieces, and the music sat at full
+   * over everything the game had to say.
+   */
+  through(ctx) {
+    if (this.ctx || !ctx?.createMediaElementSource || !this.available) return this;
+    const probe = new Audio();
+    probe.volume = 0.5;
+    if (probe.volume === 0.5) return this;
+    this.ctx = ctx;
+    for (const [, el] of this.tracks) if (el) this._fader(el);
+    return this;
+  }
+
+  _fader(el) {
+    const node = this.ctx.createGain();
+    node.gain.value = 0;
+    this.ctx.createMediaElementSource(el).connect(node);
+    node.connect(this.ctx.destination);
+    this.faders.set(el, { node, level: 0 });
+  }
+
+  _levelOf(el) { return this.faders.get(el)?.level ?? el.volume; }
+
+  _setLevel(el, v) {
+    const f = this.faders.get(el);
+    if (!f) { el.volume = v; return; }
+    f.level = v;
+    f.node.gain.value = v;
   }
 
   /**
@@ -100,6 +142,7 @@ export class Music {
     // the game is built to run without any of it.
     el.addEventListener('error', () => this.tracks.set(file, null));
     this.tracks.set(file, el);
+    if (this.ctx) this._fader(el);
     return el;
   }
 
@@ -158,11 +201,11 @@ export class Music {
     if (this.ducked > 0) this.ducked = Math.max(0, this.ducked - dt / DUCK_RECOVER);
     const step = dt / FADE;
     const level = this.volume * (1 - this.ducked * DUCK_DEPTH);
-    for (const [, el] of this.tracks) {
+    for (const [file, el] of this.tracks) {
       if (!el) continue;
       const playing = el === this.current && !this.muted;
-      const target = playing ? level : 0;
-      const v = el.volume;
+      const target = playing ? level * (TRIM[file] ?? 1) : 0;
+      const v = this._levelOf(el);
       /*
        * Ducking is quick; changing scene is not.
        *
@@ -173,10 +216,11 @@ export class Music {
        */
       const ducking = playing && target < v;
       const rate = ducking ? Math.max(step, dt / DUCK_ATTACK) : step;
-      el.volume = Math.max(0, Math.min(1,
+      const now = Math.max(0, Math.min(1,
         v + Math.sign(target - v) * Math.min(rate, Math.abs(target - v))));
+      this._setLevel(el, now);
       // Only stopped once it is actually silent, so a fade is a fade.
-      if (el.volume <= 0.001 && el !== this.current && !el.paused) el.pause();
+      if (now <= 0.001 && el !== this.current && !el.paused) el.pause();
     }
     return this;
   }
@@ -242,6 +286,7 @@ export class Music {
       el.src = '';
     }
     this.tracks.clear();
+    this.faders.clear();
     this.current = null;
     return this;
   }

@@ -22,13 +22,66 @@ const DEFAULT_LAYERS = [
 // ============================================================
 
 /**
- * What "full volume" means for everything this makes.
+ * How hard everything that HAPPENS is driven, and how the rest sits under it.
  *
- * This number was written into four places as a bare 0.22 and could not be
- * reached from anywhere. It is now the ceiling that the options slider
- * scales, so 100% sounds exactly as the game always did.
+ * All of it used to go out at 0.22. Weighed the way an ear does it and set
+ * beside the music, a dash came out at -45 against -16: it was playing, and
+ * nobody has ever heard it. So what happens is pushed into a curve that
+ * squares it off, which is where the weight of it comes from, and what is
+ * always there stays about where it was.
  */
-const FULL_GAIN = 0.22;
+const DRIVE = 4;
+/** How far past full the curve reaches before it is flat. */
+const REACH = 5;
+const DRONE = 0.26;
+const HELD = 0.13;
+/** Recordings are mastered already, and arrive hotter than the oscillators. */
+const TAPE = 0.5;
+/** Menus are heard with nothing going on behind them. */
+const MENU = 0.5;
+/** How many of other people's shots can be placed at once. */
+const SEATS = 10;
+
+/**
+ * Thrown sideways: the crack of it lighting, the jet, the floor going out from
+ * under it and something winding down behind.
+ */
+const DASH = [
+  { kind: 'burst', gain: 0.5, from: 7600, to: 1200, life: 0.07, q: 0.5 },
+  { kind: 'burst', gain: 0.62, from: 3600, to: 240, life: 0.42, q: 0.75 },
+  { kind: 'thump', gain: 0.62, from: 170, to: 34, life: 0.26 },
+  { kind: 'zap', gain: 0.17, from: 2300, to: 210, life: 0.27, type: 'sawtooth', detune: 21 },
+  { kind: 'ring', gain: 0.07, freq: 1250, life: 0.2, slide: 0.45, partials: [1, 1.51, 2.7] },
+];
+
+/** The afterburner catching. What it does after that is held: see `update`. */
+const IGNITE = [
+  { kind: 'thump', gain: 0.7, from: 120, to: 30, life: 0.42 },
+  { kind: 'burst', gain: 0.55, from: 5200, to: 340, life: 0.34, q: 0.5 },
+  { kind: 'air', gain: 0.4, from: 420, to: 3000, life: 0.5, q: 0.7 },
+  { kind: 'zap', gain: 0.12, from: 180, to: 1500, life: 0.36, type: 'sawtooth', detune: 14 },
+];
+
+/** A machine coming apart: it goes, and then what was in it goes. */
+const BOOM = [
+  { kind: 'burst', gain: 0.6, from: 5200, to: 700, life: 0.09, q: 0.5 },
+  { kind: 'burst', gain: 0.62, from: 1900, to: 70, life: 0.85, q: 0.45 },
+  { kind: 'thump', gain: 0.9, from: 130, to: 24, life: 0.95 },
+];
+const COOKS_OFF = [
+  { kind: 'burst', at: 0.11, gain: 0.34, from: 2600, to: 160, life: 0.32, q: 0.6 },
+  { kind: 'thump', at: 0.11, gain: 0.45, from: 150, to: 40, life: 0.3 },
+  { kind: 'burst', at: 0.25, gain: 0.26, from: 1700, to: 120, life: 0.5, q: 0.6 },
+  { kind: 'ring', at: 0.06, gain: 0.12, freq: 410, life: 0.7, partials: [1, 2.31, 3.87] },
+];
+
+/** Everything that is struck rather than held, wanted ready. */
+const STRUCK = [
+  'fire-light', 'fire-pistol', 'fire-shot', 'fire-sniper', 'fire-heavy',
+  'hit-landed', 'hit-taken', 'boom', 'wreck', 'dash', 'jump', 'land', 'step',
+  'lock-on', 'lock-off', 'reload', 'swap', 'alarm', 'round',
+  'ui-move', 'ui-select', 'ui-back',
+];
 
 export class KineticFeedback {
   constructor() {
@@ -37,8 +90,19 @@ export class KineticFeedback {
     this.master = null;
     this.nodes = null;
     this.muted = false;
-    /** 0..1, from the options screen. Multiplies FULL_GAIN. */
+    /** 0..1, from the options screen. */
     this.gain = 1;
+    /** There is a fight on. Off it, only the menus are heard. */
+    this.live = false;
+    /** Where the shape being built right now goes, and whether it rings. */
+    this._to = null;
+    this._wet = null;
+    /** Where it is being listened from. See `listen`. */
+    this.ear = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
+    this.seats = [];
+    this._seat = 0;
+    /** Not before this, for the next of somebody else's. */
+    this._theirsAt = 0;
     /** Not before this, for the next of those. See `mend`. */
     this._mendAt = 0;
 
@@ -65,7 +129,6 @@ export class KineticFeedback {
      * than both.
      */
     this.samples = new Map();
-    this.sampleGain = null;
 
     /**
      * The sounds that are HELD rather than struck.
@@ -85,11 +148,27 @@ export class KineticFeedback {
     if (this.ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
+    // An iPhone with its switch on silent plays the music and not this: an
+    // audio element is media and a graph is a ringtone, unless it is told.
+    try {
+      const session = globalThis.navigator?.audioSession;
+      if (session) session.type = 'playback';
+    } catch { /* it has one and will not be told */ }
     const ctx = new AC();
     this.ctx = ctx;
 
     const master = ctx.createGain();
-    master.gain.value = 0.0;
+    master.gain.value = this.muted ? 0 : this.gain;
+    master.connect(ctx.destination);
+    // The fight stops when it is paused. The menu over it does not.
+    const fight = ctx.createGain();
+    fight.gain.value = this.live ? 1 : 0;
+    fight.connect(master);
+    this.fight = fight;
+    const menu = ctx.createGain();
+    menu.gain.value = MENU;
+    menu.connect(master);
+    this.menu = menu;
 
     /*
      * A limiter between everything and the speakers.
@@ -100,17 +179,33 @@ export class KineticFeedback {
      * Catching that here means the shots can keep the level they need
      * without every busy moment turning to gravel.
      *
-     * Barely any ratio: this is a safety net, not a sound. If it is
-     * working audibly, something upstream is too loud.
+     * And in front of it a curve, for everything that happens. Added up, a
+     * shot and the one after it are twice the number and no louder to an
+     * ear; squared off, they are thicker. That is most of what "weight" is.
      */
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -6;
+    limiter.threshold.value = -7;
     limiter.knee.value = 6;
     limiter.ratio.value = 8;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.14;
-    master.connect(limiter);
-    limiter.connect(ctx.destination);
+    // Late enough to let the front of a shot past.
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.12;
+    limiter.connect(fight);
+
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) {
+      // Short of full: the limiter hands back what it takes, and a little over.
+      curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * REACH) * 0.72;
+    }
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    shaper.connect(limiter);
+
+    // Everything that runs all the time, under all of that.
+    const drone = ctx.createGain();
+    drone.gain.value = DRONE;
+    drone.connect(limiter);
 
     // --- thruster: two detuned saws through a moving low-pass
     const oscA = ctx.createOscillator();
@@ -130,7 +225,7 @@ export class KineticFeedback {
     oscA.connect(filter);
     oscB.connect(filter);
     filter.connect(thrustGain);
-    thrustGain.connect(master);
+    thrustGain.connect(drone);
     oscA.start();
     oscB.start();
 
@@ -153,7 +248,18 @@ export class KineticFeedback {
 
     noise.connect(noiseFilter);
     noiseFilter.connect(noiseGain);
-    noiseGain.connect(master);
+    noiseGain.connect(drone);
+
+    // --- afterburner: the same noise, all the way down
+    const roarFilter = ctx.createBiquadFilter();
+    roarFilter.type = 'lowpass';
+    roarFilter.frequency.value = 300;
+    roarFilter.Q.value = 1.1;
+    const roarGain = ctx.createGain();
+    roarGain.gain.value = 0;
+    noise.connect(roarFilter);
+    roarFilter.connect(roarGain);
+    roarGain.connect(drone);
     noise.start();
 
     // A second bus for the things that HAPPEN. The drone above is driven
@@ -161,17 +267,46 @@ export class KineticFeedback {
     // is the opposite of that, and mixing the two into one gain leaves no
     // way to hear a shot over your own engine.
     const events = ctx.createGain();
-    events.gain.value = 0.9;
-    events.connect(master);
+    events.gain.value = DRIVE / REACH;
+    events.connect(shaper);
     this.events = events;
+    this._to = events;
 
-    // Recorded one-shots go through their own trim, because they were
-    // mastered by somebody else and arrive far hotter than the oscillators
-    // this game builds for itself.
-    const samples = ctx.createGain();
-    samples.gain.value = 0.42;
-    samples.connect(master);
-    this.sampleGain = samples;
+    /*
+     * The place it goes off in. Nothing here was recorded anywhere, and a bang
+     * with nothing after it is a bang in a cupboard: this is what comes back
+     * off the walls, made rather than recorded like the rest of it.
+     */
+    const echo = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.5), ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const e = echo.getChannelData(ch);
+      let low = 0;
+      for (let i = 0; i < e.length; i++) {
+        const k = i / e.length;
+        // Duller the longer it has been going round.
+        low += ((Math.random() * 2 - 1) - low) * (0.5 - 0.42 * k);
+        e[i] = low * (1 - k) ** 3.2;
+      }
+    }
+    const hall = ctx.createConvolver();
+    hall.buffer = echo;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.42;
+    wet.connect(hall);
+    hall.connect(events);
+    this.wet = wet;
+
+    // Somebody else's: from one side, and further off is quieter and duller.
+    this.seats = Array.from({ length: SEATS }, () => {
+      const far = ctx.createBiquadFilter();
+      far.type = 'lowpass';
+      far.frequency.value = 12000;
+      const level = ctx.createGain();
+      const pan = ctx.createStereoPanner?.() ?? null;
+      far.connect(level);
+      if (pan) { level.connect(pan); pan.connect(events); } else level.connect(events);
+      return { in: far, far, level, pan };
+    });
 
     /*
      * And a quieter trim for the ones that are held.
@@ -181,19 +316,82 @@ export class KineticFeedback {
      * gunshot is a hum you turn the game off over.
      */
     const held = ctx.createGain();
-    held.gain.value = 0.3;
-    held.connect(master);
+    held.gain.value = HELD;
+    held.connect(limiter);
     this.loopGain = held;
     this.noiseBuffer = buf;
 
     this.master = master;
-    this.nodes = { oscA, oscB, filter, thrustGain, noiseFilter, noiseGain };
+    this.nodes = { oscA, oscB, filter, thrustGain, noiseFilter, noiseGain, roarFilter, roarGain };
     this.enabled = true;
-    // The graph is built the first time a gesture lets it be, which is long
-    // after the options were read — so it opens at whatever volume the
-    // player already chose rather than at the hard-coded one.
-    if (!this.muted) master.gain.value = this.gain * FULL_GAIN;
+    // Ready before they are wanted. Left until each was asked for, the first
+    // of everything was silence: one dash, one shot of each gun, one kill.
+    for (const name of STRUCK) this._ready(name);
     return true;
+  }
+
+  /**
+   * Where all of this is being heard from: the camera, once a frame.
+   *
+   * @param {{x, y, z}} at
+   * @param {number} rx  which way is right of it, on the flat
+   * @param {number} rz
+   */
+  listen(at, rx, rz) {
+    const e = this.ear;
+    e.x = at.x; e.y = at.y; e.z = at.z;
+    e.rx = rx; e.rz = rz;
+    return this;
+  }
+
+  /**
+   * Put what is about to be built somewhere. Nowhere in particular is here.
+   *
+   * @param {{x, y, z}|null} from
+   * @param {boolean} rings   does it carry
+   * @param {number} least    how quiet the far side of the place may make it
+   */
+  _place(from, rings = false, least = 0.16) {
+    this._to = this.events;
+    this._wet = rings ? this.wet : null;
+    if (!from || !this.seats.length) return this;
+    const e = this.ear;
+    const x = from.x - e.x;
+    const z = from.z - e.z;
+    const d = Math.hypot(x, from.y - e.y, z);
+    const near = Math.max(least, 1.12 - d / 95);
+    const seat = this.seats[this._seat = (this._seat + 1) % this.seats.length];
+    seat.level.gain.value = Math.min(1, near);
+    seat.far.frequency.value = 1500 + 11000 * clamp01(near) ** 2;
+    // Never all the way over: one ear of a pair of headphones is unpleasant.
+    if (seat.pan) seat.pan.pan.value = d > 1 ? clamp((x * e.rx + z * e.rz) / d, -1, 1) * 0.75 : 0;
+    this._to = seat.in;
+    return this;
+  }
+
+  /** The end of anything that makes a sound: out to where it was put. */
+  _out(g) {
+    g.connect(this._to);
+    if (this._wet) g.connect(this._wet);
+  }
+
+  /** Several shapes that are one sound. */
+  _play(layers, level = 1, pitch = 1) {
+    for (const layer of layers) {
+      const o = { ...layer, gain: (layer.gain ?? 0.3) * level };
+      if (pitch !== 1) {
+        if (o.from) { o.from *= pitch; o.to *= pitch; }
+        if (o.freq) o.freq *= pitch;
+      }
+      switch (layer.kind) {
+        case 'thump': this._thump(o); break;
+        case 'zap': this._zap(o); break;
+        case 'click': this._click(o); break;
+        case 'ring': this._ring(o); break;
+        case 'air': this._air(o); break;
+        default: this._burst(o); break;
+      }
+    }
   }
 
   // ---------------------------------------------------------- one-shots
@@ -220,10 +418,11 @@ export class KineticFeedback {
    * @param {number} o.to      ...and where it falls to
    * @param {number} o.life    seconds
    * @param {number} [o.q]     how tight the band is
+   * @param {number} [o.at]    seconds from now, on the audio clock
    */
-  _burst({ gain, from, to, life, q = 1 }) {
+  _burst({ gain, from, to, life, q = 1, at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
@@ -243,7 +442,7 @@ export class KineticFeedback {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.events);
+    this._out(g);
     src.start(t, Math.max(0, offset));
     src.stop(t + life + 0.02);
     // Nothing is kept: the graph is collected once the source has stopped.
@@ -252,9 +451,9 @@ export class KineticFeedback {
   }
 
   /** A sine that drops — the body under an explosion, or a heavy hit. */
-  _thump({ gain, from, to, life }) {
+  _thump({ gain, from, to, life, at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(from, t);
@@ -266,7 +465,7 @@ export class KineticFeedback {
     g.gain.exponentialRampToValueAtTime(0.0001, t + life);
 
     osc.connect(g);
-    g.connect(this.events);
+    this._out(g);
     osc.start(t);
     osc.stop(t + life + 0.02);
     osc.onended = () => { g.disconnect(); };
@@ -298,9 +497,9 @@ export class KineticFeedback {
    * @param {OscillatorType} [o.type]  square is buzzy, sine is clean
    * @param {number} [o.detune] a second voice this many cents off, for width
    */
-  _zap({ gain, from, to, life, type = 'square', detune = 0 }) {
+  _zap({ gain, from, to, life, type = 'square', detune = 0, at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     const made = [];
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
@@ -326,7 +525,7 @@ export class KineticFeedback {
       made.push(osc);
     }
     shaper.connect(g);
-    g.connect(this.events);
+    this._out(g);
     made[made.length - 1].onended = () => { g.disconnect(); shaper.disconnect(); };
   }
 
@@ -334,9 +533,9 @@ export class KineticFeedback {
    * A dry mechanical tick. No tail, no pitch to speak of — an action
    * working, which is most of what a chaingun actually sounds like.
    */
-  _click({ gain, freq = 2400, life = 0.03 }) {
+  _click({ gain, freq = 2400, life = 0.03, at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
@@ -352,7 +551,7 @@ export class KineticFeedback {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.events);
+    this._out(g);
     src.start(t, Math.random() * (this.noiseBuffer.duration - life - 0.01));
     src.stop(t + life + 0.02);
     src.onended = () => { g.disconnect(); filter.disconnect(); };
@@ -366,9 +565,9 @@ export class KineticFeedback {
    *   `freq`. Above 1 rises, which is a shield coming up rather than a
    *   blade being swung.
    */
-  _ring({ gain, freq, life, slide = 1, partials = [1, 2.76, 5.4] }) {
+  _ring({ gain, freq, life, slide = 1, partials = [1, 2.76, 5.4], at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     let last = null;
     for (const [i, p] of partials.entries()) {
       const osc = ctx.createOscillator();
@@ -384,7 +583,7 @@ export class KineticFeedback {
       g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain / (1 + i * 1.7)), t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + span);
       osc.connect(g);
-      g.connect(this.events);
+      this._out(g);
       osc.start(t);
       osc.stop(t + span + 0.02);
       osc.onended = () => { g.disconnect(); };
@@ -397,9 +596,9 @@ export class KineticFeedback {
    * Moving air. Noise whose band OPENS rather than closes, which is a
    * launch leaving the tube instead of a report arriving.
    */
-  _air({ gain, from, to, life, q = 0.8 }) {
+  _air({ gain, from, to, life, q = 0.8, at = 0 }) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + at;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
@@ -418,7 +617,7 @@ export class KineticFeedback {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.events);
+    this._out(g);
     src.start(t, Math.random() * (this.noiseBuffer.duration - life - 0.01));
     src.stop(t + life + 0.02);
     src.onended = () => { g.disconnect(); filter.disconnect(); };
@@ -444,9 +643,16 @@ export class KineticFeedback {
    *
    * @param voice which firearm — see WEAPON_VOICE. Falls back to the light
    *   one, so a new weapon is never silent.
+   * @param from  where, if it was somebody else's.
    */
-  fire(weight = 0.5, mine = true, voice = 'fire-light') {
+  fire(weight = 0.5, mine = true, voice = 'fire-light', from = null) {
     if (!this.audible) return;
+    if (!mine) {
+      // Eight of them with a gatling each is not eight gatlings, it is a hiss.
+      const now = this.ctx.currentTime;
+      if (now < this._theirsAt) return;
+      this._theirsAt = now + 0.035;
+    }
     const w = clamp01(weight);
     /*
      * `voice` used to be a sample name and is now the whole shape — see
@@ -471,23 +677,13 @@ export class KineticFeedback {
     // than a sniper round or the music never comes back up at all.
     this.onDuck((v.duck ?? 0.6) * (mine ? 1 : 0.55));
 
-    for (const layer of v.layers ?? DEFAULT_LAYERS) {
-      const at = layer.at ?? 0;
-      const play = () => {
-        const gain = (layer.gain ?? 0.3) * level;
-        switch (layer.kind) {
-          case 'thump': this._thump({ ...layer, gain }); break;
-          case 'zap': this._zap({ ...layer, gain }); break;
-          case 'click': this._click({ ...layer, gain }); break;
-          case 'ring': this._ring({ ...layer, gain }); break;
-          case 'air': this._air({ ...layer, gain }); break;
-          default: this._burst({ ...layer, gain }); break;
-        }
-      };
-      // Staggering is what makes nine pellets sound like nine pellets, and
-      // an action work just after the charge rather than with it.
-      if (at > 0) setTimeout(play, at * 1000);
-      else play();
+    // How big a gun it is, as near as anything written down says.
+    const big = clamp01(((v.duck ?? 0.6) - 0.35) / 0.65);
+    this._place(mine ? null : from, big > 0.3);
+    this._play(v.layers ?? DEFAULT_LAYERS, level);
+    // And the part of it you feel, under whatever the rest of it is.
+    if (mine && big > 0) {
+      this._thump({ gain: 0.5 * big * level, from: 120 - 30 * w, to: 30, life: 0.16 + 0.24 * big });
     }
 
     // The recording underneath, doing what a recording is good for — the
@@ -499,63 +695,77 @@ export class KineticFeedback {
         this._sample('fire-light', want * 0.8, 0.98);
       }
     }
+    this._place(null);
   }
 
-  /** Something arrived. `mine` is a hit WE landed — the one worth hearing. */
-  hit(weight = 0.5, mine = true) {
+  /**
+   * Something arrived. `mine` is a hit WE landed — the one worth hearing.
+   *
+   * @param {{x, y, z}|null} from  where, if neither end of it was us
+   * @param {boolean} shield       it stopped on a barrier
+   */
+  hit(weight = 0.5, mine = true, from = null, shield = false) {
     if (!this.audible) return;
     const w = clamp01(weight);
+    this._place(from, w > 0.5);
     this._burst({
-      gain: (mine ? 0.24 : 0.22) * (0.5 + w),
-      from: 5200,
-      to: 900 - w * 400,
+      gain: (mine ? 0.3 : 0.22) * (0.5 + w),
+      from: 6400,
+      to: 1100 - w * 500,
       life: 0.035 + w * 0.05,
-      q: 1.6,
+      q: 1.2,
     });
+    // The plate giving, which is lower and takes longer than the crack of it.
+    if (w > 0.2) this._burst({ gain: 0.42 * w, from: 1700, to: 150, life: 0.09 + w * 0.17, q: 0.6 });
     // Being hit gets a body to it, so it is never mistaken for landing one.
-    if (!mine) this._thump({ gain: 0.12 + w * 0.16, from: 220, to: 60, life: 0.16 });
+    if (!mine) this._thump({ gain: 0.2 + w * 0.4, from: 200, to: 42, life: 0.2 + w * 0.1 });
     // A heavy one that WE landed has one too, shorter and lower: it is the
     // round arriving in something, not somebody being hit.
-    else if (w > 0.2) this._thump({ gain: 0.12 + w * 0.26, from: 165, to: 40, life: 0.1 + w * 0.08 });
-    // Plate being struck, over the top of it: what says it was a machine.
-    if (mine) this._ring({ gain: 0.05 + w * 0.09, freq: 1500 - w * 700, life: 0.05 + w * 0.09, partials: [1, 2.76, 4.3] });
+    else if (w > 0.15) this._thump({ gain: 0.2 + w * 0.5, from: 190, to: 36, life: 0.11 + w * 0.13 });
+    // Plate being struck, over the top of it: what says it was a machine. Or
+    // glass, which says none of it got through.
+    if (shield) this._ring({ gain: 0.12 + w * 0.12, freq: 1900, life: 0.3, slide: 0.86, partials: [1, 1.5, 2.02] });
+    else if (mine) this._ring({ gain: 0.08 + w * 0.12, freq: 1500 - w * 800, life: 0.06 + w * 0.2, partials: [1, 2.76, 4.3] });
     // Which end of it you are on is the thing worth hearing, so the two are
     // different recordings rather than the same one at two volumes.
-    this._sample(
-      mine ? 'hit-landed' : 'hit-taken',
-      (mine ? 0.5 : 0.5) * (0.5 + w * 0.6),
-      1.15 - w * 0.35,
-    );
+    this._sample(mine ? 'hit-landed' : 'hit-taken', 0.6 * (0.5 + w * 0.6), 1.15 - w * 0.35);
+    this._place(null);
   }
 
   /** A blade on its way round, and the one that ends it lower and longer. */
   swing(k = 0, last = false) {
     if (!this.audible) return;
+    this._place(null, last);
     this._burst({
-      gain: last ? 0.2 : 0.13, from: last ? 1500 : 2600 + k * 300, to: last ? 380 : 900,
-      life: last ? 0.22 : 0.13, q: 2.4,
+      gain: last ? 0.5 : 0.36, from: last ? 2300 : 3400 + k * 400, to: last ? 260 : 700,
+      life: last ? 0.3 : 0.17, q: 1.3,
     });
+    this._zap({
+      gain: last ? 0.13 : 0.09, from: last ? 900 : 1300 + k * 220, to: last ? 150 : 420,
+      life: last ? 0.3 : 0.16, type: 'sawtooth', detune: 26,
+    });
+    this._ring({ gain: 0.07, freq: last ? 1500 : 2100 + k * 260, life: last ? 0.4 : 0.2, slide: 1.12, partials: [1, 2.76] });
+    if (last) this._thump({ gain: 0.42, from: 150, to: 38, life: 0.24 });
+    this._place(null);
   }
 
-  /** A machine came apart. */
-  boom(size = 1) {
+  /** Something went up. All of one, and what was in it follows. */
+  boom(size = 1, from = null) {
     if (!this.audible) return;
     const w = clamp01(size);
     // A machine coming apart is the loudest thing in the game, and the one
     // moment the music has least business being on top of.
     this.onDuck(0.8 + w * 0.2);
-    this._burst({ gain: 0.26 * (0.6 + w), from: 1800, to: 90, life: 0.5 + w * 0.4, q: 0.5 });
-    this._thump({ gain: 0.30 * (0.5 + w), from: 120, to: 28, life: 0.6 + w * 0.4 });
+    this._place(from, true, 0.3);
+    this._play(BOOM, 0.45 + w * 0.55, 1.25 - w * 0.25);
+    if (w > 0.6) this._play(COOKS_OFF, w);
     // Bigger machines come apart lower down.
-    this._sample('boom', 0.55 * (0.6 + w * 0.5), 1.15 - w * 0.35);
+    this._sample('boom', 0.7 * (0.6 + w * 0.5), 1.15 - w * 0.35);
+    this._place(null);
   }
 
   /**
    * Play a recorded one-shot, if one shipped for this event.
-   *
-   * Decoded the first time it is asked for rather than at boot: the bytes
-   * arrive long before an AudioContext exists, because a context cannot be
-   * made until the player has clicked something.
    *
    * The pitch wanders slightly on every play. Ten identical shots in two
    * seconds is the single most obvious way a sampled gun gives itself away,
@@ -566,35 +776,39 @@ export class KineticFeedback {
    * @param {number} gain   0..1
    * @param {number} pitch  centre playback rate
    */
-  _sample(name, gain, pitch = 1) {
-    if (!this.audible || !this.sampleGain) return false;
-    const ctx = this.ctx;
-
-    let entry = this.samples.get(name);
-    if (entry === undefined) {
-      const bytes = sfxBytes(name);
-      if (!bytes) { this.samples.set(name, null); return false; }
-      // Decoding takes a copy: decodeAudioData is entitled to detach the
-      // buffer it is given, and these bytes are wanted again next time.
-      entry = null;
-      this.samples.set(name, null);
-      ctx.decodeAudioData(bytes.slice(0)).then((buf) => {
-        this.samples.set(name, buf);
-      }).catch(() => { this.samples.set(name, null); });
-      return false;
-    }
+  _sample(name, gain, pitch = 1, to = this._to) {
+    if (!this.audible) return false;
+    const entry = this._ready(name);
     if (!entry) return false;
 
+    const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = entry;
     src.playbackRate.value = pitch * (0.94 + Math.random() * 0.12);
     const g = ctx.createGain();
-    g.gain.value = clamp01(gain);
+    g.gain.value = clamp01(gain) * TAPE;
     src.connect(g);
-    g.connect(this.sampleGain);
+    g.connect(to);
+    if (this._wet && to === this._to) g.connect(this._wet);
     src.start();
     src.onended = () => { g.disconnect(); };
     return true;
+  }
+
+  /** One of them, decoded, or null and it is on its way. */
+  _ready(name) {
+    const entry = this.samples.get(name);
+    if (entry !== undefined) return entry;
+    const bytes = sfxBytes(name);
+    // Not here YET, as often as not: the file may still be coming down.
+    if (!bytes) return null;
+    this.samples.set(name, null);
+    // Decoding takes a copy: decodeAudioData is entitled to detach the
+    // buffer it is given, and these bytes are wanted again next time.
+    this.ctx.decodeAudioData(bytes.slice(0)).then((buf) => {
+      this.samples.set(name, buf);
+    }).catch(() => { this.samples.set(name, null); });
+    return null;
   }
 
   /**
@@ -632,28 +846,22 @@ export class KineticFeedback {
     }
   }
 
-  /**
-   * How loud everything this makes is, 0..1.
-   *
-   * The master gain was 0.22, written here, with no way to reach it — so
-   * `setMuted` was the only volume control and nothing called that either.
-   * 0.22 is now what 1.0 means, so the game at full sounds exactly as it
-   * always did and the slider only goes down from there.
-   */
+  /** How loud everything this makes is, 0..1. */
   setGain(g) {
     this.gain = Math.max(0, Math.min(1, Number.isFinite(g) ? g : 1));
-    if (this.master && !this.muted) this.master.gain.value = this.gain * FULL_GAIN;
+    if (this.master && !this.muted) this.master.gain.value = this.gain;
     return this;
   }
 
   setMuted(m) {
     this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : this.gain * FULL_GAIN;
+    if (this.master) this.master.gain.value = m ? 0 : this.gain;
   }
 
   resume() {
     this.wake();
-    if (this.master && !this.muted) this.master.gain.value = this.gain * FULL_GAIN;
+    this.live = true;
+    if (this.fight) this.fight.gain.value = 1;
   }
 
   /**
@@ -667,8 +875,10 @@ export class KineticFeedback {
     return this;
   }
 
+  /** The fight, that is. A menu over the top of it goes on being one. */
   suspend() {
-    if (this.master) this.master.gain.value = 0;
+    this.live = false;
+    if (this.fight) this.fight.gain.value = 0;
   }
 
   /**
@@ -727,24 +937,52 @@ export class KineticFeedback {
   /** A footfall. Pitched down for a heavy machine, up for a light one. */
   step(weight = 0.5) {
     if (!this.audible) return;
-    this._sample('step', 0.16 + weight * 0.2, 1.25 - weight * 0.5);
+    this._sample('step', 0.1 + weight * 0.22, 1.25 - weight * 0.5);
+    if (weight > 0.3) this._thump({ gain: 0.12 * weight, from: 110, to: 38, life: 0.09 + weight * 0.06 });
   }
 
   /** Landing, which is a footfall with the whole machine behind it. */
   land(weight = 0.5) {
     if (!this.audible) return;
-    this._sample('land', 0.2 + weight * 0.34, 1.2 - weight * 0.45);
+    this._place(null, weight > 0.5);
+    this._sample('land', 0.4 + weight * 0.5, 1.2 - weight * 0.45);
+    this._thump({ gain: 0.26 + weight * 0.4, from: 150 - weight * 50, to: 32, life: 0.18 + weight * 0.16 });
+    this._burst({ gain: 0.16 + weight * 0.14, from: 1500, to: 180, life: 0.2, q: 0.6 });
+    this._place(null);
   }
 
-  /** Leaving the ground, and being thrown sideways. */
+  /** Leaving the ground. */
   jump(weight = 0.5) {
     if (!this.audible) return;
-    this._sample('jump', 0.18 + weight * 0.2, 1.15 - weight * 0.35);
+    this._sample('jump', 0.4 + weight * 0.3, 1.15 - weight * 0.35);
+    this._burst({ gain: 0.26, from: 900, to: 3200, life: 0.26, q: 0.7 });
+    this._thump({ gain: 0.22 + weight * 0.2, from: 130, to: 44, life: 0.16 });
   }
 
-  dash() {
+  /**
+   * Thrown sideways.
+   *
+   * @param {number} weight  a light one is higher and shorter
+   * @param {{x, y, z}|null} from  where, if it was somebody else's
+   */
+  dash(weight = 0.5, from = null) {
     if (!this.audible) return;
-    this._sample('dash', 0.3, 1.05);
+    const w = clamp01(weight);
+    if (!from) this.onDuck(0.55);
+    this._place(from, true);
+    this._play(DASH, from ? 0.5 : 0.92 + w * 0.2, 1.22 - w * 0.42);
+    this._sample('dash', from ? 0.4 : 0.85, 1.2 - w * 0.35);
+    this._place(null);
+  }
+
+  /** The afterburner catching. */
+  ignite(weight = 0.5) {
+    if (!this.audible) return;
+    const w = clamp01(weight);
+    this.onDuck(0.6);
+    this._place(null, true);
+    this._play(IGNITE, 0.85 + w * 0.2, 1.2 - w * 0.4);
+    this._place(null);
   }
 
   /** A magazine going back in, and a plate being wired to the trigger. */
@@ -753,7 +991,12 @@ export class KineticFeedback {
   swap() { if (this.audible) this._sample('swap', 0.3); }
 
   /** A machine coming apart. Bigger than any single hit on it. */
-  wreck(weight = 1) { if (this.audible) this._sample('wreck', 0.4 + weight * 0.25, 0.95); }
+  wreck(weight = 1, from = null) {
+    if (!this.audible) return;
+    this._place(from, true, 0.3);
+    this._sample('wreck', 0.6 + weight * 0.35, 0.95);
+    this._place(null);
+  }
 
   /** Something the player has to be told rather than shown. */
   alarm(gain = 0.3) { if (this.audible) this._sample('alarm', gain); }
@@ -765,7 +1008,7 @@ export class KineticFeedback {
   ui(which = 'move') {
     if (!this.audible) return;
     const at = { move: 0.13, select: 0.22, back: 0.18 }[which] ?? 0.15;
-    this._sample(`ui-${which}`, at);
+    this._sample(`ui-${which}`, at / TAPE, 1, this.menu);
   }
 
   update(s, dt) {
@@ -796,6 +1039,11 @@ export class KineticFeedback {
     n.noiseFilter.frequency.setTargetAtTime(600 + jerkN * 3400, t, 0.04);
     n.noiseGain.gain.setTargetAtTime(jerkN * 0.14 + impact * 0.35, t, 0.03);
 
+    // Flat out. Deeper than the thruster and a good deal louder than it.
+    const boost = clamp01(s.boost ?? 0);
+    n.roarFilter.frequency.setTargetAtTime(260 + boost * 1500 + s.speed * 14, t, 0.06);
+    n.roarGain.gain.setTargetAtTime(boost * 1.5, t, 0.05);
+
     /*
      * The three held sounds, moved rather than fired.
      *
@@ -818,7 +1066,7 @@ export class KineticFeedback {
 
     const gait = clamp01(s.gait ?? 0);
     this._hold('servo', gait * 0.16 * (s.grounded ?? 1), 0.85 + gait * 0.5);
-    this._hold('thrust', clamp01(s.thrust) * 0.3, 0.9 + clamp01(s.thrust) * 0.4);
+    this._hold('thrust', clamp01(clamp01(s.thrust) * 0.4 + boost * 0.6), 0.9 + clamp01(s.thrust) * 0.4 + boost * 0.25);
     this._hold('blade', clamp01(s.blade ?? 0) * 0.24, 1);
   }
 }

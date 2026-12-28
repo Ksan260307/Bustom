@@ -93,6 +93,12 @@ function fakeAudio() {
       });
     }
 
+    createWaveShaper() { return node('shaper', { curve: null, oversample: 'none' }); }
+
+    createStereoPanner() { return node('panner', { pan: param() }); }
+
+    createConvolver() { return node('convolver', { buffer: null }); }
+
     createBuffer(ch, len, rate) {
       return { duration: len / rate, getChannelData: () => new Float32Array(len) };
     }
@@ -202,5 +208,98 @@ describe('a gun going off', () => {
     const before = audio.built.length;
     fb.fire(0.9, true, WEAPON_VOICE.sniper);
     expect(audio.built.length, 'muted still built nodes').toBe(before);
+  });
+});
+
+describe('and everything else that happens', () => {
+  let prevWindow;
+
+  beforeEach(() => { prevWindow = globalThis.window; });
+  afterEach(() => { globalThis.window = prevWindow; });
+
+  /** The loudest any one shape in it is asked to be, before the curve. */
+  const loudest = (audio, from) => Math.max(...audio.built.slice(from)
+    .filter((b) => b.kind === 'gain')
+    .map((b) => Math.max(0, ...b.node.gain.calls.map((c) => c[1]))));
+
+  it('drives what happens a long way over what is always there', () => {
+    // A dash went out at -45 against music at -16. It was playing the whole
+    // time, and nobody had ever heard one.
+    const { fb } = armed();
+    expect(fb.events.gain.value * 5, 'what happens').toBeGreaterThan(2);
+    expect(fb.loopGain.gain.value, 'and what is held').toBeLessThan(0.3);
+  });
+
+  it('makes a dash out of more than a hiss, and as big as a gun', () => {
+    const { fb, audio } = armed();
+    const from = audio.built.length;
+    fb.dash(0.5);
+    const made = audio.built.slice(from);
+    expect(made.filter((b) => b.kind === 'osc').length, 'nothing with a pitch').toBeGreaterThan(2);
+    expect(made.filter((b) => b.kind === 'source').length, 'no air in it').toBeGreaterThan(1);
+    const dash = loudest(audio, from);
+    const gun = audio.built.length;
+    fb.fire(0.5, true, WEAPON_VOICE.shot);
+    expect(dash).toBeGreaterThan(loudest(audio, gun) * 0.7);
+  });
+
+  it('puts the weight of a heavy gun under it, and leaves a light one alone', () => {
+    const thumps = (voice) => {
+      const { fb, audio } = armed();
+      const from = audio.built.length;
+      fb.fire(0.5, true, voice);
+      return audio.built.slice(from).filter((b) => b.kind === 'osc').length
+        - voice.layers.filter((l) => l.kind === 'thump').length;
+    };
+    expect(thumps(WEAPON_VOICE.magnum)).toBe(1);
+    expect(thumps(WEAPON_VOICE.gatling)).toBe(0);
+  });
+
+  it('hears somebody else from where they are, and quieter from further off', () => {
+    const { fb } = armed();
+    fb.listen({ x: 0, y: 0, z: 0 }, 1, 0);
+    const seat = () => fb.seats[fb._seat];
+    fb.dash(0.5, { x: 10, y: 0, z: 0 });
+    const near = seat();
+    expect(near.pan.pan.value, 'on the right').toBeGreaterThan(0.4);
+    fb.dash(0.5, { x: -70, y: 0, z: 0 });
+    const far = seat();
+    expect(far.pan.pan.value, 'on the left').toBeLessThan(-0.4);
+    expect(far.level.gain.value).toBeLessThan(near.level.gain.value);
+    expect(far.far.frequency.value, 'and duller').toBeLessThan(near.far.frequency.value);
+    expect(fb._to, 'and what is ours is still here').toBe(fb.events);
+  });
+
+  it('does not add up eight of them shooting at once', () => {
+    const { fb, audio } = armed();
+    fb.ctx.currentTime = 1;
+    fb.fire(0.5, false, WEAPON_VOICE.gatling, { x: 5, y: 0, z: 0 });
+    const once = audio.built.length;
+    for (let i = 0; i < 7; i++) fb.fire(0.5, false, WEAPON_VOICE.gatling, { x: 5, y: 0, z: 0 });
+    expect(audio.built.length).toBe(once);
+    fb.fire(0.5, true, WEAPON_VOICE.gatling);
+    expect(audio.built.length, 'ours always goes off').toBeGreaterThan(once);
+  });
+
+  it('stops the fight when it is paused, and not the menu over it', () => {
+    const { fb } = armed();
+    fb.setGain(0.6);
+    fb.resume();
+    expect(fb.fight.gain.value).toBe(1);
+    fb.suspend();
+    // Moved while it is paused, which is where the slider is.
+    fb.setGain(0.8);
+    expect(fb.fight.gain.value, 'the fight came back by itself').toBe(0);
+    expect(fb.master.gain.value).toBe(0.8);
+    expect(fb.menu.gain.value).toBeGreaterThan(0);
+  });
+
+  it('has every one of them ready before it is wanted', () => {
+    // Decoded when it was first asked for, the first of everything was silent.
+    const asked = [];
+    const real = KineticFeedback.prototype._ready;
+    KineticFeedback.prototype._ready = function (name) { asked.push(name); return real.call(this, name); };
+    try { armed(); } finally { KineticFeedback.prototype._ready = real; }
+    for (const name of ['dash', 'jump', 'land', 'boom', 'hit-landed', 'fire-heavy']) expect(asked).toContain(name);
   });
 });

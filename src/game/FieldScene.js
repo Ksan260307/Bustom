@@ -1645,10 +1645,10 @@ export class FieldScene {
       this.tempo.hold(mine ? 0.09 : 0.05);
       if (mine) this.tempo.slow(0.45, 0.7);
       this.hitPulse = Math.max(this.hitPulse, mine ? 0.9 : 0.55);
-      this.feedback.boom?.(mine ? 1 : 0.75);
+      this.feedback.boom?.(mine ? 1 : 0.85, mine ? null : robot.position);
       // A machine coming apart is bigger than any single hit on it, so it
       // gets a sound of its own on top of the blast.
-      this.feedback.wreck?.(mine ? 1 : 0.7);
+      this.feedback.wreck?.(mine ? 1 : 0.7, mine ? null : robot.position);
       // A kill is the one moment the whole loop pays out, and it used to
       // look exactly like taking a hit. It gets a ring of its own, a bigger
       // shake, and a mark where it happened.
@@ -1864,7 +1864,7 @@ export class FieldScene {
       this.effects.collapse(box);
       const near = 1 - clamp01(this.player.position.distanceTo(box.getCenter(_v)) / 70);
       this.hitPulse = Math.max(this.hitPulse, 0.15 + near * 0.45);
-      this.feedback.boom?.(0.3 + near * 0.4);
+      this.feedback.boom?.(0.3 + near * 0.4, _v);
     }
     fell.length = 0;
   }
@@ -1937,7 +1937,7 @@ export class FieldScene {
         if (c.robot.shield) this.barriers.struck(c.robot, c.position);
         const mine = robot === this.player;
         this.hitPulse = Math.max(this.hitPulse, c.last ? 0.45 : 0.28);
-        if (mine || c.robot === this.player) this.feedback.hit?.(c.last ? 1 : 0.6, mine);
+        if (mine || c.robot === this.player) this.feedback.hit?.(c.last ? 1 : 0.6, mine, null, !!c.robot.shield);
         if (mine) { this.sinceHeld = 1; this._connected(c.last ? 1 : 0.6, c.last ? 0.085 : 0.05); }
       }
       swing.landed.length = 0;
@@ -2106,6 +2106,35 @@ export class FieldScene {
   }
 
   /**
+   * Whoever threw themselves sideways this step, or lit the afterburner.
+   *
+   * Counted off the machine and not off the key: one pressed with nothing left
+   * to do it with did not happen. Everybody's, because the one worth hearing
+   * is the one going past your ear.
+   */
+  _launches() {
+    this._heard ??= new WeakMap();
+    for (const robot of this._machines()) {
+      const { body } = robot;
+      let was = this._heard.get(robot);
+      if (!was) this._heard.set(robot, was = { dashes: body.dashes, lit: false, since: 99 });
+      const threw = robot.alive && body.dashes > was.dashes;
+      const lit = robot.alive && !!body.boosting;
+      const mine = robot === this.player;
+      const weight = clamp01(robot.stats.weightClass ?? 0.5);
+      if (threw && (mine || robot.position.distanceTo(this.player.position) < 60)) {
+        this.feedback.dash?.(weight, mine ? null : robot.position);
+      }
+      // Tapped, it does not catch over and over.
+      was.since++;
+      if (lit && !was.lit && mine && was.since > 18) this.feedback.ignite?.(weight);
+      if (lit) was.since = 0;
+      was.dashes = body.dashes;
+      was.lit = lit;
+    }
+  }
+
+  /**
    * A footfall, once per foot, per stride.
    *
    * Taken from the gait clock the animator is already running rather than
@@ -2200,9 +2229,6 @@ export class FieldScene {
       this.feedback.jump?.(clamp01(p.stats.weightClass ?? 0.5));
     }
     this._wasOnFloor = onFloor;
-    if (this.input.dash && !this._dashWas) this.feedback.dash?.();
-    this._dashWas = !!this.input.dash;
-
     if (this.seated) this._watchKeys();
     else if (this.input.consume('reset', 0.2)) this.respawn();
 
@@ -2232,6 +2258,7 @@ export class FieldScene {
     }
 
     pressApart(this._machines());
+    this._launches();
 
     this._checkDeaths();
     this.director?.update(dt);
@@ -2266,7 +2293,7 @@ export class FieldScene {
         this.debris.blast?.(hit.position, hit.blast * 0.45);
         this.effects.fireball(hit.position, { scale: hit.blast * 0.42, color: hit.tint ?? undefined });
         this.hitPulse = Math.max(this.hitPulse, 0.5);
-        this.feedback.boom?.(0.45);
+        this.feedback.boom?.(0.45, hit.position);
       } else {
         // Everything else gets sparks, in the colour of the round that made
         // them — including the ones that hit the floor. A shot that lands
@@ -2285,14 +2312,17 @@ export class FieldScene {
         // Only what LANDED on somebody is worth a sound. A round hitting the
         // floor is already saying so with sparks, and forty of them a second
         // off a gatling is a hiss.
-        if (hit.robot) this.feedback.hit?.(weight, hit.robot !== this.player);
+        if (hit.robot) {
+          const ours = hit.by === this.player || hit.robot === this.player;
+          this.feedback.hit?.(weight, hit.robot !== this.player, ours ? null : hit.position, !!hit.robot.shield);
+        }
       }
     }
     // And what rounds have done that was not hitting anything.
     for (const m of this.projectiles.marks) {
       this.effects.mark(m);
       if (m.kind === 'pillar') {
-        this.feedback.boom?.(0.6);
+        this.feedback.boom?.(0.6, m.position);
         this.hitPulse = Math.max(this.hitPulse, 0.4);
       }
     }
@@ -2420,6 +2450,8 @@ export class FieldScene {
     this.wake.update(this._machines(), dt);
 
     // ---- feedback
+    _dir.set(1, 0, 0).transformDirection(this.camera.matrixWorld);
+    this.feedback.listen?.(this.camera.position, _dir.x, _dir.z);
     this.feedback.update({
       thrust: tel.thrust, jerk: tel.jerk, speed: tel.speed,
       impact: Math.max(tel.impact, this.hitPulse, tel.stagger ?? 0), strain: tel.strain,
@@ -2429,6 +2461,7 @@ export class FieldScene {
       gait: clamp01((p.animator?.gaitFreq ?? 0) / 3),
       grounded: p.body.env?.grounded ?? 0,
       blade: p.weapons?.bladeGlow ?? 0,
+      boost: p.alive ? p.body.boostOutput ?? 0 : 0,
       // What this place sounds like. Seven arenas made no sound at all
       // until now, so a salt flat and the inside of a canyon were the same
       // silence with different pictures over it.

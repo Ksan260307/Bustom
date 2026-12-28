@@ -144,7 +144,7 @@ describe('the music gets out of the way', () => {
   it('drops when something loud happens, and comes back on its own', () => {
     const made = fakeAudio();
     const m = new Music({ volume: 1 });
-    m.play('fight');
+    m.play('fight', 1);
     // Up to full first, so the dip is measured from somewhere.
     for (let i = 0; i < 40; i++) m.update(0.05);
     const settled = made[0].volume;
@@ -215,5 +215,61 @@ describe('the music gets out of the way', () => {
     m.duck(1);
     for (let i = 0; i < 3; i++) m.update(0.05);
     expect(made[0].paused, 'still playing, just quieter').toBe(false);
+  });
+});
+
+describe('a phone whose audio elements will not be turned down', () => {
+  /** An iPhone: `volume` is one, whatever is written to it. */
+  const deaf = () => {
+    const made = fakeAudio();
+    const A = globalThis.Audio;
+    globalThis.Audio = class extends A {
+      constructor() {
+        super();
+        Object.defineProperty(this, 'volume', { get: () => 1, set() {} });
+      }
+    };
+    return made;
+  };
+  const graph = () => {
+    const faders = [];
+    return {
+      faders,
+      destination: {},
+      createGain() { const n = { gain: { value: 1 }, connect() {} }; faders.push(n); return n; },
+      createMediaElementSource: () => ({ connect() {} }),
+    };
+  };
+
+  it('is turned down in the graph instead, and stands down under a gun', () => {
+    deaf();
+    const ctx = graph();
+    const m = new Music({ volume: 0.4 });
+    m.play('title');
+    m.through(ctx);
+    expect(ctx.faders.length).toBe(1);
+    for (let i = 0; i < 60; i++) m.update(0.05);
+    expect(ctx.faders[0].gain.value).toBeCloseTo(0.4, 2);
+    m.duck(1);
+    for (let i = 0; i < 2; i++) m.update(0.05);
+    expect(ctx.faders[0].gain.value).toBeLessThan(0.3);
+  });
+
+  it('and one asked for afterwards goes the same way', () => {
+    deaf();
+    const ctx = graph();
+    const m = new Music({ volume: 0.4 });
+    m.through(ctx).play('title');
+    m.play('garage');
+    expect(ctx.faders.length).toBe(2);
+  });
+
+  it('while everybody else is left alone', () => {
+    fakeAudio();
+    const ctx = graph();
+    const m = new Music();
+    m.play('title');
+    m.through(ctx);
+    expect(ctx.faders.length).toBe(0);
   });
 });
