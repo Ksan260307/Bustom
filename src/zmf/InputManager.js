@@ -14,6 +14,18 @@ import { TouchReader } from './TouchReader.js';
 const PX_TO_RATE = 0.0011;
 /** How long after a finger a click is still that finger's echo, ms. */
 const FINGER_ECHO = 1200;
+/**
+ * How far the wheel has to go to be one click of it, in pixels. An ordinary
+ * mouse says a hundred or so at a time. One without clicks says a few, many
+ * times over, and those are added up.
+ */
+const NOTCH = 40;
+/** What a wheel that counts in lines, or in pages, means by one. */
+const WHEEL_UNIT = [1, 33, 400];
+/** Clicks waiting their turn. A wheel spun loose is not forty changes of gun. */
+const NOTCHES = 4;
+/** Two presses inside this are a double, seconds. */
+const DOUBLE = 0.26;
 /** Angular rate treated as full stick deflection, rad/s. */
 const RATE_REF = 6.0;
 /**
@@ -40,8 +52,8 @@ export const DEFAULT_BINDINGS = {
   down: ['ShiftLeft', 'ShiftRight'],
   boost: ['KeyE'],
   fire: ['Mouse0'],
-  weaponNext: ['KeyC'],
-  weaponPrev: ['KeyX'],
+  weaponNext: ['WheelDown', 'KeyC'],
+  weaponPrev: ['WheelUp', 'KeyX'],
   lock: ['KeyF'],
   cycleTarget: ['Tab'],
   lockLeft: ['ArrowLeft'],
@@ -137,6 +149,15 @@ export const ACTION_LABEL = {
 
 export const ACTIONS = Object.keys(DEFAULT_BINDINGS);
 
+/**
+ * What the wheel can be given: anything that is pressed and not held. A click
+ * of it is down for one step, which is no way to walk.
+ */
+export const WHEEL_ACTIONS = [
+  'weaponNext', 'weaponPrev', 'lock', 'cycleTarget', 'lockLeft', 'lockRight',
+  'layerA', 'layerB', 'layerC', 'reset',
+];
+
 const KEY_NAMES = {
   Space: 'Space',
   ShiftLeft: '左Shift', ShiftRight: '右Shift',
@@ -147,6 +168,7 @@ const KEY_NAMES = {
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
   Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\',
   Comma: ',', Period: '.', Slash: '/',
+  WheelUp: 'ホイール上', WheelDown: 'ホイール下',
 };
 
 const MOUSE_NAMES = ['左クリック', 'ホイール押し', '右クリック'];
@@ -159,9 +181,9 @@ export function keyLabel(code) {
   if (!code) return '—';
   if (code.startsWith('Mouse')) {
     const n = Number(code.slice(5));
-    return MOUSE_NAMES[n] ?? t('マウス{0}', [n + 1]);
+    return MOUSE_NAMES[n] ? t(MOUSE_NAMES[n]) : t('マウス{0}', [n + 1]);
   }
-  if (KEY_NAMES[code]) return KEY_NAMES[code];
+  if (KEY_NAMES[code]) return t(KEY_NAMES[code]);
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   if (code.startsWith('Numpad')) return t('テンキー{0}', [code.slice(6)]);
@@ -182,7 +204,7 @@ export class InputManager {
   constructor(domElement, { bindings = null } = {}) {
     this.dom = domElement;
     /** action -> key codes. Rebindable; nothing else in the game reads keys. */
-    this.bindings = sanitiseBindings(bindings);
+    this.bindings = sanitiseBindings(null);
     /** Bumped whenever the scheme changes, so UI can re-render on it. */
     this.onBindingsChanged = () => {};
     this.keys = new Set();
@@ -191,6 +213,10 @@ export class InputManager {
     this.buffer = [];             // { action, t } — command buffer
     this.bufferWindow = 0.28;     // seconds a buffered command stays live
     this.mouse = { dx: 0, dy: 0, wheel: 0 };
+    /** Clicks of the wheel still to be read, the one that is down, and what is left over. */
+    this._notches = [];
+    this._notched = null;
+    this._rolled = 0;
     this.pointerLocked = false;
     this.enabled = false;
     this.time = 0;
@@ -250,6 +276,9 @@ export class InputManager {
     /** True while a pad is the thing being used, for the on-screen prompts. */
     this.usingPad = false;
 
+    // All of what was saved: the bench's keys and the pad's buttons are in
+    // there too, and were written down every time and never once read.
+    if (bindings) this.loadBindings(bindings);
     this._bind();
   }
 
@@ -264,7 +293,9 @@ export class InputManager {
       this.keys.add(e.code);
       this.pressed.add(e.code);
       this._pushBuffer(e.code);
-      this._checkDoubleTap(e.code);
+      for (const [action, codes] of Object.entries(this.bindings)) {
+        if (codes.includes(e.code)) this._checkDoubleTap(action);
+      }
     };
     this._onKeyUp = (e) => {
       this.keys.delete(e.code);
@@ -292,7 +323,13 @@ export class InputManager {
       this.keys.delete(`Mouse${e.button}`);
       this.released.add(`Mouse${e.button}`);
     };
-    this._onWheel = (e) => { if (this.enabled) this.mouse.wheel += e.deltaY; };
+    // The camera's, while the camera is what is being held. A key otherwise.
+    this._onWheel = (e) => {
+      if (!this.enabled) return;
+      const far = e.deltaY * (WHEEL_UNIT[e.deltaMode] ?? 1);
+      if (this.isDown('camera')) this.mouse.wheel += far;
+      else this._roll(far);
+    };
     // Right-drag is the orbit gesture, so it must not raise a context menu.
     this._onContextMenu = (e) => { if (this.enabled && this.pointerLocked) e.preventDefault(); };
     this._onLockChange = () => {
@@ -401,6 +438,9 @@ export class InputManager {
     this.pressed.clear();
     this.buffer.length = 0;
     this.dash = null;
+    this._notches.length = 0;
+    this._notched = null;
+    this._rolled = 0;
     this.touch.clear();
     this.stick.x = this.stick.z = 0;
     this.move.set(0, 0, 0);
@@ -453,21 +493,45 @@ export class InputManager {
     return false;
   }
 
-  _checkDoubleTap(code) {
-    // Dash works in all four directions, including straight backwards.
+  /** The wheel has gone this far. One click of it is one press. */
+  _roll(far) {
+    if (far * this._rolled < 0) this._rolled = 0;
+    this._rolled = Math.abs(far) >= NOTCH ? far : this._rolled + far;
+    if (Math.abs(this._rolled) < NOTCH) return;
+    if (this._notches.length < NOTCHES) this._notches.push(this._rolled > 0 ? 'WheelDown' : 'WheelUp');
+    this._rolled = 0;
+  }
+
+  /**
+   * One click of the wheel, down for a step and up for the next. Down for two
+   * running would be one press, to anything that reads what is held.
+   */
+  _click() {
+    if (this._notched) {
+      this.keys.delete(this._notched);
+      this._notched = null;
+      return;
+    }
+    const code = this._notches.shift();
+    if (!code) return;
+    this._notched = code;
+    this.keys.add(code);
+    this.pressed.add(code);
+    this._pushBuffer(code);
+  }
+
+  /** Pressed twice: a dash, any of the six ways there are to go. */
+  _checkDoubleTap(action) {
     const sx = this.profile.invertStrafe ? -1 : 1;
-    const dirs = {
+    const dir = {
       forward: [0, 0, 1], back: [0, 0, -1],
       left: [-sx, 0, 0], right: [sx, 0, 0],
-    };
-    for (const [action, codes] of Object.entries(this.bindings)) {
-      if (!codes.includes(code) || !dirs[action]) continue;
-      const prev = this._lastTap.get(action) ?? -99;
-      if (this.time - prev < 0.26) {
-        this.dash = { dir: new THREE.Vector3().fromArray(dirs[action]), t: this.time };
-      }
-      this._lastTap.set(action, this.time);
-    }
+      up: [0, 1, 0], down: [0, -1, 0],
+    }[action];
+    if (!dir) return;
+    const prev = this._lastTap.get(action) ?? -99;
+    if (this.time - prev < DOUBLE) this.dash = { dir: new THREE.Vector3().fromArray(dir), t: this.time };
+    this._lastTap.set(action, this.time);
   }
 
   // ---------------------------------------------------------- per-frame
@@ -615,6 +679,9 @@ export class InputManager {
       }
     }
     if (Object.keys(tools).length) out.__tools = tools;
+    // Said, so that a file from before the wheel changed weapon can be told
+    // from one whose owner took it off.
+    if (out.weaponNext || out.weaponPrev) out.__wheel = true;
     // And the pad, under its own key for the same reason the tools have
     // one: a file written before the pad was rebindable simply has none.
     const pad = {};
@@ -628,7 +695,14 @@ export class InputManager {
   }
 
   loadBindings(raw) {
-    const { __tools: tools, __pad: pad, ...fight } = raw ?? {};
+    const {
+      __tools: tools, __pad: pad, __wheel: wheel, ...fight
+    } = raw ?? {};
+    if (!wheel) {
+      for (const [action, code] of [['weaponNext', 'WheelDown'], ['weaponPrev', 'WheelUp']]) {
+        if (Array.isArray(fight[action])) fight[action] = [...fight[action], code];
+      }
+    }
     if (this.pad) {
       const base = defaultPadBindings();
       for (const [action, codes] of Object.entries(pad ?? {})) {
@@ -655,6 +729,7 @@ export class InputManager {
 
     // The controller first, so everything below can add it in. A pad that
     // is not there costs one call that returns false.
+    this._click();
     const hasPad = this.enabled && this.pad.poll(this.profile);
     if (hasPad && this.pad.active) this.usingPad = true;
     const hasTouch = this.enabled && this.touch.poll(dt, this.profile);
@@ -665,7 +740,10 @@ export class InputManager {
      * steer and shoot, and those three buttons did nothing at all.
      */
     for (const from of [hasPad && this.pad, hasTouch && this.touch]) {
-      for (const action of (from ? from.pressed : [])) this.buffer.push({ action, t: this.time });
+      for (const action of (from ? from.pressed : [])) {
+        this.buffer.push({ action, t: this.time });
+        this._checkDoubleTap(action);
+      }
     }
     if (hasTouch && this.touch.dash) {
       this.dash = { dir: new THREE.Vector3().fromArray(this.touch.dash), t: this.time };

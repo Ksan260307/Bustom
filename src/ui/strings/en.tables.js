@@ -288,6 +288,8 @@ export const TABLES = {
   '盛る': 'Add',
   '左クリック': 'Left click',
   'ホイール押し': 'Middle click',
+  'ホイール上': 'Wheel up',
+  'ホイール下': 'Wheel down',
 
 
   // ---- what each machine is FOR. One line, about the job rather than the

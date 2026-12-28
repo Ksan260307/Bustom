@@ -249,6 +249,8 @@ describe('going sideways on more legs than two', () => {
     // row of feet with the other row eight metres up, and a MYRIAPOD ten.
     for (const id of ['spider', 'leviathan', 'myriapod', 'turtle', 'scarab', 'quill']) {
       const m = drive(id).go(1, 0).step(0.8);
+      // One of them is too heavy for one as it stands, and is not with a plate.
+      m.body.canDash = true;
       m.input.dash = { dir: new THREE.Vector3(1, 0, 0) };
       m.step(DT);
       m.input.dash = null;
@@ -489,6 +491,28 @@ describe('carried forward on two legs', () => {
     expect(Math.max(...at.slice(0, 5))).toBeGreaterThan(17);
     expect(at[10]).toBeGreaterThan(17);
     expect(m.an.skid).toBeLessThan(0.9);
+  });
+});
+
+describe('thrown up, and down', () => {
+  it.each(['biped', 'titan', 'pico'])('%s goes up chest first and comes down head first', (id) => {
+    const m = drive(id);
+    const dash = (y) => {
+      m.input.dash = { dir: new THREE.Vector3(0, y, 0) };
+      m.step(DT);
+      m.input.dash = null;
+    };
+    let up = 90;
+    dash(1);
+    m.step(0.3, () => { up = Math.min(up, m.hips()); });
+    expect(up, 'leaning back into it').toBeLessThan(-8);
+    m.body.position.y = 60;
+    m.body.velocity.set(0, 0, 0);
+    m.step(1.2);
+    let down = -90;
+    dash(-1);
+    m.step(0.3, () => { down = Math.max(down, m.hips()); });
+    expect(down, 'and over the front of it').toBeGreaterThan(18);
   });
 });
 

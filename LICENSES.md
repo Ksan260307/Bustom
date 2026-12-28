@@ -62,9 +62,20 @@ BLOSTOM 本体のコードとは別に、`public/kit/` 以下に外部素材を�
 | `fire-pistol.wav` | 同上 Ruger Mark III `R_30P` | bart | CC0 1.0 |
 | `dash.wav` | [Steam release sounds](https://opengameart.org/content/steam-release-sounds) Marker #2 | bart | CC0 1.0 |
 | `jump.wav` | 同上 Marker #4 | bart | CC0 1.0 |
-| `thrust.wav` | 同上 Marker #1 | bart | CC0 1.0 |
 | `servo.wav` | 同上 Marker #3 | bart | CC0 1.0 |
 | `blade.wav` | 同上 Marker #5 | bart | CC0 1.0 |
+| `swing-1.wav` | [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack) `swish-11` | artisticdude | CC0 1.0 |
+| `swing-2.wav` | 同上 `swish-7` | artisticdude | CC0 1.0 |
+| `swing-3.wav` | 同上 `swish-9` | artisticdude | CC0 1.0 |
+| `rush.wav` | [Air woosh move](https://opengameart.org/content/air-woosh-move) `air_move` | Almitory | CC0 1.0 |
+| `thrust.ogg` | [Sci-Fi Sounds](https://opengameart.org/content/sci-fi-sounds) `thrusterFire_001` | Kenney | CC0 1.0 |
+| `fire-beam.ogg` | 同上 `laserSmall_002` | Kenney | CC0 1.0 |
+| `fire-ion.ogg` | 同上 `laserSmall_004` | Kenney | CC0 1.0 |
+| `fire-ray.ogg` | 同上 `laserLarge_000` | Kenney | CC0 1.0 |
+| `shield.ogg` | 同上 `forceField_002` | Kenney | CC0 1.0 |
+| `boom-low.ogg` | 同上 `lowFrequency_explosion_000` | Kenney | CC0 1.0 |
+| `slam.ogg` | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) `metal_slam_01` | rubberduck | CC0 1.0 |
+| `scrap.ogg` | 同上 `metal_falling_01` | rubberduck | CC0 1.0 |
 | `air.ogg` | 50 CC0 Sci-Fi SFX `loop_ambient_01` | rubberduck | CC0 1.0 |
 | `deep.ogg` | [Dark Ambience Loop](https://opengameart.org/content/dark-ambience-loop) | Iwan Gabovitch (qubodup) | CC0 1.0 |
 | `hit-landed.ogg` | [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) `metal_02` | rubberduck | CC0 1.0 |
@@ -88,8 +99,9 @@ BLOSTOM 本体のコードとは別に、`public/kit/` 以下に外部素材を�
 **加工（.wav）:** フィールド録音は数MBの長尺（丘の上で数秒の風、真ん中で1発、
 長い残響）なので、`tools/cut-sfx.py` で **最大トランジェントを探して立ち上がりの
 手前まで遡り**、その前後を切り出し → 両端フェード → モノラル化 → 32kHz/16bit
-正規化。ループ音（`thrust` `servo` `blade`）は録音の中央から取り、
-末尾を先頭にクロスフェードしてつなぎ目が鳴らないようにしています。
+正規化。ループ音（`servo` `blade`）は、録音のうち音量が一定の区間だけを
+0.12秒の小片にして輪の上に重ねています（元の噴射音は0.3秒ほどしかなく、
+録音の中央を長めに切り出すと、一周ごとに無音が入っていました）。
 Vorbisエンコーダがツールチェーンに無いためWAVのままですが、
 1秒前後のモノラルなので実害はありません。
 
@@ -171,6 +183,10 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 | `fight.mp3` | 同上 `Doomed` | Alexander Ehlers | CC0 1.0 |
 | `fight2.mp3` | 同上 `Warped` | Alexander Ehlers | CC0 1.0 |
 | `fight3.mp3` | 同上 `Great mission` | Alexander Ehlers | CC0 1.0 |
+| `fight4.mp3` | [Heavy Battle 2](https://opengameart.org/content/heavy-battle-2) | MintoDog | CC0 1.0 |
+| `fight5.mp3` | [Hard Battle 1](https://opengameart.org/content/hard-battle-1) | MintoDog | CC0 1.0 |
+| `fight6.mp3` | [Hard Battle 2](https://opengameart.org/content/hard-battle-2) | MintoDog | CC0 1.0 |
+| `last.mp3` | [Heavy Boss Battle 1](https://opengameart.org/node/183631) | MintoDog | CC0 1.0 |
 | `space.ogg` | [Another space background track](https://opengameart.org/content/another-space-background-track) `ObservingTheStar` | yd | CC0 1.0 |
 
 **加工:** 改名のみ。中身は元のまま。
@@ -185,6 +201,10 @@ Vorbisエンコーダがツールチェーンに無いためWAVのままです�
 | Doomed | 2.5分 | 0.306 | 2824 | 一番明るく忙しい — 戦闘 |
 | Warped | — | — | — | 戦闘2曲目 |
 | Great mission | — | — | — | 戦闘3曲目 |
+| Heavy Battle 2 | 1.4分 | — | — | 戦闘・渓谷。185BPMのメタル |
+| Hard Battle 1 | 1.5分 | — | — | 戦闘・平原。170BPM |
+| Hard Battle 2 | 1.5分 | — | — | 戦闘・月面。140BPMのテクノ |
+| Heavy Boss Battle 1 | 1.8分 | — | — | ソロの最終ウェーブ。200BPMのメタル |
 | ObservingTheStar | 2.2分 | 0.056 | 904 | 極端に静か — 宇宙は空っぽであるべきなので |
 
 戦闘曲を1曲から3曲に増やしたとき、`fetch-assets.py` のレシピは直しましたが

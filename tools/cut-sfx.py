@@ -123,30 +123,50 @@ def cut(name, src, tail=0.9, lead=0.004, gain=0.95, rate=RATE):
     return path
 
 
-def loopable(name, src, secs=1.6, rate=RATE, gain=0.7):
-    """A stretch that can be held down.
+def steady(a, sr, within=6.0):
+    """The longest stretch of it that stays about as loud as it ever gets."""
+    h = max(1, sr // 100)
+    e = np.array([np.sqrt(np.mean(a[i:i + h] ** 2)) for i in range(0, len(a) - h, h)])
+    loud = e > e.max() * 10 ** (-within / 20)
+    best = (0, 0)
+    at = None
+    for i, on in enumerate([*loud, False]):
+        if on and at is None:
+            at = i
+        elif not on and at is not None:
+            if i - at > best[1] - best[0]:
+                best = (at, i)
+            at = None
+    return a[best[0] * h: best[1] * h]
 
-    Taken from the middle, where the recording is steady, and cross-faded
-    end to end so holding it does not tick once a loop. A hiss that ticks
-    is a hiss nobody can leave running.
+
+def held(name, src, secs=1.6, rate=RATE, gain=0.7, grain=0.12):
+    """A hiss that can be held down, out of one that was over in a moment.
+
+    The middle of the recording used to be taken and called steady. It was
+    not: a hiss in this library is a third of a second long, and everything
+    that was held down stopped for as long again on every time round. So only
+    the part that IS steady is used, laid over itself in short pieces from
+    here and there in it, round a ring, which has no join to hear.
     """
     a, sr = read_wav(src)
-    want = int(sr * secs)
-    if len(a) < want * 2:
-        want = max(1, len(a) // 2)
-    mid = len(a) // 2
-    seg = a[mid - want // 2: mid + want // 2].astype(np.float32).copy()
-
-    xf = min(int(sr * 0.15), len(seg) // 4)
-    if xf > 0:
-        head = seg[:xf].copy()
-        seg[:xf] *= np.linspace(0, 1, xf)
-        seg[-xf:] = seg[-xf:] * np.linspace(1, 0, xf) + head * np.linspace(1, 0, xf)[::-1]
-    seg = resample(seg, sr, rate)
-    peak = float(np.max(np.abs(seg))) or 1.0
-    seg = seg * (gain / peak)
-    n = write_wav(os.path.join(OUT, name), seg, rate)
-    print('  %-16s %5.2fs loop from %s' % (name, n / rate, os.path.basename(src)))
+    a = resample(steady(a, sr), sr, rate)
+    n = int(rate * grain)
+    if len(a) < n * 2:
+        n = max(8, len(a) // 2)
+    out = np.zeros(int(rate * secs), dtype=np.float32)
+    env = np.hanning(n).astype(np.float32)
+    # The same every time it is run.
+    rng = np.random.default_rng(1)
+    hop = n // 4
+    for at in range(0, len(out), hop):
+        i = int(rng.integers(0, len(a) - n + 1))
+        k = (at + np.arange(n)) % len(out)
+        out[k] += a[i:i + n] * env
+    out *= gain / (float(np.max(np.abs(out))) or 1.0)
+    m = write_wav(os.path.join(OUT, name), out, rate)
+    print('  %-16s %5.2fs held, from %.2fs of %s'
+          % (name, m / rate, len(a) / rate, os.path.basename(src)))
 
 
 def main():
@@ -169,12 +189,19 @@ def main():
     # under pressure, not an oscillator.
     cut('dash.wav', hiss % 2, tail=0.55, lead=0.01)
     cut('jump.wav', hiss % 4, tail=0.7, lead=0.01)
-    loopable('thrust.wav', hiss % 1, secs=1.8, gain=0.75)
-    loopable('servo.wav', hiss % 3, secs=1.4, gain=0.6)
+    held('servo.wav', hiss % 3, secs=1.4, gain=0.6)
     # An energy blade has no field recording anywhere, so it gets the one
     # honest thing available: pressurised air, held. The synthesised layer
     # underneath is what makes it electric.
-    loopable('blade.wav', hiss % 5, secs=1.2, gain=0.55)
+    held('blade.wav', hiss % 5, secs=1.2, gain=0.55)
+
+    print('cut  what goes past')
+    # Twenty hundredths of a second at the most, every one of them. Short and
+    # high, longer, longest: the first cuts of four, and then the last.
+    for i, n in enumerate([11, 7, 9]):
+        cut('swing-%d.wav' % (i + 1), os.path.join(RAW, 'swish-%d.wav' % n), tail=0.18, lead=0.03)
+    # Most of a second of something big going by, loudest in the middle.
+    cut('rush.wav', os.path.join(HERE, 'dl', 'air_move.wav'), tail=0.75, lead=0.09)
 
 
 if __name__ == '__main__':

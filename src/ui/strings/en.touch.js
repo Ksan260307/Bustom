@@ -62,5 +62,5 @@ export const TOUCH = {
   左側をなぞる: 'Drag on the left',
   右側をなぞる: 'Drag on the right',
   '上昇 / 下降': 'Up / Down',
-  '跳ぶ・飛ぶ、降りる': 'Jump or fly, and come down',
+  '跳ぶ・飛ぶ、降りる。2回押すとダッシュ': 'Jump or fly, and come down. Twice to dash',
 };

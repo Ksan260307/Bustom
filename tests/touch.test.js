@@ -83,6 +83,11 @@ describe('what two thumbs say', () => {
     expect(r.dash).toEqual([-1, 0, 0]);
     r.poll(DT);
     expect(r.dash, 'once').toBe(null);
+    // Going up with the stick let go of, it is up.
+    r.push(0, 0).press('up').askDash().poll(DT);
+    expect(r.dash).toEqual([0, 1, 0]);
+    r.push(0, -1).askDash().poll(DT);
+    expect(r.dash).toEqual([0, 0, 1]);
   });
 
   it('put away, it lets go of everything', () => {
@@ -230,6 +235,18 @@ describe('the buttons', () => {
 
   it('has everything a fight needs', () => {
     expect([...pad.buttons.keys()].sort()).toEqual(['arm', 'dash', 'down', 'fire', 'target', 'up']);
+  });
+
+  it('says boost where there is no dash, and is dim where there is neither', () => {
+    const says = (body) => {
+      app.field.player = { body };
+      pad.tick(0.016);
+      const b = pad.buttons.get('dash');
+      return [b.getAttribute('aria-label'), b.classList.contains('off')];
+    };
+    expect(says({ canDash: true, canBoost: false })).toEqual(['ダッシュ', false]);
+    expect(says({ canDash: false, canBoost: true })).toEqual(['ブースト', false]);
+    expect(says({ canDash: false, canBoost: false })).toEqual(['ダッシュ', true]);
   });
 
   it('is one wheel: no two pieces of it share any of it', () => {

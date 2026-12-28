@@ -6,8 +6,10 @@ import { AngularDynamics } from './AngularDynamics.js';
 import { AssistController } from './AssistController.js';
 import { RelativeSpaceMapper } from './RelativeSpace.js';
 import { EnvironmentInterference } from './EnvInterference.js';
-import { STAGGER, SHOVE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, FIGHTER } from '../core/constants.js';
-import { NO_MODS } from '../core/Plates.js';
+import {
+  STAGGER, SHOVE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, FIGHTER, DASH, SOAR,
+} from '../core/constants.js';
+import { NO_MODS, addMods, holdMods } from '../core/Plates.js';
 
 // ============================================================
 //  ZMF §9 : the update flow, assembled.
@@ -46,13 +48,14 @@ const ENGINES = { push: 1.6, least: 0.35 };
  * They pushed ahead whatever was held. A dash backwards with the button kept
  * down left at 27 m/s, was going the other way an eighth of a second later,
  * and arrived at whatever it was getting away from at 33. Sideways went a
- * third of the way round to the front as well.
+ * third of the way round to the front as well. Straight up went at an angle.
  *
  * @param {THREE.Vector3} m body-local command, modified in place
+ * @param {boolean} upright  going up or down, and that is all it was asked for
  */
-function engines(m) {
+function engines(m, upright) {
   const held = Math.hypot(m.x, m.z);
-  if (held < 0.02) m.z = ENGINES.least;
+  if (held < 0.02) m.z = upright ? 0 : ENGINES.least;
   else if (held < ENGINES.least) { m.x *= ENGINES.least / held; m.z *= ENGINES.least / held; }
   m.z *= ENGINES.push;
 }
@@ -206,6 +209,9 @@ export class ZMFBody {
     // Hard and immediate. A boost you have to wait for is a boost you stop
     // using, so the impulse is big and the cooldown short.
     this.dashSpeed = (17 + stats.agility * 17) * (1 + (stats.dashBonus ?? 0));
+    /** Metres out of one of them, and whether that is worth calling one. */
+    this.dashReach = this._dashReach(stats);
+    this.canDash = this.dashReach >= DASH.least;
     /**
      * The boost thruster is a fitted part, not a birthright: a machine with
      * no BOOST plate has nothing to light.
@@ -443,6 +449,33 @@ export class ZMFBody {
   }
 
   /**
+   * How far it gets in the first half second of a dash along the floor, from
+   * standing, whichever way it is best at.
+   *
+   * Out of the same drag, the same feet and the same top speed it moves by, so
+   * nothing here is a list of machines, or a weight above which there are none:
+   * hang enough thrust on a heavy one, or the plates that throw it further, and
+   * it dashes. What its plates only do now and then is not counted.
+   */
+  _dashReach(stats) {
+    const mods = { ...NO_MODS };
+    for (const m of stats.fitted ?? []) if (m.gives) addMods(mods, m.gives);
+    holdMods(mods);
+    const dt = 1 / 60;
+    const slip = 2 ** (-2.4 * this.grip * mods.grip * dt);
+    const cap = this.groundSpeedCap * mods.ground;
+    let v = this.dashSpeed * mods.dash * Math.max(mods.dashFore, mods.dashSide, mods.dashBack * 0.9);
+    let gone = 0;
+    for (let i = Math.round(DASH.within / dt); i > 0; i--) {
+      v *= Math.exp(-this.inertia.computeDrag(v, 0, NaN, 1) * dt) * slip;
+      gone += v * dt;
+      if (v > cap) v *= 1 - clamp01(((v - cap) / cap) * 3.2 * dt);
+    }
+    this.inertia.zeta = 0;
+    return gone;
+  }
+
+  /**
    * One leg, going somewhere: down, off again, and down.
    *
    * Not something it is told to do. It is how it walks, so it costs nothing,
@@ -670,13 +703,30 @@ export class ZMFBody {
     // A dash costs no energy. Its own cooldown is what limits it, and
     // charging for it too meant a machine low on energy could neither boost
     // nor dodge — the two things you need most at exactly that moment.
+    //
+    // Going up is the exception. Height is what the tank is for: free, a
+    // machine with nothing left in it went to the ceiling a dash at a time.
+    if (!this.canDash) input.dash = null;
     if (input.dash && this.dashCooldown <= 0 && !this.jammed) {
-      _tmp.copy(input.dash.dir).applyQuaternion(this.angular.quaternion);
-      if (groundedNow > 0.5) _tmp.y = 0;
+      const { y } = input.dash.dir;
+      const rises = y > 0.5;
+      // Up is up and down is down, whichever way its nose is pointing.
+      if (rises || y < -0.5) {
+        // Nowhere to go down to, nothing to go up on, or a plate that says no.
+        const can = rises ? hasLift && (!this.noFly || groundedNow > 0.5) : groundedNow <= 0.5;
+        _tmp.set(0, can ? y : 0, 0);
+      } else {
+        _tmp.copy(input.dash.dir).applyQuaternion(this.angular.quaternion);
+        if (groundedNow > 0.5) _tmp.y = 0;
+      }
       if (_tmp.lengthSq() > 1e-6) {
+        if (rises) this.energy = clamp01(this.energy - (SOAR.cost * mods.liftCost) / this.energyCapacity);
+        // Whatever it was doing the other way, it stops doing.
+        if (_tmp.y * y > 0.5 && this.inertia.velocity.y * y < 0) this.inertia.velocity.y = 0;
         // Backwards is a fraction weaker, but still unmistakably a dash.
         const { z } = input.dash.dir;
-        const back = z < -0.5 ? 0.9 * mods.dashBack : z > 0.5 ? mods.dashFore : mods.dashSide;
+        const back = rises || y < -0.5 ? 1
+          : z < -0.5 ? 0.9 * mods.dashBack : z > 0.5 ? mods.dashFore : mods.dashSide;
         this.inertia.applyImpulse(_tmp.normalize().multiplyScalar(this.dashSpeed * back * mods.dash));
         // How soon it can do that again. Weight decides: a siege frame
         // that could sidestep as often as a drone is a siege frame with no
@@ -847,7 +897,7 @@ export class ZMFBody {
 
     // -------- build the thrust command in body-local space
     _tmp.copy(input.move);
-    if (boosting) engines(_tmp);
+    if (boosting) engines(_tmp, wantsLift || (wantsDown && grounded < 0.5));
 
     // On the ground, steering happens in a YAW-ONLY frame. Looking up must
     // not drive the machine into the dirt — and, just as importantly, looking
@@ -1034,3 +1084,6 @@ export class ZMFBody {
 }
 
 const _qInv = new THREE.Quaternion();
+
+/** The same, for a machine that is only on paper so far. See _dashReach. */
+export const dashReach = (stats) => new ZMFBody(stats, null).dashReach;

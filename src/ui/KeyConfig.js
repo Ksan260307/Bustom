@@ -1,6 +1,6 @@
 import { h, resizable } from './dom.js';
 import {
-  ACTION_GROUPS, ACTION_LABEL, TOOL_ACTIONS, keyLabel, padLabel,
+  ACTION_GROUPS, ACTION_LABEL, TOOL_ACTIONS, WHEEL_ACTIONS, keyLabel, padLabel,
 } from '../zmf/InputManager.js';
 import { t } from './i18n.js';
 
@@ -58,8 +58,14 @@ export class KeyConfig {
     // Capture phase, so a rebind beats every other handler on the page.
     this._onKey = (e) => this._capture(e, e.code);
     this._onMouse = (e) => this._capture(e, `Mouse${e.button}`);
+    // Only for a row that could use it. Anywhere else it scrolls the list.
+    this._onWheel = (e) => {
+      if (!e.deltaY || !WHEEL_ACTIONS.includes(this.listening?.action)) return;
+      this._capture(e, e.deltaY > 0 ? 'WheelDown' : 'WheelUp');
+    };
     window.addEventListener('keydown', this._onKey, true);
     window.addEventListener('mousedown', this._onMouse, true);
+    window.addEventListener('wheel', this._onWheel, { capture: true, passive: false });
 
     this.render();
   }
@@ -328,6 +334,7 @@ export class KeyConfig {
     clearInterval(this._padTimer);
     window.removeEventListener('keydown', this._onKey, true);
     window.removeEventListener('mousedown', this._onMouse, true);
+    window.removeEventListener('wheel', this._onWheel, { capture: true });
     this.el.remove();
   }
 }

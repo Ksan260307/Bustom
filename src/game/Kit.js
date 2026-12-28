@@ -102,6 +102,8 @@ export const KIT_SFX = [
    */
   'fire-light.wav', 'fire-heavy.wav', 'fire-shot.wav', 'fire-sniper.wav',
   'fire-pistol.wav',
+  // What is let go of rather than fired: thin, low, and the big one.
+  'fire-beam.ogg', 'fire-ion.ogg', 'fire-ray.ogg',
   /*
    * Moving: air under pressure, not a whirr.
    *
@@ -109,7 +111,9 @@ export const KIT_SFX = [
    * too, and all four came out as the same inorganic "wiiin". A machine of
    * this size moves on hydraulics, and hydraulics are recorded steam.
    */
-  'dash.wav', 'jump.wav', 'servo.wav', 'thrust.wav', 'blade.wav',
+  'dash.wav', 'jump.wav', 'servo.wav', 'thrust.ogg', 'blade.wav',
+  // Something big going past, and something thin.
+  'rush.wav', 'swing-1.wav', 'swing-2.wav', 'swing-3.wav',
   /*
    * And the places themselves.
    *
@@ -123,6 +127,8 @@ export const KIT_SFX = [
   // metal, a slammed door, a ratchet, a switch, a gong, a firework.
   'hit-landed.ogg', 'hit-taken.ogg', 'boom.ogg', 'step.ogg', 'land.ogg',
   'reload.ogg', 'swap.ogg', 'wreck.ogg', 'round.ogg',
+  // Iron on iron, what falls off a machine, and the part of it that is felt.
+  'slam.ogg', 'scrap.ogg', 'boom-low.ogg', 'shield.ogg',
   // Beeps, which have no honest recording and never wanted one.
   'lock-on.ogg', 'lock-off.ogg', 'alarm.ogg',
   'ui-move.ogg', 'ui-select.ogg', 'ui-back.ogg',

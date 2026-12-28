@@ -1663,7 +1663,7 @@ describe('the guns do not all speak with one voice', () => {
   });
 
   it('every voice is layers, and every layer is playable', () => {
-    const KINDS = new Set(['burst', 'thump', 'zap', 'click', 'ring', 'air']);
+    const KINDS = new Set(['burst', 'thump', 'zap', 'click', 'ring', 'air', 'tape']);
     for (const [type, v] of Object.entries(WEAPON_VOICE)) {
       expect(Array.isArray(v.layers), `${type} has no layers`).toBe(true);
       expect(v.layers.length, `${type} is silent`).toBeGreaterThan(0);
@@ -1698,6 +1698,9 @@ describe('the guns do not all speak with one voice', () => {
       // the blade says: nothing is fired, so no report belongs under it.
       // That is a decision, and it is spelled differently from forgetting —
       // `undefined` still falls back to the light report.
+      for (const l of voice.layers) {
+        if (l.kind === 'tape') expect(shipped.has(l.name), `${t} wants ${l.name} as well`).toBe(true);
+      }
       if (voice.sample === null) continue;
       expect(shipped.has(voice.sample),
         `${t} wants ${voice.sample}, which is not in the kit`).toBe(true);

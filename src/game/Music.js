@@ -51,14 +51,18 @@ export const TRACKS = {
   /**
    * The three brightest and busiest, in the order they were measured:
    * Doomed (bright 2824), Warped (1743), Great mission (1071).
+   * And three by somebody else, made to go round: one for every place there
+   * is a floor in. They go by ARENA_ORDER, so canyon, flats and the moon.
    */
-  fight: ['fight.mp3', 'fight2.mp3', 'fight3.mp3'],
+  fight: ['fight.mp3', 'fight2.mp3', 'fight3.mp3', 'fight4.mp3', 'fight5.mp3', 'fight6.mp3'],
+  /** The last wave of the last place. */
+  last: 'last.mp3',
   /** Barely there. Space is supposed to be empty. */
   space: 'space.ogg',
 };
 
-/** One that was mastered hotter than the ones it takes turns with. */
-const TRIM = { 'fight.mp3': 0.55 };
+/** The ones that were mastered hotter than what they take turns with. */
+const TRIM = { 'fight.mp3': 0.55, 'fight4.mp3': 0.9, 'fight5.mp3': 0.8, 'fight6.mp3': 0.8, 'last.mp3': 0.95 };
 
 /** How many pieces are on offer for one name. */
 export function trackCount(name) {
@@ -151,7 +155,7 @@ export class Music {
    *
    * `pick` is whatever the caller has that varies and is not random — the
    * stage number, the round — so the same fight always sounds the same and
-   * a run does not repeat until it has been through all three.
+   * a run does not repeat until it has been through all of them.
    */
   fileFor(name, pick = 0) {
     const v = TRACKS[name];

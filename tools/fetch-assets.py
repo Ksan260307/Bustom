@@ -79,6 +79,25 @@ DIRECT = {
         'Alexander%20Ehlers%20-%20Free%20Music%20Pack.zip',
     'ObservingTheStar.zip':
         'https://opengameart.org/sites/default/files/ObservingTheStar.zip',
+    # More to fight to, by one hand and made to go round. CC0.
+    'heavy_battle_2_bpm185.mp3':
+        'https://opengameart.org/sites/default/files/heavy_battle_2_bpm185.mp3',
+    'hard_battle_1_bpm170.mp3':
+        'https://opengameart.org/sites/default/files/hard_battle_1_bpm170.mp3',
+    'hard_battle_2_bpm140.mp3':
+        'https://opengameart.org/sites/default/files/hard_battle_2_bpm140.mp3',
+    'heavy_boss_battle_1_bpm200.mp3':
+        'https://opengameart.org/sites/default/files/heavy_boss_battle_1_bpm200.mp3',
+    # Kenney's beams, shields and engines. CC0.
+    'sci-fi_sounds.zip':
+        'https://opengameart.org/sites/default/files/sci-fi_sounds.zip',
+    # Something swung through the air, recorded. CC0.
+    'swishes.zip': 'https://opengameart.org/sites/default/files/swishes.zip',
+    # And something large going past. CC0.
+    'air_move.wav': 'https://opengameart.org/sites/default/files/air_move.wav',
+    # Sheet metal and iron, dropped and slammed. CC0.
+    '100-CC0-wood-metal-SFX.zip':
+        'https://opengameart.org/sites/default/files/100-CC0-wood-metal-SFX.zip',
     # And what a place sounds like when nothing is happening in it.
     'dark-ambience-loop.ogg':
         'https://opengameart.org/sites/default/files/'
@@ -144,6 +163,34 @@ SFX = [
     ('sci-fi-sfx.zip', 'terminal_01.ogg', 'ui-move.ogg'),
     ('sci-fi-sfx.zip', 'terminal_04.ogg', 'ui-select.ogg'),
     ('sci-fi-sfx.zip', 'terminal_05.ogg', 'ui-back.ogg'),
+
+    # ---- what the first packs had nothing for. Measured, and looked at as
+    # pictures of what is in them over time.
+    #
+    # A pitch falling through five octaves in 0.36s with a knock at the end.
+    ('sci-fi_sounds.zip', 'Audio/laserSmall_002.ogg', 'fire-beam.ogg'),
+    # The same, an octave down and most of it under 150 Hz.
+    ('sci-fi_sounds.zip', 'Audio/laserSmall_004.ogg', 'fire-ion.ogg'),
+    # Everything at once, falling, over a held bottom note: 0.43s of it.
+    ('sci-fi_sounds.zip', 'Audio/laserLarge_000.ogg', 'fire-ray.ogg'),
+    # A struck hum with a second of tail.
+    ('sci-fi_sounds.zip', 'Audio/forceField_002.ogg', 'shield.ogg'),
+    # Nothing over 400 Hz, and two seconds of it: what is felt of a big one.
+    ('sci-fi_sounds.zip', 'Audio/lowFrequency_explosion_000.ogg', 'boom-low.ogg'),
+    # Five seconds of roar with no gap in it, and the ends meet.
+    ('sci-fi_sounds.zip', 'Audio/thrusterFire_001.ogg', 'thrust.ogg'),
+    # Three separate falls in 1.8s: what comes down after a machine has gone.
+    ('100-CC0-wood-metal-SFX.zip', 'metal_falling_01.ogg', 'scrap.ogg'),
+    # 0.2s, most of it low: iron on iron.
+    ('100-CC0-wood-metal-SFX.zip', 'metal_slam_01.ogg', 'slam.ogg'),
+]
+
+# ---- pieces that come as they are, one file each
+MUSIC = [
+    ('heavy_battle_2_bpm185.mp3', 'fight4.mp3'),
+    ('hard_battle_1_bpm170.mp3', 'fight5.mp3'),
+    ('hard_battle_2_bpm140.mp3', 'fight6.mp3'),
+    ('heavy_boss_battle_1_bpm200.mp3', 'last.mp3'),
 ]
 
 # ---- the three faces, and their licences
@@ -198,6 +245,8 @@ SCRIPTS = [
 # to be credited for. Checked against LICENSES.md by `--check`.
 CREDITED = [
     'garage.mp3', 'fight.mp3', 'fight2.mp3', 'fight3.mp3', 'space.ogg',
+    *(name for _, name in MUSIC),
+    *(name for _, _, name in SFX),
 ]
 
 
@@ -339,9 +388,16 @@ def main():
         with zipfile.ZipFile(star) as z,                 open(os.path.join(out_music, 'space.ogg'), 'wb') as fh:
             fh.write(z.read('ObservingTheStar.ogg'))
         print('  %-16s <- ObservingTheStar.ogg' % 'space.ogg')
+    import shutil as _sh
+    for src, name in MUSIC:
+        path = os.path.join(DL, src)
+        if not os.path.exists(path):
+            print('  skip  %s (no %s)' % (name, src))
+            continue
+        _sh.copy(path, os.path.join(out_music, name))
+        print('  %-16s <- %s' % (name, src))
     amb = os.path.join(DL, 'dark-ambience-loop.ogg')
     if os.path.exists(amb):
-        import shutil as _sh
         _sh.copy(amb, os.path.join(KIT, 'sfx', 'deep.ogg'))
         print('  %-16s <- Dark Ambience Loop' % 'deep.ogg')
 

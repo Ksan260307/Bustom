@@ -192,8 +192,14 @@ const PRONE = 0.6;
  * `squat` times the knock, as whatever has its engines behind it does. And
  * what is on wheels keeps them on the floor: `wheels` of it, and no further
  * over than `edge`.
+ *
+ * Up and down it is held the same way, there being no foot to go over on: chest
+ * first going up, by `rise`, and head first coming down, by `dive`.
  */
-const SURGE = { lean: 2.6, dip: 1.5, held: 0.2, over: 0.34, squat: 1.9, three: 5, wheels: 0.4, edge: 0.1 };
+const SURGE = {
+  lean: 2.6, dip: 1.5, held: 0.2, over: 0.34, squat: 1.9, three: 5, wheels: 0.4, edge: 0.1,
+  rise: 0.3, dive: 0.62,
+};
 /**
  * How far down a leg may let the body, carried along the floor: out of the
  * length of the leg, and out of how much room there is under the belly.
@@ -809,6 +815,7 @@ export class Animator {
     this.flee = 0;
     /** Seconds left of being thrown by a dash, and which way. See SURGE. */
     this._flungWay = 1;
+    this._flungUp = 0;
     this._flungT = 0;
     /** How far down on its legs it goes to be carried. See STRIDE_OUT. */
     this.crouched = 0;
@@ -1471,8 +1478,11 @@ export class Animator {
     this._surge(s);
     pitch = this._burn(s, pitch);
     if (this._flungT > 0) {
-      const over = SURGE.over * (1 - PRONE * this.prone);
-      pitch = this._flungWay > 0 ? Math.max(pitch, over) : Math.min(pitch, -over * FLEE.share);
+      const flat = 1 - PRONE * this.prone;
+      const over = SURGE.over * flat;
+      if (this._flungUp > 0) pitch = Math.min(pitch, -SURGE.rise * flat);
+      else if (this._flungUp < 0) pitch = Math.max(pitch, SURGE.dive * flat);
+      else pitch = this._flungWay > 0 ? Math.max(pitch, over) : Math.min(pitch, -over * FLEE.share);
     }
     if (s.jolt?.lengthSq() > 1e-6) this._jolted(s);
     let drop = 0;
@@ -1923,7 +1933,8 @@ export class Animator {
    *
    * Going forward there is no way it went, so it takes turns. Backward it does
    * not go round at all, it stands on its tail: rolling as well would have it
-   * showing its back to what it is getting away from.
+   * showing its back to what it is getting away from. Up is the same, and down
+   * is the other way up.
    *
    * Dashing again before it is round adds another to the one it is making.
    * The other way, it turns back from where it has got to.
@@ -1931,8 +1942,9 @@ export class Animator {
   _rolls(s, dt) {
     const n = s.dashes ?? 0;
     if (n > this.dashed) {
-      const { x, z } = s.dashDir;
-      if (Math.abs(x) > 0.35) {
+      const { x, y, z } = s.dashDir;
+      if (Math.abs(y) > 0.5) this._lean.x.kick(y > 0 ? -PLANE.flare : PLANE.flare * 0.6);
+      else if (Math.abs(x) > 0.35) {
         const way = x > 0 ? -1 : 1;
         if (way === this.rollWay) this.rollLeft = Math.min(this.rollLeft + TAU, 1.6 * TAU);
         else this.rollLeft = this.rollLeft > 0 ? TAU - (this.rollLeft % TAU) : TAU;
@@ -2000,7 +2012,12 @@ export class Animator {
     if (this.stats.fighter) return;
     this.dashed = n;
     if (!now) return;
-    const { x, z } = s.dashDir;
+    const { x, y, z } = s.dashDir;
+    this._flungUp = Math.abs(y) > 0.5 ? Math.sign(y) : 0;
+    if (this._flungUp) {
+      this._flungT = SURGE.held;
+      return;
+    }
     // On six legs, by as much as it can tip without picking half of them up.
     const many = this.rig.limbs.length > 2 && this.air < 0.5;
     const share = (half) => (many ? Math.min(1, (STREAM.tip * this.legReach) / Math.max(0.5, half)) * 0.6 : 1);

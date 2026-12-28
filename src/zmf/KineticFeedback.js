@@ -78,6 +78,8 @@ const COOKS_OFF = [
 /** Everything that is struck rather than held, wanted ready. */
 const STRUCK = [
   'fire-light', 'fire-pistol', 'fire-shot', 'fire-sniper', 'fire-heavy',
+  'fire-beam', 'fire-ion', 'fire-ray', 'rush', 'swing-1', 'swing-2', 'swing-3',
+  'slam', 'scrap', 'boom-low', 'shield',
   'hit-landed', 'hit-taken', 'boom', 'wreck', 'dash', 'jump', 'land', 'step',
   'lock-on', 'lock-off', 'reload', 'swap', 'alarm', 'round',
   'ui-move', 'ui-select', 'ui-back',
@@ -389,6 +391,7 @@ export class KineticFeedback {
         case 'click': this._click(o); break;
         case 'ring': this._ring(o); break;
         case 'air': this._air(o); break;
+        case 'tape': this._sample(o.name, o.gain, (o.pitch ?? 1) * pitch, this._to, o.at); break;
         default: this._burst(o); break;
       }
     }
@@ -729,6 +732,9 @@ export class KineticFeedback {
     // Which end of it you are on is the thing worth hearing, so the two are
     // different recordings rather than the same one at two volumes.
     this._sample(mine ? 'hit-landed' : 'hit-taken', 0.6 * (0.5 + w * 0.6), 1.15 - w * 0.35);
+    if (shield) this._sample('shield', 0.14 + w * 0.2, 1.5 - w * 0.4);
+    // And iron on iron under it, for what would have knocked somebody over.
+    else if (w > 0.55) this._sample('slam', w * 0.8, 1.2 - w * 0.3);
     this._place(null);
   }
 
@@ -740,6 +746,8 @@ export class KineticFeedback {
       gain: last ? 0.5 : 0.36, from: last ? 2300 : 3400 + k * 400, to: last ? 260 : 700,
       life: last ? 0.3 : 0.17, q: 1.3,
     });
+    this._sample(last ? 'swing-3' : `swing-${1 + (k % 3)}`, last ? 1 : 0.8, last ? 0.7 : 0.9);
+    if (last) this._sample('rush', 0.7, 1.2);
     this._zap({
       gain: last ? 0.13 : 0.09, from: last ? 900 : 1300 + k * 220, to: last ? 150 : 420,
       life: last ? 0.3 : 0.16, type: 'sawtooth', detune: 26,
@@ -761,6 +769,7 @@ export class KineticFeedback {
     if (w > 0.6) this._play(COOKS_OFF, w);
     // Bigger machines come apart lower down.
     this._sample('boom', 0.7 * (0.6 + w * 0.5), 1.15 - w * 0.35);
+    if (w > 0.3) this._sample('boom-low', w, 1.3 - w * 0.4);
     this._place(null);
   }
 
@@ -775,8 +784,9 @@ export class KineticFeedback {
    * @param {string} name   which file
    * @param {number} gain   0..1
    * @param {number} pitch  centre playback rate
+   * @param {number} [at]   seconds from now
    */
-  _sample(name, gain, pitch = 1, to = this._to) {
+  _sample(name, gain, pitch = 1, to = this._to, at = 0) {
     if (!this.audible) return false;
     const entry = this._ready(name);
     if (!entry) return false;
@@ -790,7 +800,7 @@ export class KineticFeedback {
     src.connect(g);
     g.connect(to);
     if (this._wet && to === this._to) g.connect(this._wet);
-    src.start();
+    src.start(ctx.currentTime + at);
     src.onended = () => { g.disconnect(); };
     return true;
   }
@@ -946,6 +956,7 @@ export class KineticFeedback {
     if (!this.audible) return;
     this._place(null, weight > 0.5);
     this._sample('land', 0.4 + weight * 0.5, 1.2 - weight * 0.45);
+    if (weight > 0.55) this._sample('slam', weight * 0.7, 1.05 - weight * 0.4);
     this._thump({ gain: 0.26 + weight * 0.4, from: 150 - weight * 50, to: 32, life: 0.18 + weight * 0.16 });
     this._burst({ gain: 0.16 + weight * 0.14, from: 1500, to: 180, life: 0.2, q: 0.6 });
     this._place(null);
@@ -971,7 +982,8 @@ export class KineticFeedback {
     if (!from) this.onDuck(0.55);
     this._place(from, true);
     this._play(DASH, from ? 0.5 : 0.92 + w * 0.2, 1.22 - w * 0.42);
-    this._sample('dash', from ? 0.4 : 0.85, 1.2 - w * 0.35);
+    this._sample('dash', from ? 0.4 : 0.6, 1.2 - w * 0.35);
+    this._sample('rush', from ? 0.4 : 0.8, 1.3 - w * 0.45);
     this._place(null);
   }
 
@@ -995,6 +1007,8 @@ export class KineticFeedback {
     if (!this.audible) return;
     this._place(from, true, 0.3);
     this._sample('wreck', 0.6 + weight * 0.35, 0.95);
+    // And then what was holding on to it, coming down.
+    this._sample('scrap', 0.35 + weight * 0.4, 1.2 - weight * 0.35, this._to, 0.35);
     this._place(null);
   }
 

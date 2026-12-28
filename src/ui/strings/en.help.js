@@ -121,7 +121,10 @@ export const HELP = {
 
   // ---- controls
   '覚えておくこと': 'Worth remembering',
-  '移動キーを2回続けて押す': 'Tap a movement key twice',
+  '移動・上昇・下降を2回続けて押す': 'Tap move, rise or descend twice',
+  '{0}＋ホイール': '{0} + wheel',
+  'ダッシュ不可': 'No dash',
+  'とても重い機体。ガレージに出る': 'The heaviest machines. The garage shows it',
   '武器': 'Weapons',
   '戦う場所': 'Where you fight',
 

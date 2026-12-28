@@ -411,6 +411,19 @@ export class TouchPad {
     btn.innerHTML = face(this._pieces.get('target'), says, label);
   }
 
+  /** What the first of them does for this machine: some have only the boost. */
+  _syncDash() {
+    const body = this.app.field?.player?.body;
+    const says = body?.canDash === false ? (body.canBoost ? 'boost' : 'none') : 'dash';
+    if (says === this._runs) return;
+    this._runs = says;
+    const btn = this.buttons.get('dash');
+    const label = t(says === 'boost' ? 'ブースト' : 'ダッシュ');
+    btn.classList.toggle('off', says === 'none');
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = face(this._pieces.get('dash'), 'dash', label);
+  }
+
   /** What is in hand, and how much there is of it, on the trigger. */
   _syncArm() {
     const slots = this.app.field?.player?.weapons;
@@ -460,6 +473,7 @@ export class TouchPad {
     for (const e of field?.enemies ?? []) if (e.alive) n++;
     this._more = n > 1;
     this._syncTarget();
+    this._syncDash();
     this._syncArm();
     return this;
   }

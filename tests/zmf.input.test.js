@@ -415,12 +415,99 @@ describe('camera stick', () => {
   });
 });
 
+describe('the wheel', () => {
+  /** Turn it, and count the steps each way of changing weapon was asked for. */
+  const turned = (steps = 12) => {
+    const n = { weaponNext: 0, weaponPrev: 0 };
+    let was = null;
+    for (let i = 0; i < steps; i++) {
+      input.update(1 / 60);
+      for (const a of Object.keys(n)) {
+        // Read off what is held, a step at a time, as a match does.
+        if (input.isDown(a) && was !== a) n[a]++;
+      }
+      was = Object.keys(n).find((a) => input.isDown(a)) ?? null;
+      input.endFrame();
+    }
+    return n;
+  };
+
+  it('down is the next weapon and up is the one before', () => {
+    dom.fire('wheel', { deltaY: 100 });
+    input.update(1 / 60);
+    expect(input.consume('weaponNext')).toBe(true);
+    expect(input.zoomDelta, 'and the camera stays where it is').toBe(0);
+    input.endFrame();
+    dom.fire('wheel', { deltaY: -100 });
+    input.update(1 / 60);
+    input.update(1 / 60);
+    expect(input.consume('weaponPrev')).toBe(true);
+  });
+
+  it('is one weapon a click, to anybody reading what is held', () => {
+    for (let i = 0; i < 3; i++) dom.fire('wheel', { deltaY: 120 });
+    expect(turned()).toEqual({ weaponNext: 3, weaponPrev: 0 });
+  });
+
+  it('adds up a wheel that has no clicks', () => {
+    for (let i = 0; i < 9; i++) dom.fire('wheel', { deltaY: 10 });
+    expect(turned().weaponNext).toBe(2);
+  });
+
+  it('reads one that counts in lines', () => {
+    dom.fire('wheel', { deltaY: 3, deltaMode: 1 });
+    expect(turned().weaponNext).toBe(1);
+  });
+
+  it('spun loose, it does not go on changing weapon', () => {
+    for (let i = 0; i < 60; i++) dom.fire('wheel', { deltaY: 100 });
+    expect(turned(60).weaponNext).toBeLessThan(6);
+  });
+
+  it('is a key like any other', () => {
+    expect(input.bind('lock', 'WheelUp')).toBe('weaponPrev');
+    dom.fire('wheel', { deltaY: -100 });
+    input.update(1 / 60);
+    expect(input.consume('lock')).toBe(true);
+    expect(input.consume('weaponPrev')).toBe(false);
+  });
+
+  it('changes weapon for somebody whose keys were saved before it did', () => {
+    const old = new InputManager(dom.el, { bindings: { weaponNext: ['KeyQ'] } });
+    expect(old.actionFor('WheelDown')).toBe('weaponNext');
+    expect(old.keysFor('weaponNext')).toContain('KeyQ');
+    // And not for somebody who has since taken it off.
+    old.unbind('weaponNext', 'WheelDown');
+    const again = new InputManager(dom.el, { bindings: old.bindingsToJSON() });
+    expect(again.actionFor('WheelDown')).toBe(null);
+    old.dispose();
+    again.dispose();
+  });
+});
+
+describe('what was saved', () => {
+  it('is all read back when the game starts, the bench and the pad too', () => {
+    input.bindTool('toolPaint', 'KeyQ');
+    input.bindPad('fire', 2);
+    input.bind('forward', 'KeyI');
+    const next = new InputManager(dom.el, { bindings: input.bindingsToJSON() });
+    expect(next.toolFor('KeyQ')).toBe('toolPaint');
+    expect(next.padButton('fire')).toBe(2);
+    expect(next.keysFor('forward')).toContain('KeyI');
+    next.dispose();
+  });
+});
+
 describe('zoom', () => {
+  // The wheel is the camera's while the camera is what is being held.
+  beforeEach(() => dom.fire('mousedown', { button: 2 }));
+
   it('reports the wheel travel for the frame', () => {
     dom.fire('wheel', { deltaY: 100 });
     dom.fire('wheel', { deltaY: 50 });
     input.update(1 / 60);
     expect(input.zoomDelta).toBe(150);
+    expect(input.consume('weaponNext'), 'and no weapon changed').toBe(false);
   });
 
   it('is cleared at the end of the frame, so a notch counts once', () => {
@@ -498,6 +585,29 @@ describe('double tap dash', () => {
     input.update(1 / 60);
     expect(input.dash).toBeTruthy();
     expect(input.dash.dir.z).toBe(-1);
+  });
+
+  it.each([['Space', 1], ['ShiftLeft', -1]])('goes up and down as well: %s', (code, y) => {
+    key(code); key(code, false);
+    input.update(1 / 60);
+    key(code);
+    input.update(1 / 60);
+    expect(input.dash.dir.toArray()).toEqual([0, y, 0]);
+  });
+
+  it('two presses of up on a controller, or on the glass, are the same', () => {
+    for (const from of [input.pad, input.touch]) {
+      input.dash = null;
+      input._lastTap.clear();
+      const was = from.poll;
+      from.poll = () => { from.pressed.clear(); from.pressed.add('up'); return true; };
+      input.update(1 / 60);
+      expect(input.dash, 'once is a jump').toBe(null);
+      input.update(1 / 60);
+      expect(input.dash.dir.y).toBe(1);
+      from.poll = was;
+      from.pressed.clear();
+    }
   });
 
   it('the sideways dash follows the strafe mapping', () => {

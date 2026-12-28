@@ -42,7 +42,7 @@ export const ORBIT_PER_PX = 0.0072;
 /** Under this much of a push the stick is a thumb that is only resting. */
 export const STICK_REST = 0.16;
 
-/** Four ways to dash, the same four the keyboard has. */
+/** Four ways to dash along, the same four the keyboard has. */
 export function dashWay(x, y) {
   if (Math.hypot(x, y) < STICK_REST) return [0, 0, 1];
   if (Math.abs(x) > Math.abs(y)) return [x > 0 ? 1 : -1, 0, 0];
@@ -128,7 +128,7 @@ export class TouchReader {
   /** Two fingers apart, in pixels. Apart is closer. */
   pinch(d) { this._pinch += d; return this; }
 
-  /** Thrown the way the stick is leaning, or straight ahead. */
+  /** Thrown the way the stick is leaning, or straight ahead, or up or down. */
   askDash() { this._dash = true; return this; }
 
   // ---------------------------------------------------------- read
@@ -170,7 +170,8 @@ export class TouchReader {
     this.move.y = (this.held.has('up') ? 1 : 0) - (this.held.has('down') ? 1 : 0);
 
     if (this._dash) {
-      const way = dashWay(x, y);
+      // Up or down, if that is what is held and the stick is not.
+      const way = this.move.y && mag <= STICK_REST ? [0, this.move.y, 0] : dashWay(x, y);
       this.dash = [way[0] * sign, way[1], way[2]];
       this._dash = false;
     }

@@ -30,7 +30,7 @@ describe('the soundtrack', () => {
   it('has a piece for every screen there is', () => {
     // The game had a title, a workbench and a match, and all three were
     // silent apart from what the machine itself was doing.
-    expect(Object.keys(TRACKS).sort()).toEqual(['fight', 'garage', 'space', 'title']);
+    expect(Object.keys(TRACKS).sort()).toEqual(['fight', 'garage', 'last', 'space', 'title']);
   });
 
   it('starts a track when it is asked for, and only once', () => {
@@ -93,7 +93,7 @@ describe('the soundtrack', () => {
   });
 });
 
-describe('three fight tracks, not one', () => {
+describe('one fight track to a place, not one between them', () => {
   it('offers more than one piece for a fight', () => {
     expect(trackCount('fight')).toBeGreaterThan(1);
     expect(trackCount('title')).toBe(1);

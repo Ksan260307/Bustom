@@ -140,8 +140,9 @@ python tools/bake-sky.py public/kit/sky
 
 ## 7. 効果音
 
-スクリプトはありません。[OpenGameArt](https://opengameart.org/) の CC0 パックから
-7 個を選んで改名しただけです。対応は LICENSES.md の表のとおり。
+[OpenGameArt](https://opengameart.org/) の CC0 素材です。`.ogg` は選んで改名しただけ、
+`.wav` は `unpack-sfx.py` が取り出した録音から `cut-sfx.py` が切り出したものです。
+対応は LICENSES.md の表のとおり。
 
 ## 素材が無くても動きます
 

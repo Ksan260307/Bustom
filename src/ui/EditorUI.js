@@ -9,7 +9,7 @@ import {
   CIRCLE_RADIUS_MIN, CIRCLE_RADIUS_MAX, CIRCLE_RADIUS_STEP,
   RING_PLANES, RING_PLANE_DEFAULT,
   BONE_GAIN_MAX, BONE_LAG_MAX, LIMIT_MODES, CHAIN_FALLOFF_DEFAULT,
-  BUDGET, BUDGET_LABEL, CORE_TRAITS,
+  BUDGET, BUDGET_LABEL, CORE_TRAITS, DASH,
 } from '../core/constants.js';
 import { givenName, traitOf } from '../core/Assembly.js';
 import { PRESET_LIST } from '../core/Roster.js';
@@ -40,6 +40,8 @@ import { SortieScreen } from './Sortie.js';
 import { VersusScreen } from './Versus.js';
 import { Replays } from './Replays.js';
 import { t } from './i18n.js';
+import { keyLabel } from '../zmf/InputManager.js';
+import { dashReach } from '../zmf/ZMFBody.js';
 
 import { KEYS } from '../core/Store.js';
 export { h, slider, vectorField };
@@ -1607,14 +1609,17 @@ export class EditorUI {
     const pair = (keys, what) => h('span', { class: 'keypair' }, h('b', {}, keys), what);
     this.fieldWeaponHint.replaceChildren(
       pair(k('fire'), t('武器を撃つ')),
-      pair(`${k('weaponNext')} / ${k('weaponPrev')}`, t('武器切替')),
+      // The wheel is one thing to a hand, whichever way it goes.
+      pair(k('weaponNext') === keyLabel('WheelDown') && k('weaponPrev') === keyLabel('WheelUp')
+        ? t('ホイール') : `${k('weaponNext')} / ${k('weaponPrev')}`, t('武器切替')),
       pair(k('lock'), t('ロックオン')),
       pair(k('cycleTarget'), t('ターゲット切替')),
     );
     this.fieldMoveHint.replaceChildren(
-      pair(`${k('forward')}${k('left')}${k('back')}${k('right')}`, t('移動（2回押しでダッシュ）')),
+      pair(`${k('forward')}${k('left')}${k('back')}${k('right')}`, t('移動')),
       pair(k('up'), t('上昇・跳躍')),
       pair(k('down'), t('下降')),
+      ...(this.app.field?.player?.body?.canDash === false ? [] : [pair(t('2回押し'), t('ダッシュ'))]),
       pair(k('boost'), t('ブースト')),
       pair(`${k('layerA')}·${k('layerB')}·${k('layerC')}`, 'ABC'),
       pair(k('reset'), t('リスポーン')),
@@ -1846,8 +1851,13 @@ export class EditorUI {
    * this is a piece of screen furniture, not part of the fight.
    */
   tickFieldHint() {
-    // Nothing to run any more: the legend stays up. Kept so the app's frame
-    // does not have to know that.
+    // The machine may be another one, with other things it can do.
+    const dashes = this.app.field?.player?.body?.canDash !== false;
+    if (dashes !== this._hintDashes) {
+      this._hintDashes = dashes;
+      this.syncFieldHint();
+      this._forgetFieldHintHeight();
+    }
     return this;
   }
 
@@ -3381,15 +3391,23 @@ export class EditorUI {
       h('div', { class: 'stat' }, h('span', { class: 'k' }, t('装備 / 武装')),
         h('span', { class: 'v' }, `${stats.equipCount ?? 0} / ${stats.weaponCount ?? 0}`)),
       this._budgetBars(),
-      ...(stats.dashBonus
-        ? [h('div', { class: 'stat' }, h('span', { class: 'k' }, t('ダッシュ')),
-          h('span', { class: 'v good' }, `+${Math.round(stats.dashBonus * 100)}%`))]
-        : []),
+      this._dashRow(stats),
       ...(stats.noFly
         ? [h('div', { class: 'stat' }, h('span', { class: 'k' }, t('グラビティ')),
           h('span', { class: 'v warn' }, t('浮遊不可 / 耐久 +{0}%', [Math.round(stats.hpBonus * 100)])))]
         : []),
     );
+  }
+
+  /** How far one dash takes it, or how far short of having one it is. */
+  _dashRow(stats) {
+    const m = dashReach(stats);
+    const far = m >= DASH.least;
+    return h('div', { class: 'stat' }, h('span', { class: 'k' }, t('ダッシュ')),
+      h('span', { class: `v${far ? '' : ' warn'}` }, far
+        ? `${m.toFixed(1)} m`
+        // Rounded down, or one just short of it would read as having it.
+        : t('不可 {0} / {1} m', [(Math.floor(m * 10) / 10).toFixed(1), DASH.least])));
   }
 
   /**

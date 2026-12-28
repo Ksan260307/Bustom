@@ -532,6 +532,11 @@ export class SoloRun {
   /** True when the ladder has been walked to the top. */
   get cleared() { return this.stage >= this.ladder.length; }
 
+  /** The last wave there is, and the breath before it. */
+  get finale() {
+    return this.stage + 1 === this.ladder.length && this.stageWave + 1 >= this.stageSpec.waves;
+  }
+
   _stageBanner() {
     return `STAGE ${this.stage + 1} / ${this.ladder.length}`;
   }

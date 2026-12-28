@@ -6,9 +6,10 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   KIT_SURFACES, KIT_ENVS, KIT_SFX, KIT_FX, KIT_SPACE, KIT_SKIES, SKY_MEAN,
   loadKit, surfaceMaps, envMap, sfxBytes, fxSprite, spaceMap, skyPanorama,
-  kitStatus, clearKit,
+  kitStatus, clearKit, KIT_LOOPS, sfxName,
 } from '../src/game/Kit.js';
-import { ARENAS } from '../src/game/Arenas.js';
+import { ARENAS, ARENA_ORDER } from '../src/game/Arenas.js';
+import { TRACKS } from '../src/game/Music.js';
 
 const KIT = 'public/kit';
 const read = (p) => fs.readFileSync(path.join(KIT, p));
@@ -69,6 +70,29 @@ whenFetched('everything the game asks for is actually here', () => {
     }
   });
 
+  it('has no hole in anything that is held down', () => {
+    // Three of them stopped for a third of a second on every time round: the
+    // hiss they were cut from was shorter than the piece cut out of it.
+    for (const file of KIT_SFX.filter((f) => f.endsWith('.wav') && KIT_LOOPS.has(sfxName(f)))) {
+      const wav = read(path.join('sfx', file));
+      const a = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + wav.length));
+      const level = [];
+      for (let i = 0; i + 1600 <= a.length; i += 1600) {
+        let sum = 0;
+        for (let k = i; k < i + 1600; k++) sum += a[k] * a[k];
+        level.push(Math.sqrt(sum / 1600));
+      }
+      expect(Math.min(...level) / Math.max(...level), file).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('has every piece of music, a different one for every place with a floor', () => {
+    for (const file of Object.values(TRACKS).flat()) {
+      expect(fs.statSync(path.join(KIT, 'music', file)).size, file).toBeGreaterThan(100000);
+    }
+    expect(new Set(TRACKS.fight).size).toBe(ARENA_ORDER.length - 1);
+  });
+
   it('has every effect sprite and every picture of space', () => {
     for (const name of KIT_FX) {
       const file = path.join(KIT, 'fx', `${name}.png`);
@@ -122,7 +146,7 @@ whenFetched('everything the game asks for is actually here', () => {
     // Every shipped file has to be findable in the record. An asset whose
     // provenance is not written down is one somebody has to work out again
     // later, from nothing.
-    for (const name of [...KIT_ENVS, ...KIT_SFX, ...KIT_SPACE, ...KIT_SKIES]) {
+    for (const name of [...KIT_ENVS, ...KIT_SFX, ...KIT_SPACE, ...KIT_SKIES, ...Object.values(TRACKS).flat()]) {
       expect(doc, name).toContain(name);
     }
     for (const kind of KIT_SURFACES) expect(doc).toContain(kind);

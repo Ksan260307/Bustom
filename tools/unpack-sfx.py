@@ -36,20 +36,22 @@ def main():
     else:
         print('  skip guns (no Prepared_SFX_Library.7z)')
 
-    hiss = os.path.join(DL, 'steam_hisses.zip')
-    if os.path.exists(hiss):
-        with zipfile.ZipFile(hiss) as z:
+    for label, pack in [('steam', 'steam_hisses.zip'), ('swish', 'swishes.zip')]:
+        path = os.path.join(DL, pack)
+        if not os.path.exists(path):
+            print('  skip %s (no %s)' % (label, pack))
+            continue
+        with zipfile.ZipFile(path) as z:
             n = 0
             for m in z.namelist():
-                if not m.lower().endswith('.wav'):
+                # A Mac packs a shadow of every file in beside it.
+                if not m.lower().endswith('.wav') or m.startswith('__MACOSX'):
                     continue
                 out = os.path.join(RAW, os.path.basename(m).replace(' ', '_'))
                 with open(out, 'wb') as fh:
                     fh.write(z.read(m))
                 n += 1
-        print('  steam   %d files' % n)
-    else:
-        print('  skip steam (no steam_hisses.zip)')
+        print('  %-7s %d files' % (label, n))
 
 
 if __name__ == '__main__':

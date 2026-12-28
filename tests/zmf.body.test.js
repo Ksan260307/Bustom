@@ -287,6 +287,109 @@ describe('dash', () => {
     expect(b.energy, 'walking recovers').toBeGreaterThan(0.9);
   });
 
+  /** One dash, from this high up, and what became of it. */
+  const thrown = (y, high, set = () => {}) => {
+    const b = makeBody();
+    const i = new SyntheticInput();
+    run(b, i, 0.3);
+    if (high) b.position.y = high;
+    b.env.grounded = high ? 0 : b.env.grounded;
+    set(b);
+    const was = { y: b.position.y, energy: b.energy };
+    i.dash = dash(0, y, 0);
+    b.update(i, 1 / 60);
+    return { b, i, was, spent: was.energy - b.energy };
+  };
+
+  it('goes straight up and straight down, whichever way its nose is', () => {
+    for (const y of [1, -1]) {
+      const { b } = thrown(y, 40, (body) => {
+        body.angular.quaternion.setFromAxisAngle(V(1, 0, 0), 0.9);
+        // Turned by hand, all at once: that much of a turn drags it round.
+        body.angular.applyCentripetalAssist = () => {};
+      });
+      expect(b.velocity.y * y, y > 0 ? 'up' : 'down').toBeGreaterThan(15);
+      expect(Math.hypot(b.velocity.x, b.velocity.z)).toBeLessThan(2);
+      expect(b.dashes).toBe(1);
+    }
+  });
+
+  it('up is off the floor too, and clears its own height', () => {
+    const { b, i, was } = thrown(1, 0);
+    run(b, i, 0.4);
+    expect(b.position.y - was.y).toBeGreaterThan(5);
+  });
+
+  it('stops a fall before it goes up', () => {
+    const { b } = thrown(1, 40, (body) => { body.inertia.velocity.y = -25; });
+    expect(b.velocity.y).toBeGreaterThan(15);
+  });
+
+  it('down is nowhere to go from the floor, and is not spent on it', () => {
+    const { b } = thrown(-1, 0);
+    expect(b.dashes).toBe(0);
+    expect(b.dashCooldown).toBe(0);
+  });
+
+  it('up costs some of the tank, and down is free', () => {
+    expect(thrown(1, 40).spent).toBeGreaterThan(0.08);
+    expect(thrown(-1, 40).spent).toBeLessThan(0.01);
+    // Which is what stops an empty machine going to the ceiling for nothing.
+    expect(thrown(1, 40, (b) => { b.energy = 0; }).b.dashes).toBe(0);
+    expect(thrown(-1, 40, (b) => { b.energy = 0; }).b.dashes).toBe(1);
+  });
+
+  it('a machine that may not fly gets off the floor and no further', () => {
+    expect(thrown(1, 0, (b) => { b.noFly = true; }).b.dashes).toBe(1);
+    expect(thrown(1, 40, (b) => { b.noFly = true; }).b.dashes).toBe(0);
+  });
+
+  describe('and what is too heavy to get anywhere', () => {
+    const statsOf = (id) => new Robot(PRESETS[id].build(), testWorld()).stats;
+
+    it('has none: most of the biggest, and nothing that is quick on its feet', () => {
+      const none = Object.keys(PRESETS).filter((id) => !makeBody(statsOf(id)).canDash);
+      expect(none.sort()).toEqual([
+        'armada', 'behemoth', 'colossus', 'emperor', 'gigas', 'juggernaut', 'kraken', 'leviathan', 'mammoth',
+      ]);
+    });
+
+    it('presses for one and nothing happens, up and down included', () => {
+      const b = makeBody(statsOf('colossus'));
+      for (const d of [dash(0, 0, 1), dash(1, 0, 0), dash(0, 1, 0)]) {
+        const i = new SyntheticInput();
+        i.dash = d;
+        run(b, i, 0.1);
+        expect(i.dash).toBe(null);
+      }
+      expect(b.dashes).toBe(0);
+      expect(b.dashFlash).toBe(0);
+    });
+
+    it('has one after all with the parts for it', () => {
+      const st = statsOf('colossus');
+      expect(makeBody({ ...st, fitted: [...st.fitted, { gives: { dash: 1.35 } }] }).canDash).toBe(true);
+      expect(makeBody({ ...st, dashBonus: st.dashBonus + 3 * EQUIP_META.boost.dashBonus }).canDash).toBe(true);
+      // Now and then is not having it.
+      expect(makeBody({ ...st, fitted: [{ during: ['low', { dash: 3 }] }] }).canDash).toBe(false);
+    });
+
+    it('is as far as it really goes', () => {
+      for (const id of ['colossus', 'atlas', 'biped', 'pico', 'panzer']) {
+        const b = makeBody(statsOf(id));
+        b.position.y = b.rideHeight;
+        const i = new SyntheticInput();
+        run(b, i, 0.4);
+        b.canDash = true;
+        const from = b.position.clone();
+        i.dash = dash(0, 0, 1);
+        run(b, i, 0.5);
+        const went = Math.hypot(b.position.x - from.x, b.position.z - from.z);
+        expect(Math.abs(b.dashReach / went - 1), `${id}: ${b.dashReach} said, ${went} went`).toBeLessThan(0.1);
+      }
+    });
+  });
+
   it('stays in the horizontal plane while grounded', () => {
     const b = makeBody();
     const i = new SyntheticInput();
@@ -687,6 +790,21 @@ describe('equipment on the body', () => {
     }
   });
 
+  it('straight up is straight up, and quicker than without it', () => {
+    const climbed = (boost) => {
+      const b = makeBody(plated('boost', 'boost'));
+      const i = new SyntheticInput();
+      i.move.set(0, 1, 0);
+      i.hold('up', true);
+      i.hold('boost', boost);
+      run(b, i, 1.2);
+      return b.position;
+    };
+    const lit = climbed(true);
+    expect(lit.y).toBeGreaterThan(climbed(false).y * 1.2);
+    expect(Math.hypot(lit.x, lit.z)).toBeLessThan(0.5);
+  });
+
   it('and with nothing held it is ahead', () => {
     const v = boosted(0, 0).inertia.velocity;
     expect(v.z).toBeGreaterThan(8);
@@ -893,7 +1011,8 @@ describe('a heavy machine feels heavy', () => {
       b.update(i, 1 / 60);
       return b.dashCooldown;
     };
-    expect(cd('colossus')).toBeGreaterThan(cd('gnat') * 1.4);
+    // The heaviest that dodges at all.
+    expect(cd('titan')).toBeGreaterThan(cd('gnat') * 1.4);
   });
 });
 

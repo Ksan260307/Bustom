@@ -59,6 +59,7 @@ const hiss = (gain, from, to, life, q = 0.8, at = 0) => ({ kind: 'burst', at, ga
 const zap = (gain, from, to, life, type = 'sawtooth', at = 0) => ({ kind: 'zap', at, gain, from, to, life, type, detune: 12 });
 const wind = (gain, from, to, life, q = 0.6) => ({ kind: 'air', gain, from, to, life, q });
 const ring = (gain, freq, life, partials = [1, 2.1, 3.4], at = 0) => ({ kind: 'ring', at, gain, freq, life, partials });
+const tape = (name, gain, pitch = 1, at = 0) => ({ kind: 'tape', name, gain, pitch, at });
 const voice = (duck, sample, sampleGain, ...layers) => ({ duck, sample, sampleGain, layers });
 
 // ---------------------------------------------------------------- 撃つ
@@ -88,13 +89,13 @@ arm('gun', 'railcannon', 'レールガン', 'RAILGUN', 0x3018ff,
   '0.5秒ためて、遮蔽ごと貫く',
   { ammo: 2, reload: 3.4, interval: 0.9, speed: 0, damage: 76, life: 0.4, radius: 0.5, mass: 1.2, heft: 1.5, direct: true,
     windup: { wind: 0.52, holds: 0.16, sight: 1 }, railcannon: { range: 130 } },
-  voice(1, 'fire-sniper', 0.6, zap(0.36, 5200, 120, 0.2, 'square'), boom(0.5, 200, 30, 0.4), ring(0.18, 320, 0.5, [1, 2.4, 4.9])));
+  voice(1, 'fire-sniper', 0.6, tape('fire-ray', 0.8, 1.3), zap(0.26, 5200, 120, 0.2, 'square'), boom(0.5, 200, 30, 0.4), ring(0.18, 320, 0.5, [1, 2.4, 4.9])));
 
 arm('gun', 'drain', 'ドレイン', 'DRAIN', 0x901870,
   '与えたダメージの半分、耐久が戻る',
   { ammo: 4, reload: 2.7, interval: 0.62, speed: 74, damage: 22, life: 1.1, radius: 0.36, mass: 0.8, light: true,
     streak: 3, drain: { share: 0.5 } },
-  voice(0.5, 'fire-pistol', 0.2, zap(0.32, 260, 900, 0.26, 'triangle'), wind(0.2, 900, 300, 0.3)),
+  voice(0.5, 'fire-ion', 0.6, zap(0.32, 260, 900, 0.26, 'triangle'), wind(0.2, 900, 300, 0.3)),
   { wide: 5.5, long: 1.6, hot: 0.7, tail: 0.5, head: 8 });
 
 arm('gun', 'flak', 'フラック', 'FLAK', 0xffc088,
@@ -110,25 +111,25 @@ arm('melee', 'lance', 'ランス', 'LANCE', 0x50b0ff,
   '槍で突進し、まとめて貫く',
   { ammo: 2, reload: 3, interval: 1.1, speed: 0, damage: 62, life: 0.6, radius: 0.9, mass: 0.85, heft: 1.7, direct: true,
     lance: { seconds: 0.42, reach: 7.5, wide: 1.3, thrust: 260 } },
-  voice(0.9, 'fire-heavy', 0.3, wind(0.4, 300, 2200, 0.4, 0.7), zap(0.3, 300, 1500, 0.3), boom(0.3, 160, 50, 0.22)));
+  voice(0.9, 'fire-heavy', 0.3, tape('rush', 0.9, 0.95), wind(0.4, 300, 2200, 0.4, 0.7), zap(0.3, 300, 1500, 0.3), boom(0.3, 160, 50, 0.22)));
 
 arm('melee', 'whip', 'ウィップ', 'WHIP', 0xff90b0,
   '光の鞭。剣の3倍届く',
   { ammo: 4, reload: 2.5, interval: 0.6, speed: 0, damage: 32, life: 0.4, radius: 0.5, mass: 0.55, heft: 1.1, direct: true,
     whip: { seconds: 0.24, reach: 17, arc: 2.5, drag: 11 } },
-  voice(0.6, null, 0, wind(0.4, 600, 3600, 0.22, 1.2), click(0.5, 3000, 0.03, 0.17), hiss(0.3, 6000, 1500, 0.06, 1, 0.17)));
+  voice(0.6, 'swing-3', 0.9, tape('swing-1', 0.8, 1, 0.16), wind(0.4, 600, 3600, 0.22, 1.2), click(0.5, 3000, 0.03, 0.17), hiss(0.3, 6000, 1500, 0.06, 1, 0.17)));
 
 arm('melee', 'hammer', 'ハンマー', 'HAMMER', 0xb07070,
   '地面を叩き、まわりの敵を打ち上げる',
   { ammo: 2, reload: 3, interval: 1.2, speed: 0, damage: 68, life: 1.6, radius: 1, mass: 1.35, heft: 2.1, direct: true,
     hammer: { wind: 0.34, ahead: 4, wide: 9, high: 4, dive: 150 } },
-  voice(0.8, null, 0, wind(0.36, 180, 900, 0.34, 0.8), click(0.3, 500, 0.05), ring(0.16, 180, 0.3, [1, 1.5, 2.2])));
+  voice(0.8, 'rush', 0.9, wind(0.36, 180, 900, 0.34, 0.8), click(0.3, 500, 0.05), ring(0.16, 180, 0.3, [1, 1.5, 2.2])));
 
 arm('melee', 'fist', 'ロケットパンチ', 'ROCKET-FIST', 0x901818,
   '拳を飛ばし、敵を壁まで押していく',
   { ammo: 2, reload: 3, interval: 0.9, speed: 64, damage: 38, life: 0.85, radius: 0.85, mass: 0.95, heft: 1.2, lead: 0.95,
     shape: 'fist', fist: { seconds: 0.5, push: 150, wall: 1.05 } },
-  voice(0.8, 'fire-heavy', 0.5, boom(0.5, 180, 46, 0.24), wind(0.34, 400, 1400, 0.5, 0.7), click(0.3, 900, 0.04)));
+  voice(0.8, 'fire-heavy', 0.5, tape('rush', 0.7), boom(0.5, 180, 46, 0.24), wind(0.34, 400, 1400, 0.5, 0.7), click(0.3, 900, 0.04)));
 
 arm('melee', 'sawring', 'ソーサークル', 'SAW-RING', 0xd018b0,
   '丸のこが5秒間、まわりを回る',
@@ -140,7 +141,7 @@ arm('melee', 'parry', 'パリィ', 'PARRY', 0xf0ffd0,
   '0.7秒の構え。弾も剣もはね返す',
   { ammo: 2, reload: 3.4, interval: 1, speed: 0, damage: 24, life: 0.7, radius: 1, mass: 0.5, heft: 1.2,
     parry: { wide: 3.2, gains: 1.2, takes: 0.25, back: 0.6, speed: 78 } },
-  voice(0.5, null, 0, ring(0.36, 1320, 0.4, [1, 2.02, 3.1]), click(0.3, 3600, 0.03)));
+  voice(0.5, 'shield', 0.25, ring(0.36, 1320, 0.4, [1, 2.02, 3.1]), click(0.3, 3600, 0.03)));
 
 // ---------------------------------------------------------------- 爆発
 
@@ -148,7 +149,7 @@ arm('bomb', 'barrage', 'バラージ', 'BARRAGE', 0xf0d050,
   '爆発が一列になって敵へ進む',
   { ammo: 2, reload: 4, interval: 1.3, speed: 46, damage: 34, life: 1.25, radius: 0.5, mass: 1.3, heft: 1.3, lead: 0.9,
     barrage: { gap: 6.5, wide: 5.2, starts: 7 } },
-  voice(0.7, 'fire-heavy', 0.4, boom(0.5, 130, 40, 0.3), hiss(0.24, 1200, 300, 0.2), click(0.24, 700, 0.05, 0.1)));
+  voice(0.7, 'fire-heavy', 0.4, tape('boom-low', 0.6, 1.2), boom(0.5, 130, 40, 0.3), hiss(0.24, 1200, 300, 0.2), click(0.24, 700, 0.05, 0.1)));
 
 arm('bomb', 'napalm', 'ナパーム', 'NAPALM', 0xe02800,
   '落ちた場所を4.5秒燃やす',
@@ -187,7 +188,7 @@ arm('wide', 'sweep', 'スイープ', 'SWEEP', 0x18ff70,
   '足もとを薙ぐ光。左から右へ走る',
   { ammo: 3, reload: 3.2, interval: 1.1, speed: 0, damage: 44, life: 0.7, radius: 0.6, mass: 0.95, heft: 1.3, light: true,
     direct: true, windup: { wind: 0.26, holds: 0.1 }, sweep: { seconds: 0.46, arc: 1.7, reach: 46, high: 2.4 } },
-  voice(0.8, 'fire-pistol', 0.2, zap(0.4, 380, 1600, 0.46, 'sawtooth'), hiss(0.24, 3000, 5000, 0.44, 2)));
+  voice(0.8, 'fire-ray', 0.8, zap(0.3, 380, 1600, 0.46, 'sawtooth'), hiss(0.24, 3000, 5000, 0.44, 2)));
 
 arm('wide', 'chain', 'サンダー', 'THUNDER', 0x1890ff,
   '稲妻が敵から敵へ、3体まで飛び移る',
@@ -199,7 +200,7 @@ arm('wide', 'repulse', 'リパルス', 'REPULSE', 0xb030d0,
   'まわりの敵と弾を吹き飛ばす',
   { ammo: 2, reload: 3.2, interval: 1, speed: 0, damage: 24, life: 0.4, radius: 1, mass: 0.6, heft: 1.6,
     repulse: { wide: 15, push: 24 } },
-  voice(0.9, 'fire-heavy', 0.3, boom(0.6, 90, 30, 0.45), wind(0.4, 1600, 240, 0.45, 0.5)));
+  voice(0.9, 'boom-low', 0.9, tape('shield', 0.3, 0.8), boom(0.6, 90, 30, 0.45), wind(0.4, 1600, 240, 0.45, 0.5)));
 
 // ---------------------------------------------------------------- 置く・守る
 
@@ -214,14 +215,14 @@ arm('deploy', 'bits', 'ビット', 'BITS', 0x7048ff,
   '3つの子機が、敵を囲んで撃つ',
   { ammo: 2, reload: 3.2, interval: 1.2, shots: 3, speed: 0, damage: 9, life: 3, radius: 0.24, mass: 1, light: true, minds: true,
     streak: 3.4, bits: { wide: 13, flies: 62, times: 2, again: 0.34, speed: 120 } },
-  voice(0.4, null, 0, zap(0.2, 500, 1400, 0.16, 'triangle'), zap(0.2, 600, 1600, 0.16, 'triangle', 0.07), zap(0.2, 700, 1800, 0.16, 'triangle', 0.14)),
+  voice(0.4, 'fire-beam', 0.5, zap(0.2, 500, 1400, 0.16, 'triangle'), zap(0.2, 600, 1600, 0.16, 'triangle', 0.07), zap(0.2, 700, 1800, 0.16, 'triangle', 0.14)),
   { wide: 5.5, long: 2, hot: 1, tail: 0.2, head: 6 });
 
 arm('deploy', 'wall', 'ライトウォール', 'LIGHT-WALL', 0xf0b0d0,
   '光の壁。敵の弾だけを止める',
   { ammo: 1, reload: 6, interval: 4, speed: 0, damage: 0, life: 6, radius: 0.5, mass: 0.95,
     wall: { seconds: 6, ahead: 7, wide: 7, high: 8, hull: 170 } },
-  voice(0.5, null, 0, zap(0.26, 200, 800, 0.4, 'triangle'), ring(0.24, 520, 0.6, [1, 1.5, 2])));
+  voice(0.5, 'shield', 0.28, zap(0.26, 200, 800, 0.4, 'triangle'), ring(0.24, 520, 0.6, [1, 1.5, 2])));
 
 arm('deploy', 'bubble', 'バブル', 'BUBBLE', 0x70f0f0,
   '漂う泡。弾を止め、敵を遅くする',
@@ -242,21 +243,21 @@ arm('status', 'emp', 'EMP', 'EMP', 0xfff040,
   'ENを奪い、ダッシュとブーストを封じる',
   { ammo: 2, reload: 3, interval: 0.9, speed: 48, damage: 28, life: 1.6, radius: 0.5, mass: 0.75, lead: 0.9,
     streak: 1.5, emp: { near: 4, wide: 9, takes: 0.5, seconds: 1.6 } },
-  voice(0.5, null, 0, zap(0.3, 1200, 200, 0.24, 'square'), hiss(0.24, 6000, 2500, 0.2, 1.5)),
+  voice(0.5, 'fire-ion', 0.8, zap(0.3, 1200, 200, 0.24, 'square'), hiss(0.24, 6000, 2500, 0.2, 1.5)),
   { wide: 4.5, long: 1.2, hot: 0.8, tail: 0.6, head: 7 });
 
 arm('status', 'warp', 'ワープ', 'WARP', 0x3030b0,
   '当たると、相手の背後へ瞬間移動する',
   { ammo: 2, reload: 3, interval: 0.8, speed: 96, damage: 20, life: 0.75, radius: 0.4, mass: 0.6, lead: 0.95,
     streak: 3, warp: { gap: 3.2 } },
-  voice(0.5, null, 0, zap(0.34, 1800, 260, 0.2, 'sine'), zap(0.24, 260, 1800, 0.2, 'sine', 0.1)),
+  voice(0.5, 'fire-ion', 0.5, zap(0.34, 1800, 260, 0.2, 'sine'), zap(0.24, 260, 1800, 0.2, 'sine', 0.1)),
   { wide: 6, long: 1.8, hot: 0.6, tail: 0.6, head: 8 });
 
 arm('status', 'marker', 'マーカー', 'MARKER', 0xd03090,
   '印をつけた敵に、次の1発が5割増し',
   { ammo: 3, reload: 2, interval: 0.4, speed: 130, damage: 10, life: 0.95, radius: 0.2, mass: 0.42, lead: 0.95,
     streak: 4, marker: { more: 0.5, seconds: 6 } },
-  voice(0.3, 'fire-pistol', 0.25, zap(0.24, 1600, 2400, 0.08, 'sine'), click(0.26, 3800, 0.02, 0.05)),
+  voice(0.3, 'fire-beam', 0.5, zap(0.24, 1600, 2400, 0.08, 'sine'), click(0.26, 3800, 0.02, 0.05)),
   { wide: 5, long: 2.4, hot: 1, head: 6 });
 
 export const ARMS = rows;

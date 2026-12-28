@@ -1361,6 +1361,26 @@ export const HOVER = {
 };
 
 /**
+ * What there has to be to a dash for a machine to have one: metres, inside so
+ * many seconds of it.
+ *
+ * The biggest threw themselves sideways and arrived where they had been: four
+ * metres, on something fourteen metres tall. That is a flash and a noise.
+ */
+export const DASH = { least: 4.5, within: 0.5 };
+
+/**
+ * A dash straight up, and how much of a tank it takes.
+ *
+ * Every other dash is free. This one goes where the lift key goes, and that
+ * costs: about as much a metre as holding it down does, so it is the quick
+ * way up and not the cheap one.
+ */
+export const SOAR = {
+  cost: 0.12,
+};
+
+/**
  * Giving ground with a target held.
  *
  * The retreat borrowed the sideways skate to begin with, and it was wrong
@@ -1794,7 +1814,8 @@ export const PUSH_SCALE = 50;
  * — _zap, _click, _ring, _air — and every weapon is a small recipe of
  * layers rather than three scalars.
  *
- * A layer is `{ kind, at, ...that shape's own parameters }`, where `at` is
+ * A layer is `{ kind, at, ...that shape's own parameters }`, or a second
+ * recording — `{ kind: 'tape', name, gain, pitch }` — where `at` is
  * how many seconds after the trigger it starts. Staggering is what makes
  * nine pellets sound like nine pellets.
  *
@@ -1817,9 +1838,9 @@ export const WEAPON_VOICE = {
   // energy the instant you hear it.
   [EQUIP.BEAM]: {
     duck: 0.5,
-    sample: 'fire-pistol', sampleGain: 0.32,
+    sample: 'fire-beam', sampleGain: 0.9,
     layers: [
-      { kind: 'zap', gain: 0.34, from: 2200, to: 420, life: 0.13, type: 'square', detune: 14 },
+      { kind: 'zap', gain: 0.22, from: 2200, to: 420, life: 0.13, type: 'square', detune: 14 },
       { kind: 'burst', gain: 0.16, from: 5200, to: 1800, life: 0.05, q: 2 },
     ],
   },
@@ -1875,6 +1896,7 @@ export const WEAPON_VOICE = {
       { kind: 'burst', gain: 0.18, from: 1800, to: 500, life: 0.07, q: 1.1 },
       { kind: 'thump', gain: 0.42, from: 130, to: 38, life: 0.30 },
       { kind: 'air', gain: 0.40, from: 300, to: 3600, life: 0.42, q: 0.7 },
+      { kind: 'tape', name: 'rush', gain: 0.6, at: 0.04 },
     ],
   },
   // Hollow. Almost no crack at all — a tube, a charge, and something heavy
@@ -1895,6 +1917,7 @@ export const WEAPON_VOICE = {
     duck: 1.0,
     sample: 'fire-heavy', sampleGain: 0.45,
     layers: [
+      { kind: 'tape', name: 'fire-ray', gain: 1, pitch: 0.75 },
       { kind: 'burst', gain: 0.42, from: 6200, to: 500, life: 0.2, q: 0.8 },
       { kind: 'thump', gain: 0.46, from: 170, to: 38, life: 0.4 },
       { kind: 'zap', gain: 0.24, from: 210, to: 120, life: 1.05, type: 'sawtooth', detune: 16 },
@@ -1915,7 +1938,7 @@ export const WEAPON_VOICE = {
   // longer, so it reads as something arriving rather than something swung.
   [EQUIP.SHIELD]: {
     duck: 0.4,
-    sample: 'swap', sampleGain: 0.40,
+    sample: 'shield', sampleGain: 0.3,
     layers: [
       { kind: 'ring', gain: 0.32, freq: 340, life: 0.45, slide: 2.2, partials: [1, 2, 3.2] },
       { kind: 'air', gain: 0.16, from: 400, to: 2200, life: 0.35, q: 1.1 },
@@ -1927,9 +1950,9 @@ Object.assign(WEAPON_VOICE, ARM_VOICES, {
   // The gathering is BEAM_GATHERS. This is all of it let go of at once.
   [EQUIP.CHARGE]: {
     duck: 0.9,
-    sample: 'fire-pistol', sampleGain: 0.45,
+    sample: 'fire-ray', sampleGain: 0.9,
     layers: [
-      { kind: 'zap', gain: 0.38, from: 2600, to: 180, life: 0.26, type: 'sawtooth', detune: 12 },
+      { kind: 'zap', gain: 0.30, from: 2600, to: 180, life: 0.26, type: 'sawtooth', detune: 12 },
       { kind: 'thump', gain: 0.42, from: 260, to: 44, life: 0.28 },
     ],
   },
@@ -1940,6 +1963,7 @@ Object.assign(WEAPON_VOICE, ARM_VOICES, {
     sample: 'fire-heavy', sampleGain: 0.75,
     layers: [
       { kind: 'click', gain: 0.45, freq: 1500, life: 0.03 },
+      { kind: 'tape', name: 'slam', gain: 0.9, at: 0.03 },
       { kind: 'thump', at: 0.01, gain: 0.60, from: 210, to: 34, life: 0.32 },
       { kind: 'burst', at: 0.01, gain: 0.44, from: 3000, to: 260, life: 0.14, q: 0.8 },
       { kind: 'ring', at: 0.03, gain: 0.24, freq: 240, life: 0.42, partials: [1, 2.7, 5.2] },
@@ -1948,7 +1972,7 @@ Object.assign(WEAPON_VOICE, ARM_VOICES, {
   // The floor, and not the gun.
   [EQUIP.WAVE]: {
     duck: 0.7,
-    sample: 'fire-heavy', sampleGain: 0.25,
+    sample: 'boom-low', sampleGain: 0.7,
     layers: [
       { kind: 'thump', gain: 0.55, from: 110, to: 32, life: 0.42 },
       { kind: 'air', gain: 0.30, from: 260, to: 1500, life: 0.6, q: 0.5 },
@@ -2171,14 +2195,16 @@ function numbersIn(value, out) {
  *      from; napalm bursts before it burns, a time bomb that is shaken off
  *      goes off there and then, and a rolling one goes off beside somebody
  *  16  a boost pushes the way the stick is held and not always ahead
+ *  17  a dash goes up and down as well, a boost straight up goes straight up, and
+ *      what would hardly move does not dash
  */
-const RULES = 16;
+const RULES = 17;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
   const nums = [];
   for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
-  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, RUN, FIGHTER], nums);
+  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, RUN, FIGHTER, DASH, SOAR], nums);
   nums.push(RULES);
   let h = 0x811c9dc5;
   for (const n of nums) {

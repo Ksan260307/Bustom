@@ -20,6 +20,7 @@
 //  Exits non-zero on the first thing that is not true.
 // ============================================================
 
+const os = require('os');
 const path = require('path');
 const { app, BrowserWindow } = require('electron');
 
@@ -650,6 +651,9 @@ const CHECKS = [
     a.goTitle();
     a.setMode('field');
     const f = a.field;
+    // The same fight every time: what is thrown about goes where it is
+    // thrown, and once in a while that was up against a wall.
+    f.restart(1);
     f.enemyFire = true;
     for (let i = 0; i < 10; i++) f.update(1 / 60);
     const pairs = {
@@ -3135,8 +3139,11 @@ async function main() {
   // from a page of the same origin that is not the game yet.
   const { KEYS } = await import('../../src/core/Store.js');
   await win.loadURL(new URL('icon.png', base).href);
+  // And with nothing kept from the last run. One of these leaves the opponents
+  // shooting, and whether that was written down before the window went was
+  // chance: a run in every so many began under fire, and the legs moved.
   await win.webContents.executeJavaScript(
-    `localStorage.setItem(${JSON.stringify(KEYS.locale)}, 'ja')`,
+    `localStorage.clear(); localStorage.setItem(${JSON.stringify(KEYS.locale)}, 'ja')`,
   );
 
   await win.loadURL(base);
@@ -3175,6 +3182,9 @@ async function main() {
   win.destroy();
   app.exit(bad ? 1 : 0);
 }
+
+// A place of its own to keep things in, so that clearing it is nobody's loss.
+app.setPath('userData', path.join(os.tmpdir(), 'blostom-smoke'));
 
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');

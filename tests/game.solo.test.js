@@ -166,6 +166,17 @@ describe('a run is a ladder of places', () => {
     expect(field.arenas.at(-1)).toBe(SOLO_STAGES[1].arena);
   });
 
+  it('knows the last wave of the last place, and no other', () => {
+    const run = new SoloRun(paperField());
+    run.begin();
+    const seen = [];
+    for (let w = 1; w <= SOLO_WAVES; w++) {
+      if (w > 1) toWave(run, w);
+      if (run.finale) seen.push(run.wave);
+    }
+    expect(seen).toEqual([SOLO_WAVES]);
+  });
+
   it('keeps climbing the wave count across the change', () => {
     // Otherwise every stage restarts at wave one and the pressure resets
     // with the scenery, which makes the ladder an anthology rather than a

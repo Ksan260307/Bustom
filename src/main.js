@@ -25,7 +25,7 @@ import { PostFX } from './game/PostFX.js';
 import { Random, seedFromClock } from './core/Random.js';
 import { EditorUI } from './ui/EditorUI.js';
 import { h } from './ui/dom.js';
-import { InputManager, DEFAULT_BINDINGS } from './zmf/InputManager.js';
+import { InputManager } from './zmf/InputManager.js';
 import { KineticFeedback } from './zmf/KineticFeedback.js';
 import { SIZE_STEP, ACTION_BITS, STEP } from './core/constants.js';
 import { Settings } from './core/Settings.js';
@@ -169,7 +169,7 @@ function loadBindings() {
   const raw = readFirst(KEY_SAVE, KEY_SAVE_WAS);
   if (!raw) return null;
   try {
-    return { ...DEFAULT_BINDINGS, ...JSON.parse(raw) };
+    return JSON.parse(raw);
   } catch (e) {
     console.warn('key bindings could not be read, using the defaults', e);
     bootWarning = 'キー設定を読めなかったので、初期設定で始めます';
@@ -2220,9 +2220,10 @@ export class App {
   _syncMusic(mode) {
     if (!this.music) return this;
     if (FIELD_MODES.has(mode)) {
+      if (this.field?.director?.finale) { this.music.play('last'); return this; }
       if (this.field?.world?.arenaId === 'orbit') { this.music.play('space'); return this; }
       /*
-       * Which of the three fight tracks.
+       * Which of the fight tracks.
        *
        * It was `director?.stage ?? 0`, and only a solo run has a director
        * — so free play and versus took track 0, every time, and two of the
@@ -2230,11 +2231,11 @@ export class App {
        * the road became a draw, a "stage" is a rung rather than a place,
        * so the same number now means a different arena each run.
        *
-       * The ARENA picks it. There are seven places and three tracks, so
-       * each place always sounds like itself, in every mode, and the same
-       * fight does not restart the music on something else.
+       * The ARENA picks it, so each place always sounds like itself, in
+       * every mode, and the same fight does not restart the music on
+       * something else. Orbit has its own and does not take a turn.
        */
-      const where = ARENA_ORDER.indexOf(this.field?.world?.arenaId ?? '');
+      const where = ARENA_ORDER.filter((id) => id !== 'orbit').indexOf(this.field?.world?.arenaId ?? '');
       this.music.play('fight', where < 0 ? 0 : where);
     } else {
       this.music.play(mode === 'title' ? 'title' : 'garage');
@@ -2782,6 +2783,11 @@ export class App {
       // A run changes arena without changing MODE, so this is the only
       // place a stage advance is noticed — and the fight track is chosen by
       // stage, so it has to be noticed here too.
+      this._syncMusic(this.mode);
+    }
+    const finale = !!this.field.director?.finale;
+    if (FIELD_MODES.has(this.mode) && finale !== !!this._shownFinale) {
+      this._shownFinale = finale;
       this._syncMusic(this.mode);
     }
     // And the read-out is told how much of the top is spoken for, so it
