@@ -1926,19 +1926,22 @@ export class FieldScene {
       for (const c of swing.landed) {
         // One flash across the whole of whatever it went through, and the
         // one that ends it twice over and with a ring.
-        const wide = Math.max(1.6, c.robot.hitRadius ?? 1.4) * (c.last ? 1.5 : 1.05);
+        const ends = c.last || c.down;
+        const wide = Math.max(1.6, c.robot.hitRadius ?? 1.4) * (ends ? 1.5 : 1.05);
         this.effects.slash(c.position, c.dir, {
-          color: c.color, scale: wide * 1.05, life: c.last ? 0.28 : 0.2,
+          color: c.color, scale: wide * 1.05, life: ends ? 0.28 : 0.2,
         });
+        // And one across that, white, through whoever does not get up.
+        if (c.down) this.effects.slash(c.position, c.dir, { scale: wide * 1.5, life: 0.34 });
         this.effects.impact(c.position, c.dir, {
-          color: c.color, scale: c.last ? 2 : 1.25, life: 0.28, type: c.last ? 'magnum' : 'blade',
+          color: c.color, scale: ends ? 2 : 1.25, life: 0.28, type: ends ? 'magnum' : 'blade',
           barrier: c.robot.shield?.color ?? null, armour: armourOf(c.robot),
         });
         if (c.robot.shield) this.barriers.struck(c.robot, c.position);
         const mine = robot === this.player;
-        this.hitPulse = Math.max(this.hitPulse, c.last ? 0.45 : 0.28);
-        if (mine || c.robot === this.player) this.feedback.hit?.(c.last ? 1 : 0.6, mine, null, !!c.robot.shield);
-        if (mine) { this.sinceHeld = 1; this._connected(c.last ? 1 : 0.6, c.last ? 0.085 : 0.05); }
+        this.hitPulse = Math.max(this.hitPulse, ends ? 0.45 : 0.28);
+        if (mine || c.robot === this.player) this.feedback.hit?.(ends ? 1 : 0.6, mine, null, !!c.robot.shield);
+        if (mine) { this.sinceHeld = 1; this._connected(ends ? 1 : 0.6, c.down ? 0.11 : c.last ? 0.085 : 0.05); }
       }
       swing.landed.length = 0;
     }
@@ -2207,8 +2210,10 @@ export class FieldScene {
     const reloading = (act?.reloadT ?? 0) > 0;
     // One cut coming back to a blade is heard as well, though the wait for the
     // next has started on the same step and it never stops reloading.
-    const back = !!act?.meta.combo && act === this._wasHeld && act.ammo > this._wasLeft;
-    if (((this._wasReloading && !reloading) || back) && p.alive) this.feedback.reload?.();
+    const edge = !!act?.meta.combo && act === this._wasHeld;
+    if (!p.alive) { /* nobody to tell */ } else if (edge) {
+      if (act.ammo > this._wasLeft) this.feedback.whet?.(act.ammo / p.weapons.magazine(act.meta));
+    } else if (this._wasReloading && !reloading) this.feedback.reload?.();
     this._wasReloading = reloading;
     this._wasHeld = act;
     this._wasLeft = act?.ammo ?? 0;

@@ -464,28 +464,25 @@ export const EQUIP_META = {
     /*
      * Four cuts, and five seconds.
      *
-     * Its only price was the tank, below, and a tank fills itself: the way to
-     * use a blade was to hold it down for the whole fight, and that was dull.
-     * A cut is a round now. Used until it is empty, all four are back in
-     * `reload` seconds; put away with something left, one of them is, and
-     * another after the same again. See WeaponSystem.
+     * Its only price was the tank, and a tank fills itself: the way to use a
+     * blade was to hold it down for the whole fight, and that was dull. A cut
+     * is a round now. Used until it is empty, all four are back together in
+     * `reload` seconds; put away with something left, they are back one after
+     * another in a share of that each. See WeaponSystem for what makes it
+     * sooner.
      *
-     * `combo` is what the four of them take off together, and what the wait
-     * is paid for with: held down it was 41 a second on somebody dodging
-     * about, where a gatling is 30 and a beam 35, and it is 24 now with
-     * nothing else fired while it comes back. Under 175, which is what the
-     * machine most people start in is worth, so that standing still for all
-     * four of one is not the end of it.
+     * It went on costing the tank as well for a while, a third of one a
+     * second. Nobody arrives at a fight with a full one, having boosted there,
+     * and of thirty-five fours begun in a run ten got to the last cut: the
+     * rest stopped in the middle with the tank dry, and left whoever it was
+     * standing next to somebody who could not fly away. One price is enough.
+     *
+     * `combo` is what the four of them take off together. Under 175, which is
+     * what the machine most people start in is worth, so that standing still
+     * for all four of one is not the end of it.
      */
     ammo: 4, reload: 5, interval: 0, auto: true,
     combo: 160, reach: 1.35, mass: 0.42,
-    /**
-     * What having it out costs, as a fraction of the tank per second.
-     *
-     * The same tank that flies the machine, so going in with it is also a
-     * decision against staying in the air.
-     */
-    drain: 0.34,
     blurb: '踏み込んで斬る。4連撃で吹き飛ばす',
   },
   [EQUIP.MISSILE]: {
@@ -1244,6 +1241,27 @@ export const MELEE = {
   hold: 1.6,
   /** What a machine that is not a player's has of `seek`. */
   other: 0.45,
+  /** And what having it out costs that one, in tanks a second. */
+  tank: 0.34,
+  /**
+   * How hard the last of the four throws whoever it lands on, in full staggers
+   * (see STAGGER). It was left to what the blow was worth, which is a fifth of
+   * a machine, and that is a stumble: a metre and a half. Off its feet and
+   * six or seven metres away is an ending.
+   */
+  throws: 1.8,
+  /**
+   * What is left of the wait when it was the last of the four that emptied it
+   * and it landed. Seeing it through is what a blade is for.
+   */
+  earned: 0.6,
+  /**
+   * Somebody goes down to it, and every cut is back and it may go after the
+   * next one: as far as for a lock, and this far round, as a cosine.
+   */
+  onward: -0.2,
+  /** Pressed this much too soon, in seconds, a cut waits for one to come back. */
+  early: 0.25,
 };
 
 /**
@@ -2200,8 +2218,13 @@ function numbersIn(value, out) {
  *  18  letting go stops it and pulling back turns it round, in a third of the
  *      time; a dash asked for a moment early waits; and a shot rocks the
  *      machine at once, and its guns with it
+ *  19  a blade costs nothing of the tank and nothing for cutting at nobody,
+ *      comes back a cut at a time in a quarter of the time each, sooner if the
+ *      last of the four landed and at once if somebody went down to it; the
+ *      last of the four throws; and a press in the middle of a cut is the next
+ *      one
  */
-const RULES = 18;
+const RULES = 19;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {

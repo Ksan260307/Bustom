@@ -1000,6 +1000,22 @@ export class KineticFeedback {
   /** A magazine going back in, and a plate being wired to the trigger. */
   reload() { if (this.audible) this._sample('reload', 0.26); }
 
+  /**
+   * A cut back in a blade, and how much of it that makes: a note for each, one
+   * over another, and the top one rings. What there is to cut with is heard
+   * while the eyes are on whoever it is for.
+   */
+  whet(full = 1) {
+    if (!this.audible) return;
+    const all = full >= 1;
+    this._sample('reload', all ? 0.26 : 0.14, 0.9 + full * 0.5);
+    this._ring({
+      gain: all ? 0.13 : 0.07, freq: 900 + 900 * clamp01(full), life: all ? 0.5 : 0.16, slide: all ? 1.5 : 1.12,
+      partials: [1, 2.76, 5.4],
+    });
+    if (all) this._zap({ gain: 0.06, from: 500, to: 2400, life: 0.16, type: 'sawtooth', detune: 18 });
+  }
+
   swap() { if (this.audible) this._sample('swap', 0.3); }
 
   /** A machine coming apart. Bigger than any single hit on it. */

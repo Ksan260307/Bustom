@@ -6,7 +6,7 @@ import { Robot, SyntheticInput } from '../src/game/Robot.js';
 import { Assembly, computeStats, _resetIds } from '../src/core/Assembly.js';
 import { PRESETS } from '../src/core/Roster.js';
 import {
-  EQUIP, EQUIP_META, WEAPON_TYPES, WEAPON_SLOTS, WEAPON_VOICE, weaponLead,
+  EQUIP, EQUIP_META, MELEE, WEAPON_TYPES, WEAPON_SLOTS, WEAPON_VOICE, weaponLead,
   WEAPON_SAME_MAX, PROJECTILE_POOL,
 } from '../src/core/constants.js';
 import { MAX_PLAYERS } from '../src/net/Session.js';
@@ -1550,7 +1550,7 @@ describe('getting rocked', () => {
 //  What a blade costs.
 // ============================================================
 
-describe('the blade runs on the tank', () => {
+describe('what a blade costs besides what is in it', () => {
   const world = testWorld();
   const bladed = () => {
     const a = stripEquips(PRESETS.biped.build());
@@ -1558,25 +1558,28 @@ describe('the blade runs on the tank', () => {
     return new Robot(a, world, { isPlayer: true });
   };
 
-  it('costs energy to hold lit', () => {
-    // Beside what it has in it: going in with one is also a decision against
-    // staying in the air.
-    const r = bladed();
-    const before = r.body.energy;
-    for (let i = 0; i < 60; i++) {
-      r.weapons.update({ firing: true, projectiles: pool(4), targets: [] }, 1 / 60);
+  it('is nothing, for a hand on it: an empty tank does not stop a four half way', () => {
+    // It did: whoever had boosted there had no tank left to cut with.
+    for (const tank of [1, 0]) {
+      const r = bladed();
+      r.body.energy = tank;
+      for (let i = 0; i < 20; i++) r.weapons.update({ firing: true, projectiles: pool(4), targets: [] }, 1 / 60);
+      expect(r.body.energy).toBe(tank);
+      expect(r.weapons.swing.on).toBe(true);
+      expect(r.weapons.bladeGlow, 'lit').toBeGreaterThan(0.8);
     }
-    const spent = before - r.body.energy;
-    expect(spent, `a second of blade cost ${spent.toFixed(2)} of the tank`)
-      .toBeGreaterThan(0.2);
   });
 
-  it('goes out when the tank does', () => {
+  it('is the tank for the computer, and it stops when that does', () => {
     const r = bladed();
+    const run = (n) => { for (let i = 0; i < n; i++) r.weapons.update({ firing: true, keen: MELEE.other, targets: [] }, 1 / 60); };
+    const before = r.body.energy;
+    run(60);
+    expect(before - r.body.energy).toBeCloseTo(MELEE.tank / r.body.energyCapacity, 1);
     r.body.energy = 0.005;
-    r.weapons.update({ firing: true, projectiles: pool(4), targets: [] }, 1 / 60);
+    run(1);
     expect(r.body.energy, 'nothing left to spend').toBeGreaterThanOrEqual(0);
-    expect(r.weapons.bladeGlow, 'and it is not lit').toBeLessThan(0.2);
+    expect(r.weapons.swing.on).toBe(false);
   });
 
   it('costs nothing at all when it is not held', () => {

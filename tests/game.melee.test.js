@@ -195,6 +195,29 @@ describe('a blade goes in', () => {
     expect(after, 'the last one').toBeGreaterThan(before * 1.8);
   });
 
+  it('and throws them off their feet and well away, for a hand on it', () => {
+    const thrown = (id, keen) => {
+      const me = holding(EQUIP.BLADE);
+      const t = foe(id, { z: 6 });
+      let at = null;
+      let high = 0;
+      for (let i = 0; i < 260; i++) {
+        const { step: k, on } = me.weapons.swing;
+        const was = t.hp;
+        step(me, t, { firing: i > 30 && i < 150, keen });
+        if (t.hp < was && on && k === CUTS.length - 1) at ??= t.position.clone();
+        if (at) high = Math.max(high, t.position.y - at.y);
+      }
+      return [at ? t.position.distanceTo(at) : 0, high];
+    };
+    const [far, up] = thrown('biped', 1);
+    expect(far).toBeGreaterThan(4.5);
+    expect(far, 'not out of the fight').toBeLessThan(10);
+    expect(up, 'off the floor').toBeGreaterThan(0.3);
+    expect(thrown('asura', 1)[0], 'the heavier, the less').toBeLessThan(far);
+    expect(thrown('biped', MELEE.other)[0], 'the computer hits as hard as it did').toBeLessThan(far * 0.6);
+  });
+
   it('is played as it lands: the edge is through when the blow is', () => {
     const me = holding(EQUIP.BLADE);
     const t = foe('biped', { z: 5 });
@@ -343,7 +366,7 @@ describe('a blade runs out', () => {
     return { me, t, s, go, cut };
   };
 
-  it('after four, however long the trigger is held', () => {
+  it('after four, however long the trigger is held: nothing goes off by itself when they are back', () => {
     const { me, t, s, go } = bench();
     expect(FULL).toBe(CUTS.length);
     const lit = [];
@@ -351,53 +374,135 @@ describe('a blade runs out', () => {
     expect(s.ammo).toBe(0);
     expect(1e5 - t.hp).toBeCloseTo(EQUIP_META.blade.combo, 3);
     const { hp } = t;
-    for (let i = 0; i < 60 * 3; i++) { step(me, t, { firing: true }); lit.push(me.weapons.swing.on); }
+    for (let i = 0; i < 60 * 6; i++) { step(me, t, { firing: true }); lit.push(me.weapons.swing.on); }
+    expect(s.ammo, 'they are').toBe(FULL);
     expect(lit.some(Boolean), 'swinging nothing').toBe(false);
     expect(t.hp).toBe(hp);
     expect(me.weapons.bladeGlow, 'and it is dark').toBeLessThan(0.05);
+    step(me, t);
+    step(me, t, { firing: true });
+    expect(me.weapons.swing.on, 'let go of and pressed').toBe(true);
   });
 
-  it('is all there again after one wait, if it was emptied', () => {
+  it('is all there again after one wait, if it was emptied, and sooner if the last one landed', () => {
     const { s, go, cut } = bench();
     cut(FULL);
-    expect(go(WAIT - 0.1, false), 'not a moment early').toBe(0);
+    expect(go(WAIT * MELEE.earned - 0.1, false), 'not a moment early').toBe(0);
     expect(go(0.2, false)).toBe(FULL);
     expect(s.reloadT, 'and nothing more to wait for').toBe(0);
+    // And got out of before the end of it, the whole wait.
+    const late = bench();
+    late.cut(FULL - 1);
+    late.t.position.z += 40;
+    late.me.weapons.swing.target = late.t;
+    late.s.ammo = 1;
+    late.me.weapons.spend(late.s);
+    expect(late.go(WAIT - 0.1, false)).toBe(0);
+    expect(late.go(0.2, false)).toBe(FULL);
   });
 
-  it('is there one at a time, if it was not', () => {
+  it('is there one at a time, if it was not, in its share of the wait each', () => {
     const { s, go, cut } = bench();
+    const EACH = WAIT / FULL;
     cut(3);
     expect(s.ammo).toBe(1);
-    expect(go(WAIT - 0.1, false)).toBe(1);
-    expect(go(0.2, false)).toBe(2);
-    expect(go(WAIT, false)).toBe(3);
-    expect(go(WAIT, false)).toBe(4);
+    // Some of the first has gone by, while the last of the three was let finish.
+    const rest = s.reloadT;
+    expect(go(rest - 0.05, false)).toBe(1);
+    expect(go(0.1, false)).toBe(2);
+    expect(go(EACH, false)).toBe(3);
+    expect(go(EACH, false)).toBe(4);
     expect(s.reloadT).toBe(0);
     expect(go(WAIT * 2, false), 'and never more than it holds').toBe(FULL);
   });
 
-  it('can be used with what is left in it, and the wait starts again', () => {
+  it('can be used with what is left in it, and the one on its way still comes', () => {
     const { s, go, cut } = bench();
     cut(1);
-    go(WAIT - 0.5, false);
+    go(WAIT / FULL - 0.4, false);
+    const due = s.reloadT;
     cut(1);
     expect(s.ammo).toBe(2);
-    expect(go(WAIT - 0.1, false), 'the wait it was in is gone').toBe(2);
-    expect(go(0.2, false)).toBe(3);
+    expect(s.reloadT, 'not while it is being swung').toBeLessThanOrEqual(due + 1e-9);
+    expect(go(due + 0.05, false)).toBe(3);
   });
 
-  it('spends one on nobody as well, and none on a cut that never came', () => {
-    const { me, t, s, cut } = bench();
+  it('costs nothing with nobody there, nor for a cut that never came', () => {
+    const { me, t, s, go } = bench();
     t.position.set(0, 2, 90);
-    cut(1);
-    expect(s.ammo, 'there was nobody there').toBe(FULL - 1);
+    const thrown = [];
+    for (let i = 0; i < 200; i++) { step(me, t, { firing: true }); if (me.weapons.swing.began) thrown.push(i); }
+    expect(thrown, 'one four of them').toHaveLength(CUTS.length);
+    expect(s.ammo).toBe(FULL);
+    go(0.5, false);
     step(me, t, { firing: true });
     expect(me.weapons.swing.on).toBe(true);
     me.body.applyStagger(1.4, V(0, 0, -1));
     step(me, t, { firing: true });
     expect(me.weapons.swing.on).toBe(false);
-    expect(s.ammo, 'it was knocked out of its hand').toBe(FULL - 1);
+    expect(s.ammo, 'it was knocked out of its hand').toBe(FULL);
+  });
+
+  it('but the ones thrown first are paid for when a later one lands', () => {
+    // Or the way to use it would be to swing twice at nothing, and bring only
+    // the two that are worth most.
+    const { me, t, s } = bench();
+    const home = t.position.clone();
+    t.position.set(0, 2, 90);
+    for (let i = 0; i < 200 && me.weapons.swing.step < 2; i++) { t.position.z = 90; step(me, t, { firing: true }); }
+    expect(s.ammo).toBe(FULL);
+    t.body.position.copy(home);
+    t.body.inertia.velocity.set(0, 0, 0);
+    for (let i = 0; i < 60 && t.hp === 1e5; i++) step(me, t, { firing: true });
+    expect(t.hp).toBeLessThan(1e5);
+    expect(s.ammo).toBe(FULL - 3);
+  });
+
+  it('hears every press: one in the middle of a cut is the next one', () => {
+    const { me, t, s } = bench();
+    // Two taps, a step each, the second of them early in the first cut.
+    for (let i = 0; i < 80; i++) step(me, t, { firing: i === 0 || i === 6 });
+    expect(s.ammo).toBe(FULL - 2);
+    // And one a moment before there is anything in it waits for it.
+    const late = bench();
+    late.cut(FULL);
+    while (late.s.reloadT > MELEE.early * 0.8) step(late.me, late.t);
+    step(late.me, late.t, { firing: true });
+    let on = false;
+    for (let i = 0; i < 30; i++) { step(late.me, late.t, { firing: true }); on ||= late.me.weapons.swing.on; }
+    expect(on).toBe(true);
+  });
+
+  it('is all back when somebody goes down to it, and goes on to the next of them', () => {
+    const me = holding(EQUIP.BLADE);
+    const [a, b] = [foe('biped', { z: 5 }), foe('biped', { z: 14, x: 6 })];
+    for (const r of [a, b]) r.body.position.y = r.body.rideHeight;
+    for (let i = 0; i < 40; i++) step(me, [a, b]);
+    a.hp = cutDamage(EQUIP_META.blade.combo, 0) * 1.5;
+    b.hp = 1e5;
+    const [s] = me.weapons.slots;
+    let low = FULL;
+    for (let i = 0; i < 120 && a.alive; i++) { step(me, [a, b], { firing: true }); low = Math.min(low, s.ammo || FULL); }
+    expect(a.alive).toBe(false);
+    expect(low, 'the first cut cost it one').toBe(FULL - 1);
+    expect(s.ammo, 'and all of it is back').toBe(FULL);
+    for (let i = 0; i < 90 && b.hp === 1e5; i++) step(me, [a, b], { firing: true });
+    expect(b.hp, 'the trigger was never let go of').toBeLessThan(1e5);
+    expect(me.weapons.swing.step, 'with the first of a new four').toBe(0);
+  });
+
+  it('is what it always was for the computer: no sooner, and holding is enough', () => {
+    const me = holding(EQUIP.BLADE);
+    const t = foe('biped', { z: 5 });
+    const [s] = me.weapons.slots;
+    const go = (seconds, firing) => { for (let i = 0; i < seconds * 60; i++) step(me, t, { firing, keen: MELEE.other }); };
+    for (let i = 0; i < 40; i++) step(me, t);
+    go(2.2, true);
+    expect(s.ammo).toBe(0);
+    expect(s.reloadT, 'the whole of it').toBeGreaterThan(WAIT - 1);
+    t.position.copy(me.position).z += 5;
+    go(WAIT, true);
+    expect(s.ammo === FULL && !me.weapons.swing.on, 'not still waiting for a press').toBe(false);
   });
 
   it('comes back in the background, and two of them are two', () => {
@@ -410,7 +515,7 @@ describe('a blade runs out', () => {
     me.weapons.next();
     for (let i = 0; i < 400 && two.ammo; i++) step(me, t, { firing: true });
     expect([one.ammo, two.ammo]).toEqual([0, 0]);
-    for (let i = 0; i < 60 * (WAIT - 1); i++) step(me, t);
+    for (let i = 0; i < 60 * (WAIT * MELEE.earned - 1); i++) step(me, t);
     expect(one.ammo, 'from while the other was in use').toBe(FULL);
     expect(two.ammo).toBe(0);
   });
@@ -446,7 +551,7 @@ describe('a blade runs out', () => {
     cut(1);
     expect(me.weapons.slots[0].reloadT).toBeGreaterThan(0);
     expect(me.weapons.dry).toBe(false);
-    cut(FULL - 1);
+    cut(me.weapons.slots[0].ammo);
     expect(me.weapons.dry).toBe(true);
   });
 });

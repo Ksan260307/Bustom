@@ -270,7 +270,7 @@ export const HELP = {
   '貼った面の向きを軸に回る': 'Turns round the way the face points',
   '円線に触れているパーツが回る。円線はガレージだけの表示':
     'Turns whatever touches its line. The line only shows in the garage',
-  '貼ったブロックが刃になる': 'The block it is on becomes the blade',
+  '貼ったブロックが刃になる。敵を倒すと弾が全部戻る': 'The block it is on becomes the blade. Bringing somebody down gives every cut back',
   'グラビティとフロートは、同時に付けられません。': 'Gravity and Float cannot go on together.',
   '向きを変える。2本指でカメラ': 'Turn. Two fingers for the camera',
   '押したまま、なぞって狙える。長押しして上下にスワイプで武器切替': 'Hold and slide to aim. Hold still, then swipe up or down to change weapon',

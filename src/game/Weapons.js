@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  EQUIP_META, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE, BEAM_GATHERS, PROJECTILE_POOL,
+  EQUIP_META, MELEE, weaponLead, STAGGER, WEAPON_VOICE, DEFAULT_VOICE, BEAM_GATHERS, PROJECTILE_POOL,
 } from '../core/constants.js';
 import { clamp01 } from '../zmf/math.js';
 import { Ribbon } from './Glow.js';
@@ -1429,26 +1429,48 @@ export class WeaponSystem {
     return !!s && s.reloadT > 0 && !(s.meta.combo && s.ammo > 0);
   }
 
-  /** One gone, and the wait for it starts again from here. */
-  spend(s) {
-    s.ammo = Math.max(0, s.ammo - 1);
-    s.reloadT = this.reloadTime(s.meta);
+  /**
+   * So many cuts gone, and the wait for them.
+   *
+   * Emptied, for all of them together, and less of it if that was `earned`:
+   * the last of the four, landed. Put away with something left, for one cut,
+   * and that is its share of the whole. It was the whole for each one, so the
+   * way to have four again after being dodged was to throw the rest of them
+   * away at nobody.
+   *
+   * One that is already on its way goes on coming.
+   *
+   * All of which is for a `hand` on it. The computer waits the whole of it for
+   * every cut, and starts again with each, as it always has, and pays out of
+   * the tank: what one of them is worth in a run was settled with that.
+   */
+  spend(s, n = 1, { hand = true, earned = false } = {}) {
+    s.ammo = Math.max(0, s.ammo - n);
+    s.hand = hand;
+    if (hand && s.ammo > 0 && s.reloadT > 0) return;
+    s.wait = s.ammo > 0 ? this._share(s) : this.reloadTime(s.meta) * (hand && earned ? MELEE.earned : 1);
+    s.reloadT = s.wait;
   }
+
+  /** What one cut of a blade takes to come back. */
+  _share(s) { return this.reloadTime(s.meta) / (s.hand ? this.magazine(s.meta) : 1); }
 
   /**
    * The wait is over: what comes back.
    *
-   * A magazine, for a gun. For a blade that was used until it was empty, the
-   * same: all of it. For one that was put away with something left, one cut,
-   * and then the wait starts over for the next. So finishing what was started
-   * comes back four times as fast as poking with it, which is the point: a
-   * blade that could be held down for a whole fight was held down for a whole
-   * fight.
+   * A magazine, for a gun and for a blade that was used until it was empty.
+   * For one put away with something left, one cut, and then the next.
    */
   _comesBack(s) {
     const full = this.magazine(s.meta);
     s.ammo = s.meta.combo && s.ammo > 0 ? Math.min(full, s.ammo + 1) : full;
-    if (s.ammo < full) s.reloadT = this.reloadTime(s.meta);
+    if (s.ammo < full) { s.wait = this._share(s); s.reloadT = s.wait; }
+  }
+
+  /** How far through the wait it is, nought to one. */
+  _back(s) {
+    const whole = s.meta.combo ? s.wait : this.reloadTime(s.meta);
+    return whole > 0 ? 1 - clamp01(s.reloadT / whole) : 1;
   }
 
   next() { return this.select(this.activeIndex + 1); }
@@ -1482,9 +1504,10 @@ export class WeaponSystem {
     out.group = s.meta.group ?? FIRST_GROUPS[s.type];
     out.label = s.meta.en ?? s.meta.label;
     out.color = s.part.bulletColor ?? s.meta.accent;
-    out.back = s.reloadT > 0;
+    // A blade with something in it is not waiting for anything.
+    out.back = s.reloadT > 0 && !(s.meta.combo && s.ammo > 0);
     out.left = s.meta.beam ? 1 - s.heat : s.pull > 0 ? s.pull
-      : out.back ? 1 - clamp01(s.reloadT / this.reloadTime(s.meta)) : s.ammo / Math.max(1, this.magazine(s.meta));
+      : out.back ? this._back(s) : s.ammo / Math.max(1, this.magazine(s.meta));
     return out;
   }
 
@@ -1506,7 +1529,7 @@ export class WeaponSystem {
       ammo: s.ammo,
       max: this.magazine(s.meta),
       reloading: s.reloadT > 0,
-      reloadFrac: s.meta.reload ? 1 - clamp01(s.reloadT / this.reloadTime(s.meta)) : 1,
+      reloadFrac: s.meta.reload ? this._back(s) : 1,
     }));
   }
 
@@ -1615,30 +1638,20 @@ export class WeaponSystem {
         /**
          * ---- blade: no projectile. A press is a cut: see Melee.js.
          *
-         * Four cuts to a blade, and out of the same tank that flies the
-         * machine for as long as it is lit. The tank was the only price it
-         * had, and that made it dearer without making it a decision: the
-         * answer was still to hold it down for the whole fight.
+         * With nothing in it, the press is over: held down until they were
+         * back, it went off by itself. A moment early it is kept.
          */
-        if (s.ammo <= 0 && !this.swing.on) continue;
+        if (s.ammo <= 0 && !this.swing.on) {
+          if (s.reloadT > MELEE.early) s.armed = false;
+          continue;
+        }
+        // The computer's still runs on the tank, and stops when that does.
+        // By the size of it, like everything else that spends it: a bigger
+        // one lasts longer and fills slower.
         const body = this.robot.body;
-        const drain = s.meta.drain ?? 0;
-        if (drain > 0 && body) {
+        if (keen < 1 && body) {
           if (body.energy <= 0.01) { s.armed = true; this.swing.drop(); continue; }
-          /*
-           * Divided by the tank, like every other thing that spends energy.
-           *
-           * Energy is a 0..1 gauge and ZMFBody divides BOTH what flight
-           * costs and what standing still recovers by the tank size, so a
-           * bigger tank lasts longer and refills slower. This took a flat
-           * amount out of the same gauge, so fitting tanks slowed the
-           * recovery and left the blade's cost alone — which made the blade
-           * WORSE the more tanks you bolted on. Measured, holding it down
-           * for a minute: no tank kept it lit the whole time, a double tank
-           * managed 86% of it and a triple 59%, while the read-out drew a
-           * longer energy bar each time. Now all three keep it lit.
-           */
-          body.energy = Math.max(0, body.energy - (drain / body.energyCapacity) * dt);
+          body.energy = Math.max(0, body.energy - (MELEE.tank / body.energyCapacity) * dt);
         }
         const foes = targets.filter((t) => t && t !== this.robot && t.alive && !sameSide(this.robot, t));
         if (this.swing.update(s, { firing, prefer: lockTarget, keen }, foes, dt)) blade = 1;
@@ -1774,9 +1787,10 @@ export class WeaponSystem {
   /** How much faster than it is written everything it holds goes off. */
   get rate() { return (this.robot.perks?.rate ?? 1) * (this.robot.gear?.mods.rate ?? 1); }
 
-  /** Every magazine full, and nothing being waited for. */
-  refill() {
+  /** Every magazine full, or that one's, and nothing being waited for. */
+  refill(one = null) {
     for (const s of this.slots) {
+      if (one && s !== one) continue;
       if (s.lit || s.wind > 0) continue;
       s.ammo = this.magazine(s.meta);
       s.reloadT = 0;
