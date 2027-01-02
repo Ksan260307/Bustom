@@ -273,7 +273,7 @@ export const HELP = {
   '貼ったブロックが刃になる。敵を倒すと弾が全部戻る': 'The block it is on becomes the blade. Bringing somebody down gives every cut back',
   'グラビティとフロートは、同時に付けられません。': 'Gravity and Float cannot go on together.',
   '向きを変える。2本指でカメラ': 'Turn. Two fingers for the camera',
-  '押したまま、なぞって狙える。長押しして上下にスワイプで武器切替': 'Hold and slide to aim. Hold still, then swipe up or down to change weapon',
+  '押したまま、なぞって狙える。素早く上下にスワイプで武器切替': 'Hold and slide to aim. Swipe quickly up or down to change weapon',
   'スティックの向きへ。上昇・下降の方へスワイプで上下に。押し続けるとブースト': 'The way the stick is held. Swipe at Up or Down to go that way. Keep holding to boost',
   '押すたびに次の敵。長押しで外す': 'The next enemy each time. Hold to let go',
   '次の武器に替える': 'The next weapon',

@@ -27,7 +27,8 @@ import { t } from './i18n.js';
 //  - ONE BUTTON THROWS AND THEN PUSHES. A dash is a tap and the boost is a
 //    hold, and nobody wants the second without the first. Swiped at the
 //    button for up or the one for down, which stand above it and below, it
-//    throws that way instead.
+//    throws that way instead; and rested and swiped again, that way next,
+//    without having been let go of.
 //
 //  - HELD STILL AND THEN SWIPED, THE TRIGGER CHANGES WHAT IT FIRES. The thumb
 //    is on it already, and the button for it is somewhere else. It used to be
@@ -166,6 +167,7 @@ function face(p, id, icon, label) {
     + '<stop class="in" offset=".46"/><stop class="out" offset="1"/></radialGradient></defs>'
     + `<path class="tpback" d="${p.shape}"/><path class="tpface" fill="url(#tpg-${id})" d="${p.shape}"/>`
     + `<path class="tpseam" d="${p.seam}"/><path class="tprim" d="${p.rim}"/>`
+    + (id === 'dash' ? `<path class="tpways" d="M${f1(cx - 4)} ${f1(cy - 19.5)}l4 -3 4 3M${f1(cx - 4)} ${f1(cy + 20.5)}l4 3 4 -3"/>` : '')
     + `<path class="tpmark" transform="translate(${f1(cx - 11)} ${f1(cy - 17)}) scale(.92)" d="${MARK[icon]}"/>`
     + `<text x="${f1(cx)}" y="${f1(cy + 15.5)}">${label}</text></svg>`;
 }
@@ -207,15 +209,22 @@ const LET_GO = 0.45;
 const SLIDE = 9;
 
 /**
- * A swipe of the trigger. The thumb has been inside `still` pixels of one
- * place for `rest` seconds, `again` if it has been aiming since it came down;
- * then it goes `far` up or down inside `within`, never slower than `least`
- * pixels a second, and `steep` times further up than across. One swipe is one
- * weapon, and the next has to be rested for as well.
+ * A swipe of something that is held. The thumb has been inside `still` pixels
+ * of one place for so many seconds, and for more of them if it has been aiming
+ * since it came down; then it goes `far` up or down inside `within`, never
+ * slower than `least` pixels a second, and `steep` times further up than
+ * across. One swipe is one weapon, or one dash, and the next has to be rested
+ * for as well.
+ *
+ * The trigger's rest is the shorter. It is only there so that a thumb coming
+ * down in a hurry and sliding is not one. The dash is aimed with for as long as
+ * it is boosting, and is not to go off at every look up.
  */
 const SWIPE = {
-  rest: 0.35, again: 0.6, still: 7, far: 32, within: 0.2, least: 180, steep: 1.6,
+  still: 7, far: 32, within: 0.2, least: 180, steep: 1.6,
 };
+const RESTS = { fire: [0.1, 0.2], dash: [0.25, 0.45] };
+const restOf = (f) => RESTS[f.id][f.slid ? 1 : 0];
 
 /**
  * A dash thrown up or down: this many pixels at the one button or the other.
@@ -277,7 +286,7 @@ export class TouchPad {
     this.knob = h('i', { class: 'tpknob' });
     this.ring = h('div', { class: 'tpring' }, h('div', { class: 'tpdial', html: RING }), this.knob);
     this.tip = h('div', { class: 'tptip' }, t('なぞると向きが変わります'),
-      h('span', {}, t('撃つを長押し、上下にスワイプで武器切替')));
+      h('span', {}, t('撃つを押したまま、上下にスワイプで武器切替')));
     this.el = h('div', { id: 'touchpad', class: 'hidden' },
       this.ring, this.tip, ...this.buttons.values(), this.pauseBtn);
     this._bind();
@@ -333,7 +342,12 @@ export class TouchPad {
     this.buttons.get(id)?.classList.add('down');
     const r = this.reader;
     if (id === 'fire') { this._settle(this.fingers.get(pointerId), 0).clock = 0; this._shoot(); }
-    else if (id === 'dash') { this.fingers.get(pointerId).owes = 0; r.press(HOLDS.dash); }
+    else if (id === 'dash') {
+      const f = this._settle(this.fingers.get(pointerId), 0);
+      f.clock = 0;
+      f.owes = 0;
+      r.press(HOLDS.dash);
+    }
     else if (HOLDS[id]) r.press(HOLDS[id]);
     else if (id === 'arm') r.tap('weaponNext');
     else if (id === 'target') {
@@ -355,7 +369,8 @@ export class TouchPad {
   }
 
   /**
-   * Is this the swipe that changes weapon, or the aim?
+   * Is this the swipe that changes weapon, or throws it another way, or is it
+   * the aim?
    *
    * By the clock on the touch where there is one. On a screen that is being
    * drawn ten times a second a whole swipe goes by between two of them.
@@ -364,13 +379,13 @@ export class TouchPad {
    * @returns {boolean} whether it has been seen to, and is not the aim's
    */
   _swipe(f, stamp) {
-    if (!this._many) return false;
-    const now = stamp > 0 && f.t0 > 0 ? (stamp - f.t0) / 1000 : f.clock;
+    if (f.id === 'fire' && !this._many) return false;
+    const now = this._age(f, stamp);
     const across = Math.abs(f.x - f.ax);
     const up = f.ay - f.y;
     if (f.off === undefined) {
       if (Math.hypot(across, up) < SWIPE.still) return f.spent;
-      const ready = now - f.since >= (f.slid ? SWIPE.again : SWIPE.rest);
+      const ready = now - f.since >= restOf(f);
       if (!ready || Math.abs(up) < SWIPE.steep * across) {
         // Rested, and off sideways: aiming again.
         if (ready) f.spent = false;
@@ -382,9 +397,12 @@ export class TouchPad {
     }
     const took = now - f.off;
     if (Math.abs(up) >= SWIPE.far && Math.abs(up) >= SWIPE.steep * across) {
-      // It has been firing. It stops, and what comes next is a new press.
-      this.reader.release('fire').tap(up > 0 ? 'weaponPrev' : 'weaponNext');
-      globalThis.navigator?.vibrate?.(12);
+      if (f.id === 'dash') this._goes(f, Math.sign(up));
+      else {
+        // It has been firing. It stops, and what comes next is a new press.
+        this.reader.release('fire').tap(up > 0 ? 'weaponPrev' : 'weaponNext');
+        globalThis.navigator?.vibrate?.(12);
+      }
       f.spent = true;
       f.slid = false;
     } else if (took <= SWIPE.within && Math.abs(up) >= took * SWIPE.least) return true;
@@ -395,36 +413,58 @@ export class TouchPad {
     return true;
   }
 
+  /** How long it has been down, by the clock on the touch where there is one. */
+  _age(f, stamp) { return stamp > 0 && f.t0 > 0 ? (stamp - f.t0) / 1000 : f.clock; }
+
   /** A dash up or down, if that is where the thumb has gone by now. */
-  _throw(f) {
+  _throw(f, stamp) {
     const dx = f.x - f.x0;
     const dy = f.y - f.y0;
     const way = Math.hypot(dx, dy) < THROWN.far ? 0 : upOrDown(dx, dy);
     if (!way) return false;
-    f.owes = undefined;
-    // And goes on that way for as long as it is held.
-    f.also = way > 0 ? 'up' : 'down';
-    this.reader.askDash(way).press(f.also);
+    this._goes(f, way);
+    // The rest of the swipe is that and not the aim: it turned the machine, and
+    // turning it is how a lock is let go of.
+    f.spent = true;
+    f.slid = false;
+    this._settle(f, this._age(f, stamp));
     return true;
+  }
+
+  /**
+   * Thrown up or down, and on that way for as long as it is held.
+   *
+   * No down from the floor, and no up on an empty tank. A dash was asked for
+   * all the same, and it is the plain one that there is.
+   */
+  _goes(f, way) {
+    const can = this.app.field?.player?.body?.opens?.(way) ?? true;
+    f.owes = undefined;
+    f.thrown = false;
+    if (f.also) this.reader.release(f.also);
+    f.also = !can ? undefined : way > 0 ? 'up' : 'down';
+    this.reader.askDash(can ? way : 0);
+    if (can) this.reader.press(f.also);
   }
 
   /** What is waiting on a thumb that has not made up its mind. */
   _waits(dt) {
     let ready = false;
     for (const f of this.fingers.values()) {
-      if (f.id === 'dash' && f.owes !== undefined) {
+      if (f.id !== 'fire' && f.id !== 'dash') continue;
+      f.clock += dt;
+      f.rest += dt;
+      if (f.owes !== undefined) {
         // More than one look at it, however long there is between them.
         f.owes += Math.min(dt, THROWN.wait * 0.6);
         const stirred = Math.hypot(f.x - f.x0, f.y - f.y0) > THROWN.stir;
         if (f.owes < (stirred ? THROWN.most : THROWN.wait)) continue;
         f.owes = undefined;
         f.thrown = true;
+        this._settle(f, f.clock);
         this.reader.askDash();
       }
-      if (f.id !== 'fire') continue;
-      f.clock += dt;
-      f.rest += dt;
-      if (this._many && (f.off !== undefined || f.rest >= (f.slid ? SWIPE.again : SWIPE.rest))) ready = true;
+      if (f.id === 'fire' && this._many && (f.off !== undefined || f.rest >= restOf(f))) ready = true;
     }
     if (ready !== this._ready) { this._ready = ready; this.el.classList.toggle('ready', ready); }
   }
@@ -448,10 +488,10 @@ export class TouchPad {
     if (f.kind === 'stick') { this._lean(f); return; }
     if (f.kind === 'button') {
       if (!HOLDS[f.id]) return;
-      if (f.id === 'fire' && this._swipe(f, e.timeStamp)) return;
       // Nothing is aimed with it until it is known which way it is thrown.
-      if (f.owes !== undefined) { this._throw(f); return; }
-      if (f.thrown && !f.also && e.timeStamp - f.t0 < THROWN.late * 1000 && this._throw(f)) return;
+      if (f.owes !== undefined) { this._throw(f, e.timeStamp); return; }
+      if (f.thrown && e.timeStamp - f.t0 < THROWN.late * 1000 && this._throw(f, e.timeStamp)) return;
+      if ((f.id === 'fire' || f.id === 'dash') && this._swipe(f, e.timeStamp)) return;
       if (!f.slid) {
         if (Math.hypot(f.x - f.x0, f.y - f.y0) < SLIDE) return;
         f.slid = true;
@@ -483,7 +523,7 @@ export class TouchPad {
         f.y = e.clientY;
         if (f.off !== undefined) this._swipe(f, e.timeStamp);
         // Gone before the dash was: there and then.
-        if (f.owes !== undefined && !this._throw(f)) this.reader.askDash();
+        if (f.owes !== undefined && !this._throw(f, e.timeStamp)) this.reader.askDash();
       }
       if (f.also) this.reader.release(f.also);
       // Two fingers can be on one button, and the first to leave is not the last.

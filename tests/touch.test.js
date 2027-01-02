@@ -436,7 +436,7 @@ describe('the buttons', () => {
     });
 
     it('and not for a thumb that has not rested, however quick it is', () => {
-      for (const rest of [0, 4, 12]) expect(swipe(60, { rest }), `${rest} steps`).toEqual(['fire']);
+      for (const rest of [0, 2, 4]) expect(swipe(60, { rest }), `${rest} steps`).toEqual(['fire']);
     });
 
     it('nor for one that is aiming: slow, or across, or straight after aiming', () => {
@@ -445,7 +445,7 @@ describe('the buttons', () => {
       heard(REST);
       trace(3, along([780, 330], [720, 310], 5));
       expect(Math.abs(reader.look.yaw), 'and it aims').toBeGreaterThan(0);
-      heard(REST);
+      heard(9);
       trace(3, along([720, 310], [720, 260], 5));
       expect(heard(), 'it takes a longer rest after that').toEqual([]);
       expect(reader.isDown('fire')).toBe(true);
@@ -484,10 +484,10 @@ describe('the buttons', () => {
     it('says when it may be swiped, on the button next to it', () => {
       const lit = () => pad.el.classList.contains('ready');
       ev('pointerdown', 3, 780, 330, 'fire');
-      heard(10);
+      heard(4);
       expect(lit()).toBe(false);
-      heard(14);
-      expect(lit()).toBe(true);
+      heard(3);
+      expect(lit(), 'a tenth of a second').toBe(true);
       ev('pointerup', 3, 780, 330);
       heard(1);
       expect(lit()).toBe(false);
@@ -549,6 +549,51 @@ describe('the buttons', () => {
         expect(reader.isDown(id)).toBe(false);
       }
       expect(go([0, 40]), 'straight down is down as well').toEqual([[0, -1, 0]]);
+      done();
+    });
+
+    it('turns nothing with the rest of the swipe', () => {
+      ev('pointerdown', 4, 690, 320, 'dash');
+      let turned = 0;
+      for (const [x, y] of along([690, 320], [700, 220], 8)) {
+        ev('pointermove', 4, x, y);
+        dashes(1);
+        turned += Math.abs(reader.look.yaw) + Math.abs(reader.look.pitch);
+      }
+      expect(turned).toBe(0);
+      expect(reader.isDown('up')).toBe(true);
+      // Rested, and then moved, it is a place to look from again.
+      dashes(24);
+      for (const [x, y] of along([700, 220], [640, 220], 6)) { ev('pointermove', 4, x, y); dashes(1); }
+      expect(Math.abs(reader.look.yaw)).toBeGreaterThan(0);
+      expect(reader.isDown('up'), 'still going').toBe(true);
+      done();
+    });
+
+    it('rested and swiped again goes that way next, without being let go of', () => {
+      expect(go([0, 0], { wait: 24 })).toEqual([[0, 0, 1]]);
+      const on = (from, to) => {
+        const out = [];
+        for (const [x, y] of along([690, from], [690, to], 5)) { ev('pointermove', 4, x, y); out.push(...dashes(1)); }
+        out.push(...dashes(24));
+        return out;
+      };
+      expect(on(320, 270)).toEqual([[0, 1, 0]]);
+      expect(reader.isDown('up')).toBe(true);
+      expect(on(270, 330)).toEqual([[0, -1, 0]]);
+      expect([reader.isDown('up'), reader.isDown('down'), reader.isDown('boost')]).toEqual([false, true, true]);
+      done();
+      expect(reader.isDown('down')).toBe(false);
+    });
+
+    it('is the plain one where there is no up or down to go to', () => {
+      app.field.player = { body: { opens: (way) => way > 0 } };
+      reader.push(1, 0);
+      expect(go([0, 40]), 'on the floor').toEqual([[1, 0, 0]]);
+      expect(reader.isDown('down')).toBe(false);
+      expect(reader.isDown('boost')).toBe(true);
+      done();
+      expect(go([0, -40])).toEqual([[0, 1, 0]]);
       done();
     });
 

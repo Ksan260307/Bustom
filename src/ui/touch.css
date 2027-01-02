@@ -362,6 +362,8 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
 :is(.tpb-down, .tpb-dash, .tpb-up) { --c: #45e6d0; --deep: 0.3; }
 .tpb-dash { --deep: 0.62; }
 .tpb-arm { --c: #ffae3d; --deep: 0.34; }
+/* Every shot held a moment lights this. It comes up, and does not blink. */
+.tpb-arm stop, .tpb-arm .tprim { transition: stop-opacity 0.14s, stroke 0.14s; }
 .tpb-target { --c: #ff5c78; --deep: 0.34; }
 .tpback { fill: rgba(3, 11, 16, 0.58); }
 .tpb .tpback + .tpface { fill: revert-layer; stroke: var(--c); stroke-width: 0.9; stroke-opacity: 0.5; }
@@ -452,6 +454,7 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
    and there is a thumb on top of it, so the one next to it says so as well. */
 .tpflick { display: none; fill: none; stroke: var(--wl); stroke-width: 1.8; opacity: 0.5; }
 .many .tpflick { display: inline; }
+.tpways { fill: none; stroke: #fff; stroke-width: 1.6; opacity: 0.75; }
 .ready .tpflick { stroke: #ffae3d; stroke-width: 3; opacity: 1; }
 .ready .tpb-arm { --deep: 1; }
 .ready .tpb-arm stop.in { stop-opacity: 0.7; }
