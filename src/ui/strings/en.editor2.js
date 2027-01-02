@@ -27,7 +27,6 @@ export const EDITOR2 = {
   'ロックオン': 'Lock on',
   'ターゲット切替': 'Next target',
   '移動': 'Move',
-  '2回押し': 'Double tap',
   '上昇・跳躍': 'Rise / jump',
   下降: 'Descend',
   'ブースト': 'Boost',

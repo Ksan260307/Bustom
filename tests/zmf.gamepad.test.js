@@ -102,6 +102,18 @@ describe('reading a controller', () => {
     expect(g.move.x).toBe(0);
   });
 
+  it('walks at about half for half a push, and all out short of the rim', () => {
+    const at = (y) => {
+      withPads([fakePad({ axes: [0, -y, 0, 0] })]);
+      const g = new GamepadReader();
+      g.poll();
+      return g.move.z;
+    };
+    expect(at(0.55)).toBeGreaterThan(0.45);
+    expect(at(0.93)).toBeCloseTo(1, 2);
+    expect(at(0.1)).toBeCloseTo(0, 5);
+  });
+
   it('and the invert-strafe setting reaches it', () => {
     withPads([fakePad({ axes: [1, 0, 0, 0] })]);
     const g = new GamepadReader();

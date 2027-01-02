@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
-import { InertiaCore, SPOOL_PROFILE } from '../src/zmf/InertiaCore.js';
+import { InertiaCore, SPOOL_PROFILE, TURNABOUT } from '../src/zmf/InertiaCore.js';
 import { VelocityLayerSystem, LAYERS } from '../src/zmf/VelocityLayer.js';
 import { AngularDynamics } from '../src/zmf/AngularDynamics.js';
 import { AssistController } from '../src/zmf/AssistController.js';
@@ -157,7 +157,16 @@ describe('InertiaCore spool', () => {
     // The profile, scaled by what the machine weighs. A heavy frame is
     // slower to stop pushing as well as slower to start, which is most of
     // what separates a siege frame from a drone by feel.
-    expect(drop).toBeCloseTo(SPOOL_PROFILE.forward.fall * core.spoolScale / 60, 4);
+    expect(drop).toBeCloseTo(SPOOL_PROFILE.forward.fall * TURNABOUT.let * core.spoolScale / 60, 4);
+  });
+
+  it('shuts off what is pushing the wrong way before it does anything else', () => {
+    // It wound down at the speed the reverse gear winds up, and pushed the
+    // machine on for the best part of half a second after the stick was back.
+    for (let i = 0; i < 400; i++) core.spoolTo(V(0, 0, 1), 1 / 60);
+    let steps = 0;
+    while (core.spool.z > 0 && steps < 60) { core.spoolTo(V(0, 0, -1), 1 / 60); steps++; }
+    expect(steps / 60, 'seconds of being pushed the wrong way').toBeLessThan(0.2 / core.spoolScale);
   });
 
   it('and how fast it spools is what the machine weighs', () => {

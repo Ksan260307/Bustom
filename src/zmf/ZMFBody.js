@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp01, damp, smoothstep } from './math.js';
+import { clamp01, damp, lerp, smoothstep } from './math.js';
 import { InertiaCore } from './InertiaCore.js';
 import { VelocityLayerSystem } from './VelocityLayer.js';
 import { AngularDynamics } from './AngularDynamics.js';
@@ -34,6 +34,12 @@ const _tmp = new THREE.Vector3();
 const _flat = new THREE.Vector3();
 const _assist = new THREE.Vector3();
 const _frame = new THREE.Vector3();
+/** How fast it is going, in its own axes. */
+const _going = new THREE.Vector3();
+/** What a foot put down to stop on adds to the floor's own hold. Less, heavy. */
+const PLANT = 2.2;
+/** ...and how much of driving is left in a stick that has been pulled back. */
+const HEEL = 0.45;
 /** The fastest anything can drag a machine, in m/s. */
 const TUG = 34;
 const _shove = new THREE.Vector3();
@@ -89,6 +95,10 @@ export class ZMFBody {
     this.jumpCooldown = 0;
     this.dashCooldown = 0;
     this.dashFlash = 0;      // 0..1, for feedback
+    /** Seconds since the last one; one asked for while it could not, and since when. */
+    this.dashAge = 9;
+    this._dashNext = null;
+    this._dashAsked = false;
     /** How many it has made, and which way the last one went, in its own frame. */
     this.dashes = 0;
     this.dashDir = new THREE.Vector3();
@@ -269,6 +279,9 @@ export class ZMFBody {
     this.boostOutput = 0;
     this.dashCooldown = 0;
     this.dashFlash = 0;
+    this.dashAge = 9;
+    this._dashNext = null;
+    this._dashAsked = false;
     this.dashes = 0;
     this.dashDir.set(0, 0, 0);
     this.jumpCooldown = 0;
@@ -476,6 +489,44 @@ export class ZMFBody {
   }
 
   /**
+   * Which way it is to dash, if it is, or null.
+   *
+   * One asked for a moment before it could be had was one that never
+   * happened, and the moment is a quarter of a second: two dashes, one after
+   * the other, came out as one. It waits its turn now.
+   *
+   * Only one asked for afresh. What comes over the line says the same dash
+   * several steps running, and the rest of those are not another.
+   */
+  _dashWanted(input, dt) {
+    const asked = input.dash?.dir ?? null;
+    if (asked && !this._dashAsked && this.dashCooldown > 0) {
+      this._dashNext = { dir: asked.clone(), left: DASH.waits };
+    }
+    this._dashAsked = !!asked;
+    if (this._dashNext) {
+      this._dashNext.left -= dt;
+      if (this._dashNext.left <= 0 || !this.canDash) this._dashNext = null;
+    }
+    return asked ?? this._dashNext?.dir ?? null;
+  }
+
+  /**
+   * How much of what it is asked to do is driving, as the floor sees it.
+   *
+   * Told to go the other way, it has its feet down against the way it is
+   * going, and that is a foot on the brake. The floor was told the stick was
+   * over and let it roll.
+   */
+  _driving(input) {
+    const { velocity: v } = this.inertia;
+    const pace = Math.hypot(v.x, v.z) * Math.hypot(_worldCmd.x, _worldCmd.z);
+    if (pace < 0.5) return input.intensity;
+    const way = (v.x * _worldCmd.x + v.z * _worldCmd.z) / pace;
+    return input.intensity * lerp(HEEL, 1, clamp01(1 + 1.6 * way));
+  }
+
+  /**
    * One leg, going somewhere: down, off again, and down.
    *
    * Not something it is told to do. It is how it walks, so it costs nothing,
@@ -584,6 +635,7 @@ export class ZMFBody {
     this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.dashFlash = Math.max(0, this.dashFlash - dt * 4);
+    this.dashAge += dt;
 
     // ---------------------------------------------- 1. layer selection
     if (input.wasPressed('layerA')) this.layers.set('A');
@@ -707,8 +759,9 @@ export class ZMFBody {
     // Going up is the exception. Height is what the tank is for: free, a
     // machine with nothing left in it went to the ceiling a dash at a time.
     if (!this.canDash) input.dash = null;
-    if (input.dash && this.dashCooldown <= 0 && !this.jammed) {
-      const { y } = input.dash.dir;
+    const dash = this._dashWanted(input, dt);
+    if (dash && this.dashCooldown <= 0 && !this.jammed) {
+      const { y } = dash;
       const rises = y > 0.5;
       // Up is up and down is down, whichever way its nose is pointing.
       if (rises || y < -0.5) {
@@ -716,7 +769,7 @@ export class ZMFBody {
         const can = rises ? hasLift && (!this.noFly || groundedNow > 0.5) : groundedNow <= 0.5;
         _tmp.set(0, can ? y : 0, 0);
       } else {
-        _tmp.copy(input.dash.dir).applyQuaternion(this.angular.quaternion);
+        _tmp.copy(dash).applyQuaternion(this.angular.quaternion);
         if (groundedNow > 0.5) _tmp.y = 0;
       }
       if (_tmp.lengthSq() > 1e-6) {
@@ -724,7 +777,7 @@ export class ZMFBody {
         // Whatever it was doing the other way, it stops doing.
         if (_tmp.y * y > 0.5 && this.inertia.velocity.y * y < 0) this.inertia.velocity.y = 0;
         // Backwards is a fraction weaker, but still unmistakably a dash.
-        const { z } = input.dash.dir;
+        const { z } = dash;
         const back = rises || y < -0.5 ? 1
           : z < -0.5 ? 0.9 * mods.dashBack : z > 0.5 ? mods.dashFore : mods.dashSide;
         this.inertia.applyImpulse(_tmp.normalize().multiplyScalar(this.dashSpeed * back * mods.dash));
@@ -733,9 +786,11 @@ export class ZMFBody {
         // weakness worth exploiting.
         this.dashCooldown = 0.26 * (1 + (this.stats.weightClass ?? 0) * 0.9) * mods.dashWait;
         this.dashFlash = 1;
+        this.dashAge = 0;
         this.dashes++;
-        this.dashDir.copy(input.dash.dir);
+        this.dashDir.copy(dash);
         input.dash = null;
+        this._dashNext = null;
       }
     }
 
@@ -950,6 +1005,7 @@ export class ZMFBody {
     const givingGround = (this.locked || boosting) && _tmp.z < -0.05;
     this.inertia.spoolTo(
       _tmp, dt, this.layers.jerk * this.layers.jerkBoost, givingGround,
+      _going.copy(this.inertia.velocity).applyQuaternion(_qInv),
     );
     /** 0..1 — how much of a retreat this is, for the pose and the friction. */
     this.retreat = givingGround && this.env.grounded > 0.4
@@ -1021,8 +1077,16 @@ export class ZMFBody {
 
     // A retreat carries. The legs are not walking it, so they are not
     // braking it either — the same reason a lateral dash skates.
+    //
+    // Nor is a dash stopped short, or a machine that has been hit held up: it
+    // is for somebody who has let go of the stick, or pulled it back.
+    const loose = this.stagger > 0.05 || this.downed > 0;
+    const plant = loose ? 0 : smoothstep(DASH.within, DASH.within + 0.25, this.dashAge);
     this.env.applyGroundFriction(
-      this.inertia.velocity, input.intensity, this.grip * this.mods.grip * (1 - this.retreat * 0.72), dt,
+      this.inertia.velocity,
+      plant > 0 ? lerp(input.intensity, this._driving(input), plant) : input.intensity,
+      this.grip * this.mods.grip * (1 - this.retreat * 0.72), dt,
+      plant * PLANT * this.inertia.spoolScale,
     );
 
     // -------- attitude

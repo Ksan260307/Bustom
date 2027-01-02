@@ -115,6 +115,8 @@ describe('moving a button', () => {
   });
 
   it('says nothing was taken when the button was free', () => {
-    expect(m.bindPad('layerA', PAD_BUTTON.WEST)).toBe(null);
+    // There is not one free to begin with: layer A lets go of its own.
+    expect(m.bindPad('layerA', PAD_BUTTON.WEST)).toBe('dash');
+    expect(m.bindPad('layerB', PAD_BUTTON.UP)).toBe(null);
   });
 });

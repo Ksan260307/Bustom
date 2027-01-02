@@ -25,7 +25,7 @@ describe('bindings', () => {
   it('covers every action the game asks for', () => {
     for (const action of [
       'forward', 'back', 'left', 'right', 'up', 'down',
-      'boost', 'lock', 'fire', 'layerA', 'layerB', 'layerC', 'reset', 'cycleTarget',
+      'boost', 'dash', 'lock', 'fire', 'layerA', 'layerB', 'layerC', 'reset', 'cycleTarget',
       'camera', 'weaponNext', 'weaponPrev',
     ]) {
       expect(BINDINGS[action], action).toBeTruthy();
@@ -669,5 +669,47 @@ describe('mouse buttons and pointer lock', () => {
     dom.fire('blur', {});
     input.update(1 / 60);
     expect(input.move.z).toBe(0);
+  });
+});
+
+describe('one press for a dash', () => {
+  it('goes the way that is held, and ahead if nothing is', () => {
+    const way = (...held) => {
+      for (const c of held) key(c);
+      input.update(1 / 60);
+      input.endFrame();
+      input.dash = null;
+      key('KeyQ');
+      input.update(1 / 60);
+      const d = input.dash?.dir.toArray();
+      for (const c of [...held, 'KeyQ']) key(c, false);
+      input.endFrame();
+      // Long enough that the next is not a double tap.
+      for (let i = 0; i < 30; i++) { input.update(1 / 60); input.endFrame(); }
+      return d?.map((n) => n + 0);
+    };
+    expect(way()).toEqual([0, 0, 1]);
+    expect(way('KeyS')).toEqual([0, 0, -1]);
+    expect(way('Space')).toEqual([0, 1, 0]);
+    const [x] = way('KeyA');
+    key('KeyA');
+    input.update(1 / 60);
+    expect(x, 'the side the key goes to').toBe(Math.sign(input.move.x));
+  });
+
+  it('leaves a key alone that somebody already had on something else', () => {
+    input.loadBindings({ fire: ['KeyQ'] });
+    expect(input.keysFor('fire')).toEqual(['KeyQ']);
+    expect(input.keysFor('dash')).toEqual([]);
+  });
+});
+
+describe('a mouse that is hardly moving', () => {
+  it('still turns the machine', () => {
+    // Two pixels a step is a hundred and twenty a second, and that is what
+    // taking aim is. It was thrown away as a stick nobody was touching.
+    input.mouse.dx = 2;
+    input.update(1 / 60);
+    expect(Math.abs(input.look.yaw)).toBeGreaterThan(0.05);
   });
 });

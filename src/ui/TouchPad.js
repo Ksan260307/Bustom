@@ -27,6 +27,11 @@ import { t } from './i18n.js';
 //  - ONE BUTTON THROWS AND THEN PUSHES. A dash is a tap and the boost is a
 //    hold, and nobody wants the second without the first.
 //
+//  - FLICKED UP OR DOWN, THE TRIGGER CHANGES WHAT IT FIRES. The thumb is on
+//    it already, and the button for it is somewhere else. A flick and a slide
+//    start out the same, so it is quick, and up or down, and only ever the
+//    first thing a finger does: after that it is aiming, however it moves.
+//
 //  - FIRING TAKES A LOCK. Aiming a machine at sixty metres with a thumb is
 //    not the game. Pressing fire with nothing locked asks for the lock the
 //    lock button asks for, at the same price, and it can be turned off.
@@ -156,8 +161,9 @@ function trigger(icon, name) {
     + '<circle class="tpface" r="35"/><circle class="tptrack" r="40"/>'
     + '<circle class="tpammo" r="40" transform="rotate(-90)" pathLength="100"/>'
     + '<path class="tprim" d="M-28 0A28 28 0 0 1 -14 -24.2M28 0A28 28 0 0 0 14 -24.2"/>'
-    + `<path class="tpmark" transform="translate(-13 -19) scale(1.08)" d="${MARK[icon]}"/>`
-    + `<text y="20" style="font-size:${size}px">${name}</text></svg>`;
+    + '<path class="tpflick" d="M-6 -25l6 -4.5 6 4.5M-6 26.5l6 4.5 6 -4.5"/>'
+    + `<path class="tpmark" transform="translate(-12 -20) scale(1)" d="${MARK[icon]}"/>`
+    + `<text y="18" style="font-size:${size}px">${name}</text></svg>`;
 }
 
 /** The ring the stick stands in: four ways marked, and a lean to light up. */
@@ -182,6 +188,21 @@ const LET_GO = 0.45;
 
 /** Pixels off a held button before it is a look and not a tremble. */
 const SLIDE = 9;
+
+/**
+ * A flick of the trigger: this many pixels up or down, this soon after it was
+ * touched, and another `step` for each one more. After `quick` seconds it has
+ * to have gone further, `more` pixels for every second of it: a thumb that has
+ * only crept that far is aiming.
+ *
+ * The round waits `wait` seconds to see which it is, and `hold` if the finger
+ * is already on its way, or every change of weapon would cost a shot of the
+ * last one. Three steps of the sixty there are in a second: on the glass
+ * nobody can tell, and a tap is not made to wait at all.
+ */
+const FLICK = {
+  far: 15, step: 44, quick: 0.12, more: 300, within: 0.28, wait: 0.05, hold: 0.11, stir: 4, steep: 1.5,
+};
 
 /** Seconds between asking for a lock again while the trigger is held. */
 const ASK_AGAIN = 0.45;
@@ -224,7 +245,8 @@ export class TouchPad {
     });
     this.knob = h('i', { class: 'tpknob' });
     this.ring = h('div', { class: 'tpring' }, h('div', { class: 'tpdial', html: RING }), this.knob);
-    this.tip = h('div', { class: 'tptip' }, t('なぞると向きが変わります'));
+    this.tip = h('div', { class: 'tptip' }, t('なぞると向きが変わります'),
+      h('span', {}, t('撃つボタンを上下にはじくと武器切替')));
     this.el = h('div', { id: 'touchpad', class: 'hidden' },
       this.ring, this.tip, ...this.buttons.values(), this.pauseBtn);
     this._bind();
@@ -253,7 +275,7 @@ export class TouchPad {
     // made by a finger.
     this.app.field?.feedback?.resume?.();
     try { this.el.setPointerCapture?.(e.pointerId); } catch { /* already gone */ }
-    const at = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    const at = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: e.timeStamp };
     const id = e.target?.closest?.('[data-tp]')?.dataset.tp;
     if (id) { this._press(id, e.pointerId, at); return; }
 
@@ -280,14 +302,66 @@ export class TouchPad {
     this.buttons.get(id)?.classList.add('down');
     const r = this.reader;
     if (id === 'dash') r.askDash();
-    if (HOLDS[id]) r.press(HOLDS[id]);
+    if (id === 'fire') { if (this._many) this.fingers.get(pointerId).age = 0; else this._shoot(); }
+    else if (HOLDS[id]) r.press(HOLDS[id]);
     else if (id === 'arm') r.tap('weaponNext');
     else if (id === 'target') {
       const on = this._holding() && this._more;
       r.tap(on ? 'cycleTarget' : 'lock');
       this._grip = on ? LET_GO : 0;
     }
-    if (id === 'fire') this._askLock();
+  }
+
+  _shoot() { this.reader.press('fire'); this._askLock(); }
+
+  /**
+   * Is this finger flicking the trigger, or only holding it?
+   *
+   * By the clock on the touch where there is one. On a screen that is being
+   * drawn ten times a second a whole flick goes by between two of them.
+   *
+   * @param {number} [stamp] milliseconds
+   * @returns {boolean} whether it is the trigger's business and not the aim's
+   */
+  _flick(f, stamp) {
+    const up = f.y0 - f.y;
+    if (f.flicked !== undefined) {
+      const n = Math.trunc((f.flicked - f.y) / FLICK.step);
+      if (n) { f.flicked -= n * FLICK.step; this._change(n); }
+      return true;
+    }
+    if (f.age === undefined) return false;
+    const since = stamp > 0 && f.t0 > 0 ? (stamp - f.t0) / 1000 : f.age;
+    if (since > FLICK.within) return false;
+    if (Math.abs(up) < FLICK.far + Math.max(0, since - FLICK.quick) * FLICK.more || Math.abs(up) < FLICK.steep * Math.abs(f.x - f.x0)) return false;
+    f.flicked = f.y;
+    // It may have got one off. It does not get another.
+    this.reader.release('fire');
+    this._change(Math.sign(up));
+    return true;
+  }
+
+  /** So many up the list of weapons, or down it. */
+  _change(n) {
+    this.reader.tap(n > 0 ? 'weaponPrev' : 'weaponNext', Math.abs(n));
+    globalThis.navigator?.vibrate?.(10);
+  }
+
+  /** The round that was waiting to see what the finger was doing. */
+  _waits(dt) {
+    for (const f of this.fingers.values()) {
+      if (f.id !== 'fire' || f.age === undefined) continue;
+      // Two looks at it at the least, however long there is between them.
+      const step = Math.min(dt, FLICK.wait * 0.7);
+      const was = f.age;
+      f.age += step;
+      if (f.shot || f.flicked !== undefined) continue;
+      const stirred = Math.abs(f.y - f.y0) > FLICK.stir
+        && Math.abs(f.y - f.y0) > FLICK.steep * Math.abs(f.x - f.x0);
+      if (was + step < (stirred ? FLICK.hold : FLICK.wait)) continue;
+      f.shot = true;
+      this._shoot();
+    }
   }
 
   /** A card between waves, a row of the rack, or the badge by the gauges. */
@@ -309,6 +383,7 @@ export class TouchPad {
     if (f.kind === 'stick') { this._lean(f); return; }
     if (f.kind === 'button') {
       if (!HOLDS[f.id]) return;
+      if (f.id === 'fire' && this._flick(f, e.timeStamp)) return;
       if (!f.slid) {
         if (Math.hypot(f.x - f.x0, f.y - f.y0) < SLIDE) return;
         f.slid = true;
@@ -335,6 +410,12 @@ export class TouchPad {
     this.fingers.delete(e.pointerId);
     if (f.kind === 'stick') { this.reader.push(0, 0); this._restStick(); }
     if (f.kind === 'button') {
+      // Gone before the round was: a tap is a shot, and there and then.
+      if (e.type === 'pointerup' && f.id === 'fire' && f.age !== undefined && !f.shot) {
+        f.x = e.clientX;
+        f.y = e.clientY;
+        if (!this._flick(f, e.timeStamp)) this._shoot();
+      }
       // Two fingers can be on one button, and the first to leave is not the last.
       const still = [...this.fingers.values()].some((o) => o.kind === 'button' && o.id === f.id);
       if (!still) {
@@ -433,7 +514,12 @@ export class TouchPad {
       const btn = this.buttons.get('fire');
       btn.innerHTML = trigger(MARK[w?.group] ? w.group : 'gun', w?.label ?? t('撃つ'));
       btn.style.setProperty?.('--wc', `#${(w?.color ?? 0xffba78).toString(16).padStart(6, '0')}`);
-      this.buttons.get('arm').classList.toggle('off', (slots?.slots?.length ?? 0) < 2);
+    }
+    const many = (slots?.slots?.length ?? 0) > 1;
+    if (many !== this._many) {
+      this._many = many;
+      this.buttons.get('arm').classList.toggle('off', !many);
+      this.el.classList.toggle('many', many);
     }
     const left = Math.round((w?.left ?? 1) * 100);
     const back = !!w?.back;
@@ -451,6 +537,7 @@ export class TouchPad {
   tick(dt) {
     if (!this.shown) return this;
     const { field } = this.app;
+    this._waits(dt);
     if (this.reader.isDown('fire')) {
       this._ask -= dt;
       if (this._ask <= 0) this._askLock();

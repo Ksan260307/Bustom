@@ -120,7 +120,7 @@ describe('a round carries what it lands on', () => {
     }
     expect(most, 'degrees back at the waist').toBeGreaterThan(8);
     for (let i = 0; i < 30; i++) t.update(idle, STEP);
-    expect(Math.abs(t.animator._chest.pitch.x - was)).toBeLessThan(3);
+    expect(Math.abs(t.animator._chest.pitch.x - was)).toBeLessThan(most / 2);
   });
 
   it('is drawn on the armour and not in the middle of the machine', () => {

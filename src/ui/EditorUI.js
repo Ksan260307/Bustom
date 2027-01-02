@@ -1619,7 +1619,7 @@ export class EditorUI {
       pair(`${k('forward')}${k('left')}${k('back')}${k('right')}`, t('移動')),
       pair(k('up'), t('上昇・跳躍')),
       pair(k('down'), t('下降')),
-      ...(this.app.field?.player?.body?.canDash === false ? [] : [pair(t('2回押し'), t('ダッシュ'))]),
+      ...(this.app.field?.player?.body?.canDash === false ? [] : [pair(k('dash'), t('ダッシュ'))]),
       pair(k('boost'), t('ブースト')),
       pair(`${k('layerA')}·${k('layerB')}·${k('layerC')}`, 'ABC'),
       pair(k('reset'), t('リスポーン')),

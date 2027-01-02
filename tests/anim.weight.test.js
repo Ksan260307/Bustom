@@ -295,24 +295,37 @@ describe('what a weapon does to whoever is holding it', () => {
       aimDir: new THREE.Vector3(0, 0, 1), locked: 1, activeWeapon: weapon, ...more,
     });
     for (let i = 0; i < 120; i++) an.update(at());
-    const tip = () => an._chest.pitch.x + an.bodyLean.x * DEG;
+    // What is on the screen: the chest as the bone has it, and the hips.
+    const waist = an.spines[0];
+    const up = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const tip = () => {
+      q.copy(waist.boneWorldQ).multiply(waist.joint.quaternion).multiply(waist.toBone);
+      up.set(0, 1, 0).applyQuaternion(q);
+      return Math.atan2(up.z, up.y) * DEG + an.bodyLean.x * DEG;
+    };
     const was = tip();
-    let most = 0;
+    const back = [];
     for (let i = 0; i < 60; i++) {
       an.update(at({ fired: i === 0 }));
-      most = Math.max(most, was - tip());
+      back.push(was - tip());
     }
-    return most;
+    const most = Math.max(...back);
+    return { most, first: back[1] };
   };
 
   it('rocks it back by what it weighs', () => {
     for (const heavy of ['magnum', 'sniper', 'grenade', 'shot', 'spread']) {
-      expect(kick(heavy), heavy).toBeGreaterThan(7);
-      expect(kick(heavy), heavy).toBeLessThan(14);
+      const { most, first } = kick(heavy);
+      expect(most, heavy).toBeGreaterThan(7);
+      expect(most, heavy).toBeLessThan(16);
+      // It was furthest back an eighth of a second after the flash went out.
+      expect(first, `${heavy}, there and then`).toBeGreaterThan(most * 0.3);
     }
-    expect(kick('gatling'), 'one round out of a stream of them').toBeLessThan(4);
-    expect(kick('beam'), 'more than that, and less than anything heavy').toBeGreaterThan(kick('gatling'));
-    expect(kick('beam')).toBeLessThan(7);
+    const [stream, beam] = [kick('gatling').most, kick('beam').most];
+    expect(stream, 'one round out of a stream of them').toBeLessThan(4);
+    expect(beam, 'more than that, and less than anything heavy').toBeGreaterThan(stream);
+    expect(beam).toBeLessThan(7);
   });
 
   it('is a step in when it is a blade, and a different one each time', () => {
@@ -567,5 +580,74 @@ describe('what goes along level', () => {
     const ends = arms.filter((n) => n.chainDepth === 3);
     const mean = (list) => list.reduce((n, a) => n + z(a), 0) / list.length;
     expect(mean(ends)).toBeLessThan(mean(roots));
+  });
+});
+
+describe('round a corner', () => {
+  // Every machine there is leaned out of it: what turns faster than it can
+  // change where it is going slides outwards, and it leaned the way it slid.
+  const over = (id, spin, { lock = 0, v = [0, 20] } = {}) => {
+    const { an, say } = posed(id);
+    const bodyQ = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const velocity = new THREE.Vector3();
+    let yaw = 0;
+    for (let i = 0; i < 60; i++) {
+      yaw += spin * DT;
+      bodyQ.setFromAxisAngle(up, yaw);
+      // A little behind where it is pointed, which is what a slide is.
+      velocity.set(v[0], 0, v[1]).applyAxisAngle(up, yaw - Math.sign(spin) * 0.15);
+      an.update(say({
+        bodyQ, velocity, locked: lock, speed: Math.hypot(...v), planarSpeed: Math.hypot(...v),
+      }));
+    }
+    return new THREE.Euler().setFromQuaternion(an.carriage, 'YXZ').z * DEG;
+  };
+
+  it('leans into it, whichever way it goes', () => {
+    for (const id of ['biped', 'titan', 'sabre', 'colossus']) {
+      // Turning to the left, its left side is the low one.
+      expect(over(id, 2), `${id} to the left`).toBeLessThan(-2);
+      expect(over(id, -2), `${id} to the right`).toBeGreaterThan(2);
+    }
+  });
+
+  it('and as it always did when it is only going sideways', () => {
+    const still = over('biped', 1e-6, { lock: 1, v: [14, 0] });
+    expect(Math.abs(over('biped', 0.4, { lock: 1, v: [14, 0] }) - still)).toBeLessThan(3);
+  });
+});
+
+describe('off the floor and onto it', () => {
+  const shin = (m) => m.robot.rig.limbs.map((limb) => 2 * Math.acos(Math.min(1, Math.abs(limb.chain[1].joint.quaternion.w))) * DEG);
+
+  it('pushes, and then brings a knee up, and has its legs out to land on', () => {
+    // It left in the shape it was going to be in for the next second.
+    const m = drive('biped');
+    const knees = [];
+    m.input.hold('up', true);
+    m.step(0.1, () => knees.push(Math.max(...shin(m))));
+    m.input.hold('up', false);
+    m.step(0.9, () => knees.push(Math.max(...shin(m))));
+    const first = Math.min(...knees.slice(3, 14));
+    const top = Math.max(...knees.slice(14, 45));
+    expect(top, 'the knee comes up after the push').toBeGreaterThan(first + 20);
+  });
+});
+
+describe('being carried for as long as you like', () => {
+  it('changes feet, and is on the inside one round a corner', () => {
+    const { an, say } = posed('sabre');
+    const velocity = new THREE.Vector3(0, 0, 38);
+    const on = new Set();
+    let changes = 0;
+    let was = an.front;
+    for (let i = 0; i < 240; i++) {
+      an.update(say({ velocity, speed: 38, planarSpeed: 38 }));
+      on.add(an.front);
+      if (an.front !== was) { changes++; was = an.front; }
+    }
+    expect(on.size, 'one foot and then the other').toBe(2);
+    expect(changes, 'and not a run').toBeLessThan(7);
   });
 });

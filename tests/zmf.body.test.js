@@ -1698,3 +1698,108 @@ describe('a machine people learn on', () => {
     expect(glide).toBeLessThan(0.1);
   });
 });
+
+describe('stopping, and going back', () => {
+  const fast = (id) => {
+    const b = makeBody(computeStats(PRESETS[id].build()));
+    input.move.set(0, 0, 1);
+    input.intensity = 1;
+    run(b, input, 4);
+    return b;
+  };
+  const until = (b, done) => {
+    let t = 0;
+    while (!done() && t < 3) { run(b, input, 1 / 60); t += 1 / 60; }
+    return t;
+  };
+
+  it('stops inside two thirds of a second of letting go', () => {
+    for (const id of ['pico', 'biped', 'titan']) {
+      const b = fast(id);
+      const top = b.velocity.z;
+      input.move.set(0, 0, 0);
+      input.intensity = 0;
+      expect(until(b, () => b.velocity.z < top * 0.1), id).toBeLessThan(0.67);
+    }
+  });
+
+  it('is going back soon after the stick is, and a heavy one later', () => {
+    // A second and a third, all of them: it braked, and then it picked up
+    // speed again the way it was being told not to go.
+    const back = {};
+    for (const id of ['pico', 'biped', 'colossus']) {
+      const b = fast(id);
+      let was = b.velocity.z;
+      let again = 0;
+      input.move.set(0, 0, -1);
+      back[id] = until(b, () => {
+        again = Math.max(again, b.velocity.z - was);
+        was = b.velocity.z;
+        return b.velocity.z < 0;
+      });
+      expect(again, `${id} never picks up on the way`).toBeLessThan(0.05);
+    }
+    expect(back.pico).toBeLessThan(0.4);
+    expect(back.biped).toBeGreaterThan(back.pico);
+    expect(back.colossus).toBeGreaterThan(back.biped * 1.25);
+    expect(back.colossus).toBeLessThan(0.8);
+  });
+
+  it('does not cut a dash short', () => {
+    const gone = (held) => {
+      const b = makeBody();
+      run(b, input, 0.3);
+      input.move.set(held, 0, 0);
+      input.intensity = held;
+      input.dash = { dir: V(1, 0, 0) };
+      run(b, input, 0.5);
+      return Math.hypot(b.position.x, b.position.z);
+    };
+    expect(gone(0)).toBeGreaterThan(6.5);
+  });
+});
+
+describe('a dash asked for a moment early', () => {
+  const ready = () => {
+    const b = makeBody();
+    run(b, input, 0.3);
+    input.dash = { dir: V(1, 0, 0) };
+    run(b, input, 1 / 60);
+    expect(b.dashes).toBe(1);
+    return b;
+  };
+
+  it('waits until it can be had', () => {
+    const b = ready();
+    run(b, input, Math.max(0, b.dashCooldown - 0.15));
+    // As the keyboard says it: for a few steps, and then it is withdrawn.
+    input.dash = { dir: V(-1, 0, 0) };
+    run(b, input, 1 / 60);
+    input.dash = null;
+    run(b, input, 0.3);
+    expect(b.dashes).toBe(2);
+    expect(b.dashDir.x).toBe(-1);
+  });
+
+  it('and not for ever', () => {
+    const b = ready();
+    input.dash = { dir: V(-1, 0, 0) };
+    run(b, input, 1 / 60);
+    input.dash = null;
+    b.dashCooldown = 0.5;
+    run(b, input, 1);
+    expect(b.dashes).toBe(1);
+  });
+
+  it('is one dash, however many steps running it is said', () => {
+    const b = makeBody();
+    run(b, input, 0.3);
+    for (let i = 0; i < 7; i++) {
+      input.dash = { dir: V(1, 0, 0) };
+      run(b, input, 1 / 60);
+    }
+    input.dash = null;
+    run(b, input, 1);
+    expect(b.dashes).toBe(1);
+  });
+});

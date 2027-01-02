@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { deadzone, expoCurve, clamp } from './math.js';
 import { t } from '../ui/i18n.js';
 import { GamepadReader, defaultPadBindings, padLabelFor } from './Gamepad.js';
-import { TouchReader } from './TouchReader.js';
+import { TouchReader, STICK_REST, dashWay } from './TouchReader.js';
 
 // ============================================================
 //  ZMF §8 : Input Management
@@ -51,6 +51,8 @@ export const DEFAULT_BINDINGS = {
   up: ['Space'],
   down: ['ShiftLeft', 'ShiftRight'],
   boost: ['KeyE'],
+  /** The way the stick is leaning. Pressing a direction twice does it as well. */
+  dash: ['KeyQ'],
   fire: ['Mouse0'],
   weaponNext: ['WheelDown', 'KeyC'],
   weaponPrev: ['WheelUp', 'KeyX'],
@@ -103,7 +105,7 @@ export const DEFAULT_TOOL_BINDINGS = {
 };
 
 export const ACTION_GROUPS = [
-  { label: '移動', actions: ['forward', 'back', 'left', 'right', 'up', 'down', 'boost'] },
+  { label: '移動', actions: ['forward', 'back', 'left', 'right', 'up', 'down', 'boost', 'dash'] },
   {
     label: '戦闘',
     actions: ['fire', 'weaponNext', 'weaponPrev', 'lock', 'cycleTarget',
@@ -133,6 +135,7 @@ export const ACTION_LABEL = {
   up: '上昇 / ジャンプ',
   down: '下降',
   boost: 'ブースト',
+  dash: 'ダッシュ',
   fire: '武器を撃つ',
   weaponNext: '武器を次に切替',
   weaponPrev: '武器を前に切替',
@@ -200,6 +203,18 @@ function sanitiseBindings(raw) {
   return out;
 }
 
+/**
+ * What a saved scheme has nothing on gets the factory's key for it, and not
+ * one that scheme has already given to something else.
+ */
+function yieldTo(saved, bindings) {
+  const taken = new Set(Object.values(saved ?? {}).flat());
+  for (const action of Object.keys(bindings)) {
+    if (!saved?.[action]?.length) bindings[action] = bindings[action].filter((c) => !taken.has(c));
+  }
+  return bindings;
+}
+
 export class InputManager {
   constructor(domElement, { bindings = null } = {}) {
     this.dom = domElement;
@@ -225,7 +240,12 @@ export class InputManager {
     this.profile = {
       lookSensitivity: 1.0,
       expo: 0.42,
-      deadzone: 0.06,
+      /**
+       * None, for a mouse. A stick wanders when nobody is touching it and a
+       * mouse does not, and what this threw away was every move slower than
+       * three hundred pixels a second: the whole of taking aim.
+       */
+      deadzone: 0,
       invertY: false,
       /**
        * Strafe mapping. true = A steers right, D steers left (the requested
@@ -710,9 +730,9 @@ export class InputManager {
           base[action] = codes.filter((c) => Number.isInteger(c));
         }
       }
-      this.pad.bindings = base;
+      this.pad.bindings = yieldTo(pad, base);
     }
-    this.bindings = sanitiseBindings({ ...DEFAULT_BINDINGS, ...fight });
+    this.bindings = yieldTo(fight, sanitiseBindings({ ...DEFAULT_BINDINGS, ...fight }));
     this.toolBindings = Object.fromEntries(
       Object.entries(DEFAULT_TOOL_BINDINGS).map(([k, v]) => [
         k,
@@ -748,6 +768,7 @@ export class InputManager {
     if (hasTouch && this.touch.dash) {
       this.dash = { dir: new THREE.Vector3().fromArray(this.touch.dash), t: this.time };
     }
+    const dashes = this.wasPressed('dash');
 
     const strafeSign = this.profile.invertStrafe ? -1 : 1;
     let ax = ((this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0)) * strafeSign;
@@ -769,6 +790,11 @@ export class InputManager {
     }
 
     this.moveRaw.set(ax, ay, az);
+    if (dashes) {
+      // Up or down, if that is what is held and nothing else is.
+      const level = Math.hypot(ax, az) < STICK_REST && ay;
+      this.dash = { dir: new THREE.Vector3().fromArray(level ? [0, Math.sign(ay), 0] : dashWay(ax, -az)), t: this.time };
+    }
     // Normalise the horizontal plane only — vertical thrust is its own channel.
     const h = Math.hypot(ax, az);
     if (h > 1) { this.move.set(ax / h, ay, az / h); } else { this.move.set(ax, ay, az); }

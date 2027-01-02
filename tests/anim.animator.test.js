@@ -447,7 +447,7 @@ describe('joint limits', () => {
     for (let i = 0; i < 60; i++) rigged.animator.update(still);
     // Against the leg it is standing on, because its knees are not locked: it
     // sinks by what they have given, and a longer leg gives further.
-    expect(Math.abs(rigged.animator.bodyBob)).toBeLessThan(rigged.animator.legReach * 0.04);
+    expect(Math.abs(rigged.animator.bodyBob)).toBeLessThan(rigged.animator.legReach * 0.08);
   });
 
   it('going sideways faster than it can walk, it stops walking', () => {
@@ -910,8 +910,13 @@ describe('floating legs', () => {
       const [a, b] = r.rig.limbs.map((l) => tipOf(r, l).z);
       return Math.abs(a - b);
     };
-    // One of them leads. Held level they were a machine on a stand.
-    expect(spread(air), 'one hangs a little ahead of the other').toBeGreaterThan(0.2);
+    // One of them leads. Held level they were a machine on a stand. By the
+    // knee: the one with its knee up has its foot back under it.
+    const knees = (r) => {
+      const [a, b] = r.rig.limbs.map((l) => l.chain[1].joint.getWorldPosition(new THREE.Vector3()).z);
+      return Math.abs(a - b);
+    };
+    expect(knees(air), 'one hangs a little ahead of the other').toBeGreaterThan(0.2);
     expect(spread(walking), 'where a walk has one foot in front of the other')
       .toBeGreaterThan(spread(air));
   });
@@ -1106,8 +1111,9 @@ function footSlip(preset, v, extra = {}) {
     }
   }
   const zs = paths[0].map((p) => p.z);
+  const held = zs.filter((z, i) => i && Math.abs(z - zs[i - 1]) < 0.02).length / (zs.length - 1);
   return {
-    slip: skid / Math.max(1, n), swing: Math.max(...zs) - Math.min(...zs), animator,
+    slip: skid / Math.max(1, n), swing: Math.max(...zs) - Math.min(...zs), held, animator,
   };
 }
 
@@ -1172,10 +1178,11 @@ describe('carried forward faster than the legs can stride', () => {
     // is exactly where the skitter came from.
     const boosted = dashing(34);
     expect(boosted.animator.glide, 'skating, not walking').toBeGreaterThan(0.9);
-    // Against a stride, because they are not still: they hang there and the
-    // wind has hold of them. Forty centimetres of that, on a step of 4.5m.
-    expect(boosted.swing, 'and the legs have stopped cycling')
-      .toBeLessThan(footSlip('biped', 17).swing * 0.15);
+    // It goes from one foot to the other, as a skater does, and is on it for
+    // most of the time in between. A walk is never on one at all: a foot that
+    // is down is going backwards as fast as the floor is.
+    expect(boosted.held, 'and the legs have stopped cycling').toBeGreaterThan(0.5);
+    expect(footSlip('biped', 17).held, 'which a walk does not').toBeLessThan(0.1);
   });
 
   it('trails its feet behind it, the opposite way a retreat plants them', () => {

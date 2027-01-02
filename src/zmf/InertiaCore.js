@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, clamp01, softStep, slew, damp } from './math.js';
+import { clamp, clamp01, softStep, slew, approach, damp } from './math.js';
 import { NO_MODS } from '../core/Plates.js';
 
 // ============================================================
@@ -26,6 +26,21 @@ export const SPOOL_PROFILE = {
   lateral:  { aMax: 0.80, rise: 4.30, fall: 3.90 },
   vertical: { aMax: 0.76, rise: 3.80, fall: 4.20 },
 };
+
+/**
+ * Changing its mind.
+ *
+ * Asked to go the other way, a thruster wound down from all of it at the
+ * speed the other one winds up, and for the best part of half a second the
+ * machine was being pushed the way it had just been told not to go: it
+ * braked, and then it picked up again. Measured, a second and a third from
+ * the stick going back to the machine going back.
+ *
+ * `off` is how fast what pushes the wrong way is shut off, in all of it a
+ * second; `let` is how much sooner it stops for nobody asking than it did,
+ * and `brake` how much sooner it builds while there is speed to be taken off.
+ */
+export const TURNABOUT = { off: 9, let: 2, brake: 1.8, from: 1.5 };
 
 const _f = new THREE.Vector3();
 const _vp = new THREE.Vector3();
@@ -122,8 +137,9 @@ export class InertiaCore {
    *   and giving ground. Backing away from something you are facing is not
    *   walking backwards — it is a side-step aimed behind you, and it gets
    *   the side-step's profile rather than the reverse gear's.
+   * @param {THREE.Vector3|null} going  how fast it is going, in its own axes
    */
-  spoolTo(cmd, dt, jerkScale = 1, strafing = false) {
+  spoolTo(cmd, dt, jerkScale = 1, strafing = false, going = null) {
     const zProf = cmd.z >= 0
       ? SPOOL_PROFILE.forward
       : (strafing ? SPOOL_PROFILE.lateral : SPOOL_PROFILE.backward);
@@ -135,9 +151,14 @@ export class InertiaCore {
 
     // The machine's own weight, on top of whatever the ABC layer asked for.
     const j = jerkScale * this.spoolScale * this.mods.spool;
-    this.spool.x = slew(this.spool.x, tx, SPOOL_PROFILE.lateral.rise * j, SPOOL_PROFILE.lateral.fall * j, dt);
+    const along = (now, want, { rise, fall }, v) => {
+      if (now * want < 0) return approach(now, 0, TURNABOUT.off * j, dt);
+      const up = want * v < 0 && Math.abs(v) > TURNABOUT.from ? TURNABOUT.brake : 1;
+      return slew(now, want, rise * up * j, fall * (want === 0 ? TURNABOUT.let : 1) * j, dt);
+    };
+    this.spool.x = along(this.spool.x, tx, SPOOL_PROFILE.lateral, going?.x ?? 0);
     this.spool.y = slew(this.spool.y, ty, SPOOL_PROFILE.vertical.rise * j, SPOOL_PROFILE.vertical.fall * j, dt);
-    this.spool.z = slew(this.spool.z, tz, zProf.rise * j, zProf.fall * j, dt);
+    this.spool.z = along(this.spool.z, tz, zProf, going?.z ?? 0);
 
     this.thrustOutput = clamp01(this.spool.length());
     return this.spool;

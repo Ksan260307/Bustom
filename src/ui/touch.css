@@ -425,12 +425,18 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
 }
 .tpring.held .tpknob { border-color: #fff; box-shadow: 0 0 10px rgba(95, 240, 220, 0.6); }
 .tptip {
-  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: 1.5;
   bottom: calc(max(var(--sb), 6px) + 92px); pointer-events: none;
   padding: 4px 10px; font-size: 12px; color: #eafffb; background: rgba(4, 16, 20, 0.5);
   transition: opacity 0.4s;
 }
 .tptip.spent { opacity: 0; }
+.tptip span { display: none; }
+.many .tptip span { display: block; }
+/* There is something above it and something below. */
+.tpflick { display: none; fill: none; stroke: var(--wl); stroke-width: 1.8; opacity: 0.9; }
+.many .tpflick { display: inline; }
+.tpb-fire.down .tpflick { stroke: #fff; }
 :root[data-tall] .tptip { bottom: calc(max(var(--sb), 6px) + 80px + 232 * var(--k)); }
 #touchpad.choosing .tptip { display: none; }
 #touchpad.bare > :not(.tpb-pause) { display: none; }

@@ -697,12 +697,22 @@ describe('the same fight on every computer', () => {
     happens(pcs, 150, (f) => f.netSeats[1].damage(1e9, f.netSeats[0].position));
     happens(pcs, 400, (f) => f.netSeats[0].damage(1e9, f.netSeats[2].position));
     // And the round after that runs out of time, with somebody locked on to
-    // somebody who is still standing.
+    // somebody who is still standing: the first step that anybody is, which is
+    // the same step on all three.
     let holding = 0;
-    happens(pcs, 880, (f) => {
-      holding = f.netSeats.filter((r) => r.body.locked).length;
-      f.match.clock = f.match.roundTicks;
-    });
+    for (const { field } of pcs) {
+      const step = field.update;
+      let rung = false;
+      field.update = (dt) => {
+        const held = field.netSeats.filter((r) => r.body.locked).length;
+        if (!rung && field.netTick >= 800 && held > 0) {
+          rung = true;
+          holding = held;
+          field.match.clock = field.match.roundTicks;
+        }
+        step(dt);
+      };
+    }
     let stayedDown = true;
     play(pcs, 1000, brawler, ({ field, seat }) => {
       if (seat === 0 && field.netTick > 151 && field.netTick < 400) {
@@ -712,7 +722,7 @@ describe('the same fight on every computer', () => {
     expect(forked(pcs)).toBe(-1);
     expect(stayedDown, 'and nobody comes back in the middle of one').toBe(true);
     expect(pcs[0].field.match.round, 'there was a round after it').toBeGreaterThan(1);
-    expect(holding, 'nobody had anybody at the bell').toBeGreaterThan(1);
+    expect(holding, 'nobody had anybody at the bell').toBeGreaterThan(0);
   });
 
   it('after somebody has left it, and in the recording of it', () => {

@@ -58,6 +58,7 @@ export const PAD_BUTTON = {
 export const PAD_BINDINGS = {
   fire: [PAD_BUTTON.R2],
   boost: [PAD_BUTTON.L2],
+  dash: [PAD_BUTTON.WEST],
   up: [PAD_BUTTON.SOUTH],
   down: [PAD_BUTTON.EAST],
   weaponNext: [PAD_BUTTON.R1],
@@ -75,8 +76,7 @@ export const PAD_BINDINGS = {
    * `reset`, which HAS a button — so a pad could respawn and could not
    * change layer, with no note anywhere saying that was deliberate.
    *
-   * Four of the sixteen buttons in PAD_BUTTON were unused, which is
-   * exactly enough. The d-pad's up and down are the natural home: left
+   * The d-pad's up and down are the natural home: left
    * and right are already the lock, so the other two axes stay together.
    */
   layerA: [PAD_BUTTON.UP],
@@ -86,6 +86,9 @@ export const PAD_BINDINGS = {
 
 /** How far a stick must move before it counts as moved at all. */
 export const STICK_DEADZONE = 0.18;
+
+/** ...and where the left one is all the way over, which is short of its rim. */
+const STICK_RIM = 0.92;
 
 /** How far a trigger must be pulled to read as a press. */
 export const TRIGGER_POINT = 0.4;
@@ -275,7 +278,9 @@ export class GamepadReader {
 
     // ---- sticks
     const ax = pad.axes ?? [];
-    const left = stick(ax[0] ?? 0, ax[1] ?? 0);
+    // Straight, and all of it by nine tenths, as a thumb on the glass has it:
+    // the curve is for taking aim. Half over was a quarter of a walk.
+    const left = stick((ax[0] ?? 0) / STICK_RIM, (ax[1] ?? 0) / STICK_RIM, STICK_DEADZONE, 0);
     const right = stick(ax[2] ?? 0, ax[3] ?? 0);
 
     const strafeSign = profile.invertStrafe ? -1 : 1;

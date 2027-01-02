@@ -233,10 +233,12 @@ export class EnvironmentInterference {
   /**
    * Ground friction, applied only through the horizontal plane, and scaled
    * down while the player is actively driving so it never feels like glue.
+   *
+   * @param {number} [plant] a foot put down to stop on, on top of that
    */
-  applyGroundFriction(velocity, inputIntensity, gripScalar, dt) {
+  applyGroundFriction(velocity, inputIntensity, gripScalar, dt, plant = 0) {
     if (this.grounded < 0.05) return;
-    const mu = (2.4 - inputIntensity * 1.9) * gripScalar * this.grounded;
+    const mu = (2.4 - inputIntensity * 1.9 + plant * (1 - inputIntensity)) * gripScalar * this.grounded;
     const k = Math.pow(2, -dt * mu);
     velocity.x *= k;
     velocity.z *= k;

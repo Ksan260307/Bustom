@@ -368,6 +368,83 @@ describe('the buttons', () => {
     expect(reader.isDown('fire'), 'the system took the finger away').toBe(false);
   });
 
+  describe('flicked up or down, the trigger', () => {
+    const arm = (n) => {
+      app.field.player = { weapons: { slots: new Array(n).fill({}), inHand: () => null, readout: () => [] } };
+      pad.tick(0);
+    };
+    /** Everything pressed over the next few steps, and whether it is firing. */
+    const heard = (steps = 12) => {
+      const out = [];
+      for (let i = 0; i < steps; i++) {
+        pad.tick(DT);
+        reader.poll(DT);
+        out.push(...[...reader.pressed].filter((a) => a !== 'lock'));
+      }
+      return out;
+    };
+    const flick = (ys) => {
+      ev('pointerdown', 3, 780, 330, 'fire');
+      for (const y of ys) {
+        pad.tick(DT);
+        reader.poll(DT);
+        expect(reader.isDown('fire'), 'and no shot of the last one').toBe(false);
+        ev('pointermove', 3, 781, y);
+      }
+    };
+
+    beforeEach(() => arm(3));
+
+    it('changes weapon: up is the one before, down is the next', () => {
+      flick([322, 312]);
+      expect(heard()).toEqual(['weaponPrev']);
+      ev('pointerup', 3, 781, 312);
+      expect(heard()).toEqual([]);
+      flick([338, 348]);
+      expect(heard()).toEqual(['weaponNext']);
+    });
+
+    it('goes on to the one after that, and turns nothing', () => {
+      flick([338, 348]);
+      for (let y = 348; y <= 348 + 92; y += 8) ev('pointermove', 3, 781, y);
+      expect(heard(1)).toHaveLength(1);
+      expect(reader.look.pitch).toBeCloseTo(0);
+      expect(heard()).toHaveLength(2);
+    });
+
+    it('is a shot for anybody who only pressed it, and at once for a tap', () => {
+      ev('pointerdown', 3, 780, 330, 'fire');
+      expect(heard(5)).toEqual(['fire']);
+      expect(reader.isDown('fire'), 'held').toBe(true);
+      ev('pointerup', 3, 780, 330);
+      ev('pointerdown', 3, 780, 330, 'fire');
+      ev('pointerup', 3, 780, 330);
+      reader.poll(DT);
+      expect(reader.wasPressed('fire')).toBe(true);
+    });
+
+    it('is still aimed with: across, or up once it has been held', () => {
+      ev('pointerdown', 3, 780, 330, 'fire');
+      for (let x = 780; x > 740; x -= 8) { pad.tick(DT); ev('pointermove', 3, x, 330); }
+      expect(heard(8)).toEqual(['fire']);
+      for (let y = 330; y > 250; y -= 16) { pad.tick(DT); ev('pointermove', 3, 740, y); }
+      reader.poll(DT);
+      expect(reader.isDown('fire')).toBe(true);
+      expect(Math.abs(reader.look.pitch)).toBeGreaterThan(0);
+      expect(heard()).toEqual([]);
+    });
+
+    it('with one weapon is only a trigger', () => {
+      arm(1);
+      ev('pointerdown', 3, 780, 330, 'fire');
+      reader.poll(DT);
+      expect(reader.isDown('fire')).toBe(true);
+      ev('pointermove', 3, 780, 300);
+      ev('pointermove', 3, 780, 290);
+      expect(heard()).toEqual([]);
+    });
+  });
+
   it('two fingers move the camera and not the machine', () => {
     ev('pointerdown', 1, 600, 100);
     ev('pointerdown', 2, 700, 100);

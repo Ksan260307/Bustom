@@ -121,7 +121,7 @@ export const HELP = {
 
   // ---- controls
   '覚えておくこと': 'Worth remembering',
-  '移動・上昇・下降を2回続けて押す': 'Tap move, rise or descend twice',
+  '移動・上昇・下降を2回続けて押すか、{0}': 'Tap move, rise or descend twice, or {0}',
   '{0}＋ホイール': '{0} + wheel',
   'ダッシュ不可': 'No dash',
   'とても重い機体。ガレージに出る': 'The heaviest machines. The garage shows it',
@@ -273,7 +273,7 @@ export const HELP = {
   '貼ったブロックが刃になる': 'The block it is on becomes the blade',
   'グラビティとフロートは、同時に付けられません。': 'Gravity and Float cannot go on together.',
   '向きを変える。2本指でカメラ': 'Turn. Two fingers for the camera',
-  '押したまま、なぞって狙える': 'Hold and slide to aim',
+  '押したまま、なぞって狙える。上下にはじくと武器切替': 'Hold and slide to aim. Flick up or down to change weapon',
   'スティックの向きへ。押し続けるとブースト': 'The way the stick is held. Keep holding to boost',
   '押すたびに次の敵。長押しで外す': 'The next enemy each time. Hold to let go',
   '次の武器に替える': 'The next weapon',

@@ -44,7 +44,7 @@ const pose = (o) => ({
 export const POSES = {
   /** Hanging in the air with nothing to do: weight on one hip, as it were. */
   idle: pose({
-    hip: [-16, 9], knee: [38, 16], legOut: [5, 7],
+    hip: [-30, 8], knee: [44, 18], legOut: [5, 7],
     arm: [-4, 12], armOut: [17, 15], elbow: [34, 20],
     pitch: -4, yaw: 7,
   }),
@@ -70,15 +70,21 @@ export const POSES = {
     arm: [-22, 20], armOut: [10, 48], elbow: [42, 22],
     pitch: -3, yaw: 18, roll: -10,
   }),
-  /** Going up: long, and arched, with its toes pointed. */
+  /** Pushing off: all of it in the one line, and the arms thrown down. */
+  spring: pose({
+    hip: [8, 20], knee: [6, 12], legOut: [4, 6],
+    arm: [30, 44], armOut: [30, 24], elbow: [12, 10],
+    pitch: -12, yaw: 4,
+  }),
+  /** Going up: one knee driven, the other leg left behind with its toe down. */
   rise: pose({
-    hip: [-26, 15], knee: [64, 12], legOut: [3, 4],
+    hip: [-62, 16], knee: [88, 10], legOut: [3, 5],
     arm: [24, 40], armOut: [22, 14], elbow: [26, 18],
     pitch: -7, yaw: 8,
   }),
   /** Coming down: arms up off it, knees ready. */
   fall: pose({
-    hip: [-48, -12], knee: [78, 42], legOut: [8, 15],
+    hip: [-46, 4], knee: [46, 30], legOut: [10, 18],
     arm: [-12, 8], armOut: [66, 54], elbow: [30, 22],
     pitch: 9, yaw: 8,
   }),

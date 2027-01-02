@@ -1367,7 +1367,7 @@ export const HOVER = {
  * The biggest threw themselves sideways and arrived where they had been: four
  * metres, on something fourteen metres tall. That is a flash and a noise.
  */
-export const DASH = { least: 4.5, within: 0.5 };
+export const DASH = { least: 4.5, within: 0.5, waits: 0.22 };
 
 /**
  * A dash straight up, and how much of a tank it takes.
@@ -2197,8 +2197,11 @@ function numbersIn(value, out) {
  *  16  a boost pushes the way the stick is held and not always ahead
  *  17  a dash goes up and down as well, a boost straight up goes straight up, and
  *      what would hardly move does not dash
+ *  18  letting go stops it and pulling back turns it round, in a third of the
+ *      time; a dash asked for a moment early waits; and a shot rocks the
+ *      machine at once, and its guns with it
  */
-const RULES = 17;
+const RULES = 18;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
