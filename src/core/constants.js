@@ -1388,17 +1388,6 @@ export const HOVER = {
 export const DASH = { least: 4.5, within: 0.5, waits: 0.22 };
 
 /**
- * A dash straight up, and how much of a tank it takes.
- *
- * Every other dash is free. This one goes where the lift key goes, and that
- * costs: about as much a metre as holding it down does, so it is the quick
- * way up and not the cheap one.
- */
-export const SOAR = {
-  cost: 0.12,
-};
-
-/**
  * Giving ground with a target held.
  *
  * The retreat borrowed the sideways skate to begin with, and it was wrong
@@ -2223,14 +2212,16 @@ function numbersIn(value, out) {
  *      last of the four landed and at once if somebody went down to it; the
  *      last of the four throws; and a press in the middle of a cut is the next
  *      one
+ *  20  a dash up costs what any other does, and so does boosting on up out of
+ *      one
  */
-const RULES = 19;
+const RULES = 20;
 
 /** FNV-1a over the collected numbers, as eight hex digits. */
 export function balanceStamp() {
   const nums = [];
   for (const t of EQUIP_TYPES) numbersIn(EQUIP_META[t], nums);
-  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, RUN, FIGHTER, DASH, SOAR], nums);
+  numbersIn([BUDGET, STAGGER, SHOVE, MELEE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, RUN, FIGHTER, DASH], nums);
   nums.push(RULES);
   let h = 0x811c9dc5;
   for (const n of nums) {

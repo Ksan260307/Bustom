@@ -331,12 +331,35 @@ describe('dash', () => {
     expect(b.dashCooldown).toBe(0);
   });
 
-  it('up costs some of the tank, and down is free', () => {
-    expect(thrown(1, 40).spent).toBeGreaterThan(0.08);
+  it('is free both ways, and there is no going up on an empty tank', () => {
+    expect(thrown(1, 40).spent).toBeLessThan(0.01);
     expect(thrown(-1, 40).spent).toBeLessThan(0.01);
-    // Which is what stops an empty machine going to the ceiling for nothing.
     expect(thrown(1, 40, (b) => { b.energy = 0; }).b.dashes).toBe(0);
     expect(thrown(-1, 40, (b) => { b.energy = 0; }).b.dashes).toBe(1);
+  });
+
+  it('boosted on out of, costs the boost and no more, whichever way it went', () => {
+    const spent = (way, { dashed = true, heavy = false } = {}) => {
+      const b = makeBody(platedStats(EQUIP.BOOST));
+      if (heavy) b.canDash = false;
+      const i = new SyntheticInput();
+      run(b, i, 0.3);
+      b.position.y = 40;
+      b.env.grounded = 0;
+      const { energy } = b;
+      if (dashed) i.dash = dash(0, way, way ? 0 : 1);
+      i.move.set(0, way, way ? 0 : 1);
+      i.hold('boost', true);
+      if (way) i.hold(way > 0 ? 'up' : 'down', true);
+      run(b, i, 0.6);
+      return energy - b.energy;
+    };
+    const ahead = spent(0);
+    expect(ahead).toBeGreaterThan(0.15);
+    for (const way of [1, -1]) expect(Math.abs(spent(way) - ahead), `${way}`).toBeLessThan(0.05);
+    expect(Math.abs(spent(1, { heavy: true }) - ahead), 'and for what is too heavy to dash').toBeLessThan(0.05);
+    // Climbing with the boost on, and not out of a dash, is both.
+    expect(spent(1, { dashed: false })).toBeGreaterThan(ahead + 0.1);
   });
 
   it('a machine that may not fly gets off the floor and no further', () => {

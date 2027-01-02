@@ -7,7 +7,7 @@ import { AssistController } from './AssistController.js';
 import { RelativeSpaceMapper } from './RelativeSpace.js';
 import { EnvironmentInterference } from './EnvInterference.js';
 import {
-  STAGGER, SHOVE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, FIGHTER, DASH, SOAR,
+  STAGGER, SHOVE, LANDING, HOP, DRIFT, FALL, AIR, HOVER, FIGHTER, DASH,
 } from '../core/constants.js';
 import { NO_MODS, addMods, holdMods } from '../core/Plates.js';
 
@@ -272,6 +272,7 @@ export class ZMFBody {
     this.energy = 1;
     this.hover = 0;
     this.liftLocked = false;
+    this.soaring = false;
     this.gravityScale = 1;
     this.airborneTime = 0;
     this.strain = 0;
@@ -512,6 +513,16 @@ export class ZMFBody {
   }
 
   /**
+   * Whether it could be thrown up, or down. There is nowhere to go down to from
+   * the floor, nothing to go up on without a tank, and a plate that says no.
+   */
+  opens(way) {
+    const floor = this.env.grounded > 0.5;
+    if (way < 0) return !floor;
+    return this.energy > 0.02 && !this.liftLocked && (!this.noFly || floor);
+  }
+
+  /**
    * How much of what it is asked to do is driving, as the floor sees it.
    *
    * Told to go the other way, it has its feet down against the way it is
@@ -725,8 +736,13 @@ export class ZMFBody {
     this.boosting = boosting;
     // Lights fast, dies slowly: a thruster that snaps off looks switched, not spent.
     this.boostOutput = damp(this.boostOutput, boosting ? 1 : 0, boosting ? 0.018 : 0.09, dt);
-    const burn = this.hover * 0.30 * mods.liftCost + this.inertia.thrustOutput * 0.11
-      + (boosting ? 0.34 * mods.boostCost : 0);
+    //
+    // Thrown upward and boosting on, it is the boost that is taking it there
+    // and the boost that is paid for. It was both, so that going up out of a
+    // dash emptied the tank in half the time going ahead out of one did.
+    if (!input.isDown('up')) this.soaring = false;
+    const lift = this.soaring && boosting ? 0 : this.hover * 0.30 * mods.liftCost;
+    const burn = lift + this.inertia.thrustOutput * 0.11 + (boosting ? 0.34 * mods.boostCost : 0);
     /**
      * A thruster that is burning is not a thruster that is charging.
      *
@@ -756,24 +772,28 @@ export class ZMFBody {
     // charging for it too meant a machine low on energy could neither boost
     // nor dodge — the two things you need most at exactly that moment.
     //
-    // Going up is the exception. Height is what the tank is for: free, a
-    // machine with nothing left in it went to the ceiling a dash at a time.
-    if (!this.canDash) input.dash = null;
+    // Up is no dearer than the rest. It took an eighth of a tank, to keep a
+    // machine from living in the air on them, and it never did: a second and a
+    // half of falling between two of them put back more than that. What an
+    // empty tank does mean is no going up at all.
+    if (!this.canDash) {
+      // Asked upward it has the boost to go on, like any other out of a dash.
+      if ((input.dash?.dir.y ?? 0) > 0.5 && this.opens(1)) this.soaring = true;
+      input.dash = null;
+    }
     const dash = this._dashWanted(input, dt);
     if (dash && this.dashCooldown <= 0 && !this.jammed) {
       const { y } = dash;
       const rises = y > 0.5;
       // Up is up and down is down, whichever way its nose is pointing.
       if (rises || y < -0.5) {
-        // Nowhere to go down to, nothing to go up on, or a plate that says no.
-        const can = rises ? hasLift && (!this.noFly || groundedNow > 0.5) : groundedNow <= 0.5;
-        _tmp.set(0, can ? y : 0, 0);
+        _tmp.set(0, this.opens(y) ? y : 0, 0);
       } else {
         _tmp.copy(dash).applyQuaternion(this.angular.quaternion);
         if (groundedNow > 0.5) _tmp.y = 0;
       }
       if (_tmp.lengthSq() > 1e-6) {
-        if (rises) this.energy = clamp01(this.energy - (SOAR.cost * mods.liftCost) / this.energyCapacity);
+        if (rises) this.soaring = true;
         // Whatever it was doing the other way, it stops doing.
         if (_tmp.y * y > 0.5 && this.inertia.velocity.y * y < 0) this.inertia.velocity.y = 0;
         // Backwards is a fraction weaker, but still unmistakably a dash.
