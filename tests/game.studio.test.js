@@ -63,6 +63,19 @@ describe('portraits', () => {
     expect(s.shoot).toHaveBeenCalledTimes(1);
   });
 
+  it('draws what is on the screen before a list that has been left', () => {
+    const s = studio();
+    const left = [1, 2, 3].map((n) => { const c = canvas(); c.offsetParent = null; s.request({ name: `OLD${n}` }, c); return c; });
+    const here = canvas();
+    here.offsetParent = {};
+    s.request({ name: 'NEW' }, here);
+    s.tick();
+    expect(here.shown).toBe('NEW');
+    // The rest still get theirs, for when it is opened again.
+    for (let i = 0; i < 3; i++) s.tick();
+    expect(left.map((c) => c.shown)).toEqual(['OLD1', 'OLD2', 'OLD3']);
+  });
+
   it('builds nothing until it is its turn, and waits for what has to be unpacked', async () => {
     const s = studio();
     const make = vi.fn(() => ({ name: 'BUILT' }));

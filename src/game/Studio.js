@@ -65,10 +65,21 @@ export class Studio {
     return this;
   }
 
+  /**
+   * Whose turn it is: the first that can be seen.
+   *
+   * A list that has been left is still in the queue, and a hundred machines
+   * nobody was looking at were drawn before the first card of the next one.
+   */
+  _next() {
+    const seen = this.waiting.findIndex((job) => job.canvas.offsetParent !== null);
+    return this.waiting.splice(Math.max(0, seen), 1)[0];
+  }
+
   /** One portrait, if anybody is waiting for one. Called once a frame. */
   tick() {
     while (this.waiting.length) {
-      const job = this.waiting.shift();
+      const job = this._next();
       const have = this.kept.get(job.key);
       if (have) { Studio.hang(have, job.canvas); continue; }
       // The list was redrawn while this stood in the queue.

@@ -958,6 +958,39 @@ const CHECKS = [
     };
   })()`],
 
+  ['the Back key of a telephone goes one step back, and says when there is none', `(async () => {
+    const a = window.__blostom;
+    const u = a.ui;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const at = () => a.mode + [['help', u.help], ['options', a.options], ['sortie', u.sortie],
+      ['versus', u.versus], ['replays', u.replays]].filter((x) => x[1].open).map((x) => '+' + x[0]).join('');
+    u.foldFirstRun();
+    a.goTitle();
+    const seen = [];
+    const step = async (open) => {
+      await open();
+      await wait(60);
+      const from = at();
+      const went = window.goBack();
+      await wait(60);
+      seen.push(from + '>' + at());
+      return went;
+    };
+    const out = window.goBack();
+    const all = [
+      await step(() => a.openOptions()),
+      await step(() => u.help.show('start')),
+      await step(() => a.openVersus()),
+      await step(() => u.sortie.show()),
+      await step(() => { a.setMode('edit'); a.setTool('select'); a.editor.clearSelection(); }),
+    ];
+    return {
+      ok: out === false && all.every((x) => x === true) && seen.every((x) => x.endsWith('>title'))
+        && new Set(seen).size === seen.length,
+      note: 'off the title ' + out + ', ' + seen.join(' '),
+    };
+  })()`],
+
   ['a fight against other people has four ways in, and rules first', `(() => {
     const a = window.__blostom;
     a.goTitle();

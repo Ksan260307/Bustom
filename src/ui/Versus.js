@@ -27,6 +27,7 @@ import { loadStanding, standingLine } from '../game/Standing.js';
 import { balanceStamp } from '../core/constants.js';
 
 import { KEYS } from '../core/Store.js';
+import { copyText } from '../platform/android.js';
 /**
  * Getting into a fight with somebody who is not in the room.
  *
@@ -239,6 +240,27 @@ export class VersusScreen {
     return this;
   }
 
+  /**
+   * Only the ways in that there are here.
+   *
+   * In a browser, and in the app on a telephone, there is one: the codes. The
+   * screen said there was none, with that one on it, and had a tab each for
+   * three that could not work.
+   */
+  _offerWays() {
+    const shell = DesktopTransport.available;
+    const can = {
+      steam: shell, lan: shell, queue: Matchmaker.available, code: rtcAvailable(),
+    };
+    const ways = Object.keys(can).filter((id) => can[id]);
+    for (const b of this.tabsEl.querySelectorAll('.vs-tab')) b.classList.toggle('hidden', !can[b.dataset.tab]);
+    this.tabsEl.classList.toggle('hidden', ways.length < 2);
+    if (ways.length && !can[this.tab]) this._tab(can.code ? 'code' : ways[0]);
+    if (!ways.length) this._note(t('この環境では対戦できません'));
+    else if (!can.code) this._note(t('インターネット対戦はこの環境では使えません（LANは使えます）'));
+    return this;
+  }
+
   /** Put the won-lost line up. Read on every open: it changes elsewhere. */
   _syncStanding() {
     if (!this.standingEl) return this;
@@ -253,8 +275,7 @@ export class VersusScreen {
     this.open = true;
     this.el.classList.remove('hidden');
     this._syncStanding();
-    if (!DesktopTransport.available) this._note(t('この環境では対戦できません'));
-    else if (!rtcAvailable()) this._note(t('インターネット対戦はこの環境では使えません（LANは使えます）'));
+    this._offerWays();
     this.render();
     return this;
   }
@@ -406,6 +427,7 @@ export class VersusScreen {
       this.myCodeEl.value = code;
       this._note(t('このコードを相手に返してください'));
       await transport.ready();
+      this._note('');
       await this._joinWith(transport, false, null);
     } catch (e) {
       this._note(t('つながりませんでした（{0}）', [e?.message ?? 'エラー']));
@@ -418,6 +440,7 @@ export class VersusScreen {
     try {
       await this._rtc.accept(theirs);
       await this._rtc.transport.ready();
+      this._note('');
       await this._joinWith(this._rtc.transport, true, null);
     } catch (e) {
       this._note(t('つながりませんでした（{0}）', [e?.message ?? 'エラー']));
@@ -426,7 +449,7 @@ export class VersusScreen {
 
   _copy() {
     this.myCodeEl.select?.();
-    navigator.clipboard?.writeText(this.myCodeEl.value).then(
+    copyText(this.myCodeEl.value).then(
       () => this._note(t('コピーしました')),
       () => this._note(t('選択してコピーしてください')),
     );

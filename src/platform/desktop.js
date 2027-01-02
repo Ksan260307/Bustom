@@ -13,6 +13,8 @@
 //  the one place it matters.
 // ============================================================
 
+import { inApp } from './android.js';
+
 /** The shell's bridge, or null when this is a browser. */
 export function bridge() {
   return (typeof globalThis !== 'undefined' && globalThis.desktop) || null;
@@ -71,12 +73,14 @@ export async function toggleFullscreen() {
  */
 export function canFullscreen() {
   if (bridge()) return true;
-  if (typeof document === 'undefined') return false;
+  // The app has all of it already, and there is no smaller to go to.
+  if (inApp() || typeof document === 'undefined') return false;
   return !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
 }
 
 /** Opened from the home screen, with no browser round it. */
 export function onHomeScreen() {
+  if (inApp()) return true;
   try {
     return globalThis.navigator?.standalone === true
       || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;

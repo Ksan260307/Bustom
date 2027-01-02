@@ -55,7 +55,8 @@ npm run game
 | | |
 |---|---|
 | `W A S D` | 移動（**A が右 / D が左**：機体の前方から見た向き） |
-| 移動・上昇・下降を2回押し | **ダッシュ**。前後左右と真上・真下へ。上へだけ EN を少し使う |
+| `Q` | **ダッシュ**。押している方向へ（上昇・下降も）。何も押していなければ前へ。上へだけ EN を少し使う |
+| 移動・上昇・下降を2回押し | 同じくダッシュ |
 | `Space` | 上昇 / 接地中はジャンプ。押しっぱなしで飛行 |
 | `左Shift` | 下降 |
 | `E` | ブースト。移動キーの向きへ加速する（ブーストプレートが要る。EN を使う） |
@@ -71,13 +72,13 @@ npm run game
 ### 指で（スマホ・タブレット）
 
 触ると画面にボタンが出て、マウスを動かすと引っ込む。縦でも横でも遊べる（横のほうが広く見える）。
-ホーム画面に追加すると、全画面で開く。
+ホーム画面に追加すると、全画面で開く。Android はアプリにもできる（[作り方](#android-アプリ)）。
 
 | | |
 |---|---|
 | 左下の円 | 移動。円の中心から見た指の向きへ進む。円は動かない |
 | それ以外をなぞる | 向きを変える |
-| 右下の丸（撃つ） | 押しながらなぞると、撃ったまま狙える。何もロックしていなければ、近くの敵をロックする。中の絵と縁の色が、いまの武器と残弾 |
+| 右下の丸（撃つ） | 押しながらなぞると、撃ったまま狙える。何もロックしていなければ、近くの敵をロックする。中の絵と縁の色が、いまの武器と残弾。**上下にはじくと武器切替**（上で前、下で次。そのまま送ると続けて替わる） |
 | 「ダッシュ」 | スティックを倒した方へ。押しっぱなしでブースト |
 | 「ロック」 | 近くの敵をロック。ロック中は「次の敵」になり、長押しで外す |
 | 「上昇」「下降」 | 2回押すと、その向きへダッシュ |
@@ -318,8 +319,8 @@ npm run game     # 起動する（配信と同じ形）
 npm run dev      # 開発サーバ。別窓で `npm run game:dev` が繋ぎに来る
 
 npm run check    # lint + 訳の欠け + 単体テスト。これが通ればだいたい大丈夫
-npm test         # <!-- counted:tests -->2,840件（102ファイル）<!-- /counted:tests -->。約1分
-npm run smoke    # 実物のシェルで<!-- counted:smoke -->82件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
+npm test         # <!-- counted:tests -->2,872件（103ファイル）<!-- /counted:tests -->。約1分
+npm run smoke    # 実物のシェルで<!-- counted:smoke -->83件<!-- /counted:smoke -->。起動・描画・入力・リプレイの決定性
 npm run pack           # electron-builder で .exe を作る
 npm run smoke:packaged # 作った .exe が起動するか（asar 込みの本番構成）
 
@@ -344,17 +345,35 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 | ビルド `dist/` | 55.7 MB |
 | うちソースマップ | 7.5 MB |<!-- /counted:size -->
 
-日英の対訳は <!-- counted:strings -->2,248件<!-- /counted:strings -->。
+日英の対訳は <!-- counted:strings -->2,250件<!-- /counted:strings -->。
 `npm run i18n:check` が src の日本語をすべて数えて、訳の無いものを挙げます。
 
 **本番は Electron です。** ブラウザ版は同じビルドをそのまま GitHub Pages に置いたもので、
-ソロプレイとガレージ用。LAN・マッチング・Steam の対戦はできず、保存した機体は
+対戦は「コード交換」だけ（LAN・マッチング・Steam はできません）。保存した機体は
 ブラウザごとに別になります（持ち運ぶなら共有コード）。
+
+### Android アプリ
+
+```bash
+python android/build.py --new-key   # はじめの1回だけ。署名の鍵も作る
+python android/build.py             # 2回目から。android/out/blostom.apk ができる（約30秒）
+```
+
+同じビルドを、全画面の WebView 1枚に入れたものです。中身は全部アプリの中にあるので、
+対戦のほかは電波がなくても遊べます。スマホの「戻る」は1つ前の画面へ（タイトルでは外へ）、
+書き出したファイルは「ダウンロード」に入ります。Android 8 以上。
+
+要るもの: `npm install` とアセットの取得（`tools/README.md`）、Python と Pillow、JDK 17 以上、
+Android SDK の build-tools と platforms。場所は `JAVA_HOME` と `ANDROID_HOME` で教えます。
+
+**署名の鍵はリポジトリの外**（`APK_KEYS` で変えられます）に置きます。なくすと、入れてある
+アプリを新しい版にできず、消して入れ直すことになります（作った機体も消えます）。
 
 ### ディレクトリ
 
 | | |
 |---|---|
+| `android/` | Android アプリの殻と、その作り方 |
 | `src/core/` | 機体のデータモデル（Assembly / Rig / VoxelBlock / Presets） |
 | `src/zmf/` | 運動モデル。`ZMF (ZOE Motion Framework) Core v1.0.0` の実装 |
 | `src/game/` | 戦闘（FieldScene / Weapons / Robot / SoloRun / World / Arenas） |
@@ -364,8 +383,8 @@ CI（`.github/workflows/ci.yml`）が push ごとに lint・訳・テスト・�
 
 ### テストの考え方
 
-- **`npm test`（<!-- counted:tests -->2,840件（102ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
-- **`npm run smoke`（<!-- counted:smoke -->82件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
+- **`npm test`（<!-- counted:tests -->2,872件（103ファイル）<!-- /counted:tests -->）** — ルールのあるものすべて。ブラウザなしで約1分
+- **`npm run smoke`（<!-- counted:smoke -->83件<!-- /counted:smoke -->）** — Node では届かないものだけ。実際に WebGL が描くか、
   実際のポインタイベントがエディタに届くか、100機のプリセットが本当に立つか、
   記録した試合を2回再生して同じ状態ハッシュになるか
 - **`npm run smoke:packaged`** — electron-builder が作った .exe が起動するか。

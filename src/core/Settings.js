@@ -1,4 +1,5 @@
 import { KEYS } from './Store.js';
+import { underGlass } from '../platform/android.js';
 // ============================================================
 //  Everything the player is allowed to change about the game itself.
 //
@@ -84,15 +85,6 @@ export const UI_SCALE_MAX = 1.6;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** Whether what does the pointing here is a finger. */
-function onGlass() {
-  try {
-    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  } catch {
-    return false;
-  }
-}
-
 function prefersReducedMotion() {
   try {
     return typeof matchMedia === 'function'
@@ -123,7 +115,7 @@ const FIELDS = {
    */
   quality: {
     def: 'high',
-    start: () => (onGlass() ? 'medium' : 'high'),
+    start: () => (underGlass() ? 'medium' : 'high'),
     read: (v) => (QUALITY[v] ? v : 'high'),
   },
   showFps: { def: false, read: (v) => v === true },

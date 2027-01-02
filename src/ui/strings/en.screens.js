@@ -65,6 +65,8 @@ export const SCREENS = {
   'QR にできないサイズです。テキストコードを使ってください':
     'Too large for a QR code. Use the text code',
   'PNG を保存しました': 'PNG saved',
+  ダウンロードに保存しました: 'Saved to Downloads',
+  保存できませんでした: 'Could not save it',
   '画像を読み取っています…': 'Reading the image…',
   '画像から QR を読み取れませんでした': 'No QR code found in that image',
   '画像を読めませんでした: {0}': 'Could not read the image: {0}',

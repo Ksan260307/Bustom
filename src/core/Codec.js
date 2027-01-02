@@ -42,8 +42,18 @@ export const DOC_PREFIX = 'BLOZ1:';
 /** Not deflated — for an environment with no CompressionStream. */
 export const DOC_PREFIX_RAW = 'BLOZ0:';
 
-export const hasCompression = () => typeof CompressionStream !== 'undefined'
-  && typeof DecompressionStream !== 'undefined';
+/**
+ * Asked by making one. Chromium had the name for two years before it had this
+ * kind of deflate, and a telephone that has not been updated still does: there
+ * every save failed, the draft with them.
+ */
+export function hasCompression() {
+  try {
+    return [CompressionStream, DecompressionStream].every((Kind) => new Kind('deflate-raw'));
+  } catch {
+    return false;
+  }
+}
 
 // ---------------------------------------------------------- bytes <-> text
 

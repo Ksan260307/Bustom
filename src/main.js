@@ -44,6 +44,7 @@ import { CrashReporter } from './ui/Crash.js';
 import { Screen } from './ui/Screen.js';
 import { TouchPad, buttonScale } from './ui/TouchPad.js';
 import { t, onLocaleChange } from './ui/i18n.js';
+import { onBack, saveFile } from './platform/android.js';
 
 /** How long one simulation step covers. Everything in the fight uses this. */
 export { STEP } from './core/constants.js';
@@ -1511,13 +1512,12 @@ export class App {
     });
   }
 
-  exportJson() {
+  async exportJson() {
     const blob = new Blob([JSON.stringify(this.assembly.toJSON())], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${this.assembly.name.replace(/\s+/g, '_') || 'robo'}.blostom.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const how = await saveFile(`${this.assembly.name.replace(/\s+/g, '_') || 'robo'}.blostom.json`, blob);
+    // A browser shows where it went. The app has nobody else to say it.
+    if (how === 'saved') this.ui.toastMsg(t('ダウンロードに保存しました'));
+    else if (how === 'failed') this.ui.toastMsg(t('保存できませんでした'));
   }
 
   importJson() {
@@ -2486,7 +2486,43 @@ export class App {
 
   // ---------------------------------------------------------- input
 
+  /**
+   * One step back, for the Back key a telephone has.
+   *
+   * It is Escape for everything Escape closes, and past the end of that it is
+   * the button on the screen that leads out: to the garage, to the title.
+   *
+   * @returns {boolean} false on the title with nothing open, where the only
+   *   way further back is out of the game
+   */
+  back() {
+    const { ui } = this;
+    if ([ui.fileMenu, ui.historyMenu].some((m) => m && !m.classList.contains('hidden'))) {
+      ui._closeMenus();
+      return true;
+    }
+    if (ui.firstRun && !ui.firstRun.classList.contains('hidden')) { ui.foldFirstRun(); return true; }
+    const over = ui.draftOpen || [ui.ask, ui.shelf, ui.catalogue, ui.help, ui.share,
+      ui.keyConfig, ui.sortie, ui.replays, this.options].some((x) => x?.open);
+    if (!over) {
+      if (ui.versus.open) { ui.versus.hide(); return true; }
+      if (ui.result.open) { this.goTitle(); return true; }
+      if (this.mode === 'title') return false;
+      if (EDIT_MODES.has(this.mode) && this.editor.tool === TOOL.SELECT && !this.editor.selection.size) {
+        if (this.mode === 'part') this.setMode('edit'); else this.goTitle();
+        return true;
+      }
+    }
+    // From the page itself and not from whatever box was last typed in: a key
+    // pressed in a text box is the box's.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+    }));
+    return true;
+  }
+
   _bindGlobalKeys() {
+    onBack(() => this.back());
     this._onKey = (e) => {
       if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
       const editing = EDIT_MODES.has(this.mode);

@@ -111,6 +111,20 @@ describe('the environment may not have a compressor', () => {
     expect(await unpackDoc(packed)).toEqual(doc);
   });
 
+  it('a compressor that has never heard of this deflate is none', async () => {
+    // A telephone's web view, before it was updated: the name is there and
+    // making one throws. Every save there failed, the draft with them.
+    const real = globalThis.CompressionStream;
+    globalThis.CompressionStream = class { constructor(kind) { if (kind === 'deflate-raw') throw new TypeError('Unsupported compression format'); } };
+    try {
+      const packed = await packDoc({ a: 1 });
+      expect(packed.startsWith(DOC_PREFIX_RAW)).toBe(true);
+      expect(await unpackDoc(packed)).toEqual({ a: 1 });
+    } finally {
+      globalThis.CompressionStream = real;
+    }
+  });
+
   it('a compressed document says so plainly when it cannot be read', async () => {
     const packed = await packDoc({ a: 1 });
     expect(packed.startsWith(DOC_PREFIX)).toBe(true);

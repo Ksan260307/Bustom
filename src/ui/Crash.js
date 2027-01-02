@@ -24,6 +24,7 @@
 
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { copyText } from '../platform/android.js';
 
 /** How many to keep. A crash loop should not eat the heap. */
 const MAX_LOG = 40;
@@ -200,7 +201,7 @@ export class CrashReporter {
 
   async _copy() {
     try {
-      await navigator.clipboard.writeText(this.report());
+      await copyText(this.report());
     } catch {
       // Falls back to selecting it, which is what the box is for.
       const range = document.createRange();

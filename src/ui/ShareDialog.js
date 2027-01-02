@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import { h, resizable } from './dom.js';
 import { measureShare, decodeShare, isShareCode, QR_BYTE_LIMIT } from '../core/Share.js';
 import { t } from './i18n.js';
+import { copyText, saveFile } from '../platform/android.js';
 
 // ============================================================
 //  Share : a build as a QR code, a text code, or a PNG.
@@ -199,7 +200,7 @@ export class ShareDialog {
 
   async _copy() {
     try {
-      await navigator.clipboard.writeText(this.code);
+      await copyText(this.code);
       this._note(t('共有コードをコピーしました'));
     } catch {
       this.codeEl.select();
@@ -207,7 +208,7 @@ export class ShareDialog {
     }
   }
 
-  _savePng() {
+  async _savePng() {
     if (this.canvas.classList.contains('hidden')) {
       this._note(t('QR にできないサイズです。テキストコードを使ってください'));
       return;
@@ -215,11 +216,11 @@ export class ShareDialog {
     // Redraw larger so the saved file is worth scanning from a screen.
     const big = document.createElement('canvas');
     drawQR(big, this.code, { module: EXPORT_MODULE });
-    const a = document.createElement('a');
-    a.href = big.toDataURL('image/png');
-    a.download = `${(this.app.assembly.name || 'blostom').replace(/\s+/g, '_')}.qr.png`;
-    a.click();
-    this._note(t('PNG を保存しました'));
+    const name = `${(this.app.assembly.name || 'blostom').replace(/\s+/g, '_')}.qr.png`;
+    const how = await saveFile(name, await new Promise((done) => { big.toBlob(done, 'image/png'); }));
+    if (how === 'browser') this._note(t('PNG を保存しました'));
+    else if (how === 'saved') this._note(t('ダウンロードに保存しました'));
+    else if (how === 'failed') this._note(t('保存できませんでした'));
   }
 
   // ---------------------------------------------------------- import

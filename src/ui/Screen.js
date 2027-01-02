@@ -22,6 +22,8 @@
 //    touch. Taken at their word the buttons would vanish on every press.
 // ============================================================
 
+import { underGlass } from '../platform/android.js';
+
 /** Shorter side under this, in layout pixels, is a phone. */
 export const PHONE_BELOW = 560;
 
@@ -42,16 +44,8 @@ export function shapeOf(w, h) {
   };
 }
 
-function firstGuess() {
-  try {
-    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  } catch {
-    return false;
-  }
-}
-
 export class Screen {
-  constructor({ touch = firstGuess(), root = globalThis.document?.documentElement ?? null } = {}) {
+  constructor({ touch = underGlass(), root = globalThis.document?.documentElement ?? null } = {}) {
     this.root = root;
     this.touch = !!touch;
     this.w = 0;

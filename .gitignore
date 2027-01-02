@@ -35,3 +35,12 @@ build/*
 media/
 *.mp4
 *.mov
+
+# The Android app, and the key it is signed with. The key lives outside the
+# repository altogether; this is for the day somebody puts a copy in here.
+android/out/
+*.apk
+*.p12
+*.jks
+*.keystore
+password.txt
