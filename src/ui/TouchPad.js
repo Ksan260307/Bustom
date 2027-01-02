@@ -16,21 +16,24 @@ import { t } from './i18n.js';
 //    moves; the thumb may still come down well outside it.
 //
 //  - ONE WHEEL, AND THE TRIGGER IS THE HUB OF IT. Seven discs scattered over
-//    the corner had to be read one at a time. What a fight asks for all the
-//    time is the ring round the trigger, what it asks for now and then is
-//    the ring outside that, and there is nothing else.
+//    the corner had to be read one at a time. There is one ring round the
+//    trigger, all of it in pieces of a size: down, dash and up stand over one
+//    another the way they go, and the weapon and the lock follow on.
 //
 //  - A BUTTON IS ALSO A PLACE TO LOOK FROM. There is one right thumb, and
 //    holding the trigger must not cost the aim: slide off any button that is
 //    held and the view turns with it.
 //
 //  - ONE BUTTON THROWS AND THEN PUSHES. A dash is a tap and the boost is a
-//    hold, and nobody wants the second without the first.
+//    hold, and nobody wants the second without the first. Swiped at the
+//    button for up or the one for down, which stand above it and below, it
+//    throws that way instead.
 //
-//  - FLICKED UP OR DOWN, THE TRIGGER CHANGES WHAT IT FIRES. The thumb is on
-//    it already, and the button for it is somewhere else. A flick and a slide
-//    start out the same, so it is quick, and up or down, and only ever the
-//    first thing a finger does: after that it is aiming, however it moves.
+//  - HELD STILL AND THEN SWIPED, THE TRIGGER CHANGES WHAT IT FIRES. The thumb
+//    is on it already, and the button for it is somewhere else. It used to be
+//    a flick, straight off the press, and that is also what shooting in a
+//    hurry looks like: weapons changed that nobody had asked to change. So
+//    the thumb has to have rested first, and the wheel says when it has.
 //
 //  - FIRING TAKES A LOCK. Aiming a machine at sixty metres with a thumb is
 //    not the game. Pressing fire with nothing locked asks for the lock the
@@ -58,23 +61,25 @@ const MARK = {
 };
 
 /** The middle of the trigger, in from the bottom right corner, and its size. */
-const HUB = { x: 78, y: 78, r: 43 };
+const HUB = { x: 78, y: 100, r: 43 };
 
 /**
- * Everything round it: a stretch of one of two rings, from one angle to
- * another. Nought is straight out to the left, where a thumb comes from, and
- * ninety is straight up.
+ * Everything round it: a stretch of ring, from one angle to another. Nought is
+ * straight out to the left, where a thumb comes from, and ninety is straight
+ * up.
  */
 export const FAN = [
-  { id: 'dash', label: 'ダッシュ', from: -27, to: 20, in: 50, out: 107 },
-  { id: 'up', label: '上昇', from: 20, to: 65, in: 50, out: 107 },
-  { id: 'arm', label: '武器', from: 65, to: 111, in: 50, out: 107 },
-  { id: 'down', label: '下降', from: -9, to: 20, in: 107, out: 150 },
-  { id: 'target', label: 'ロック', from: 20, to: 52, in: 107, out: 150 },
+  { id: 'down', label: '下降', from: -66, to: -26, in: 50, out: 107 },
+  { id: 'dash', label: 'ダッシュ', from: -26, to: 14, in: 50, out: 107 },
+  { id: 'up', label: '上昇', from: 14, to: 54, in: 50, out: 107 },
+  { id: 'arm', label: '武器', from: 54, to: 94, in: 50, out: 107 },
+  { id: 'target', label: 'ロック', from: 94, to: 134, in: 50, out: 107 },
 ];
 
 /** How far the wheel comes in from the side, and the stick from the other. */
-const WHEEL_WIDE = 228;
+const WHEEL_WIDE = 192;
+/** And how far up it goes. */
+const WHEEL_HIGH = 210;
 const STICK_WIDE = 128;
 /** The same for the stick on a phone held sideways, where it stands further in. */
 const STICK_LONG = 154;
@@ -93,7 +98,7 @@ export function buttonScale(asked, {
   phone, tall, w: wide, h: high, safe,
 }) {
   if (!phone || !high) return asked;
-  const up = tall ? Math.max(1, (high - 340) / 200) : (high - 146) / 200;
+  const up = tall ? Math.max(1, (high - 340) / 200) : (high - 146) / WHEEL_HIGH;
   const across = !wide ? Infinity
     : tall ? wide / (WHEEL_WIDE + STICK_WIDE)
       : (wide * 0.47 - 122 - Math.max(10, safe?.l ?? 0)) / STICK_LONG;
@@ -134,23 +139,35 @@ function piece({ from, to, in: r0, out: r1 }) {
   const [a, b] = [r1 - gap, r0 + gap];
   const shape = `M${at(from + off(a), a).map(f1).join(' ')}${arc(a, 0, to - off(a), 1)}`
     + `L${at(to - off(b), b).map(f1).join(' ')}${arc(b, 0, from + off(b), 0)}Z`;
-  const rim = a - 2.4;
+  const rim = a - 2.2;
   return {
     x, y, w, h: h2,
     clip: `polygon(${edge.map((q) => `${f1(((right - q[0]) / w) * 100)}% ${f1(((top - q[1]) / h2) * 100)}%`).join(',')})`,
     shape,
     rim: `M${at(from + off(rim) * 2.4, rim).map(f1).join(' ')}${arc(rim, 0, to - off(rim) * 2.4, 1)}`,
+    seam: `M${at(from + off(b + 4) * 2.4, b + 4).map(f1).join(' ')}${arc(b + 4, 0, to - off(b + 4) * 2.4, 1)}`,
     mid: at((from + to) / 2, (r0 + r1) / 2),
+    hub: [right - HUB.x, top - HUB.y],
+    reach: r1,
   };
 }
 
-/** The picture on one of them, and its word. */
-function face(p, icon, label) {
+/**
+ * The picture on one of them, and its word.
+ *
+ * Lit from the rim in, in the colour of what it is for: getting about, what is
+ * in hand, whoever is being fought. Which colour that is, is the stylesheet's.
+ */
+function face(p, id, icon, label) {
   const [cx, cy] = p.mid;
+  const [hx, hy] = p.hub.map(f1);
   return `<svg viewBox="0 0 ${f1(p.w)} ${f1(p.h)}" aria-hidden="true">`
-    + `<path class="tpface" d="${p.shape}"/><path class="tprim" d="${p.rim}"/>`
-    + `<path class="tpmark" transform="translate(${f1(cx - 10)} ${f1(cy - 15)}) scale(.83)" d="${MARK[icon]}"/>`
-    + `<text x="${f1(cx)}" y="${f1(cy + 14.5)}">${label}</text></svg>`;
+    + `<defs><radialGradient id="tpg-${id}" gradientUnits="userSpaceOnUse" cx="${hx}" cy="${hy}" r="${p.reach}">`
+    + '<stop class="in" offset=".46"/><stop class="out" offset="1"/></radialGradient></defs>'
+    + `<path class="tpback" d="${p.shape}"/><path class="tpface" fill="url(#tpg-${id})" d="${p.shape}"/>`
+    + `<path class="tpseam" d="${p.seam}"/><path class="tprim" d="${p.rim}"/>`
+    + `<path class="tpmark" transform="translate(${f1(cx - 11)} ${f1(cy - 17)}) scale(.92)" d="${MARK[icon]}"/>`
+    + `<text x="${f1(cx)}" y="${f1(cy + 15.5)}">${label}</text></svg>`;
 }
 
 /** The trigger: how much is left in it round the edge, and what it fires. */
@@ -190,19 +207,33 @@ const LET_GO = 0.45;
 const SLIDE = 9;
 
 /**
- * A flick of the trigger: this many pixels up or down, this soon after it was
- * touched, and another `step` for each one more. After `quick` seconds it has
- * to have gone further, `more` pixels for every second of it: a thumb that has
- * only crept that far is aiming.
- *
- * The round waits `wait` seconds to see which it is, and `hold` if the finger
- * is already on its way, or every change of weapon would cost a shot of the
- * last one. Three steps of the sixty there are in a second: on the glass
- * nobody can tell, and a tap is not made to wait at all.
+ * A swipe of the trigger. The thumb has been inside `still` pixels of one
+ * place for `rest` seconds, `again` if it has been aiming since it came down;
+ * then it goes `far` up or down inside `within`, never slower than `least`
+ * pixels a second, and `steep` times further up than across. One swipe is one
+ * weapon, and the next has to be rested for as well.
  */
-const FLICK = {
-  far: 15, step: 44, quick: 0.12, more: 300, within: 0.28, wait: 0.05, hold: 0.11, stir: 4, steep: 1.5,
+const SWIPE = {
+  rest: 0.35, again: 0.6, still: 7, far: 32, within: 0.2, least: 180, steep: 1.6,
 };
+
+/**
+ * A dash thrown up or down: this many pixels at the one button or the other.
+ *
+ * It is the same press as the plain one until the thumb has gone somewhere, so
+ * that one waits: `wait` seconds on a thumb that is not moving, `most` on one
+ * that is. Let go of before that it is thrown there and then. A swipe
+ * that was heard of too late for that, on a screen that is behind, is a second
+ * one: it was `late` at the most by the clock on the touch.
+ */
+const THROWN = { far: 14, stir: 4, wait: 0.08, most: 0.17, late: 0.18 };
+
+/** Which of the two a thumb that has gone this way is after. */
+function upOrDown(dx, dy) {
+  const a = (Math.atan2(-dy, dx) * 180) / Math.PI;
+  if (Math.abs(a) < 30 || Math.abs(a) > 150) return 0;
+  return Math.sign(a);
+}
 
 /** Seconds between asking for a lock again while the trigger is held. */
 const ASK_AGAIN = 0.45;
@@ -225,11 +256,11 @@ export class TouchPad {
     this.buttons = new Map(FAN.map((b) => {
       const p = this._pieces.get(b.id);
       return [b.id, h('button', {
-        class: `tpb tpb-${b.id}${b.in > HUB.r + 20 ? ' far' : ''}`,
+        class: `tpb tpb-${b.id}`,
         'data-tp': b.id,
         'aria-label': t(b.label),
         style: `--x:${f1(p.x)};--y:${f1(p.y)};--w:${f1(p.w)};--h:${f1(p.h)};clip-path:${p.clip}`,
-        html: face(p, b.id === 'target' ? 'lock' : b.id, t(b.label)),
+        html: face(p, b.id, b.id === 'target' ? 'lock' : b.id, t(b.label)),
       })];
     }));
     this.buttons.set('fire', h('button', {
@@ -246,7 +277,7 @@ export class TouchPad {
     this.knob = h('i', { class: 'tpknob' });
     this.ring = h('div', { class: 'tpring' }, h('div', { class: 'tpdial', html: RING }), this.knob);
     this.tip = h('div', { class: 'tptip' }, t('なぞると向きが変わります'),
-      h('span', {}, t('撃つボタンを上下にはじくと武器切替')));
+      h('span', {}, t('撃つを長押し、上下にスワイプで武器切替')));
     this.el = h('div', { id: 'touchpad', class: 'hidden' },
       this.ring, this.tip, ...this.buttons.values(), this.pauseBtn);
     this._bind();
@@ -301,8 +332,8 @@ export class TouchPad {
     this.fingers.set(pointerId, { kind: 'button', id, slid: false, ...at });
     this.buttons.get(id)?.classList.add('down');
     const r = this.reader;
-    if (id === 'dash') r.askDash();
-    if (id === 'fire') { if (this._many) this.fingers.get(pointerId).age = 0; else this._shoot(); }
+    if (id === 'fire') { this._settle(this.fingers.get(pointerId), 0).clock = 0; this._shoot(); }
+    else if (id === 'dash') { this.fingers.get(pointerId).owes = 0; r.press(HOLDS.dash); }
     else if (HOLDS[id]) r.press(HOLDS[id]);
     else if (id === 'arm') r.tap('weaponNext');
     else if (id === 'target') {
@@ -314,54 +345,88 @@ export class TouchPad {
 
   _shoot() { this.reader.press('fire'); this._askLock(); }
 
+  /** This is where the thumb is resting, as of now. */
+  _settle(f, now) {
+    f.ax = f.x;
+    f.ay = f.y;
+    f.since = now;
+    f.rest = 0;
+    return f;
+  }
+
   /**
-   * Is this finger flicking the trigger, or only holding it?
+   * Is this the swipe that changes weapon, or the aim?
    *
    * By the clock on the touch where there is one. On a screen that is being
-   * drawn ten times a second a whole flick goes by between two of them.
+   * drawn ten times a second a whole swipe goes by between two of them.
    *
    * @param {number} [stamp] milliseconds
-   * @returns {boolean} whether it is the trigger's business and not the aim's
+   * @returns {boolean} whether it has been seen to, and is not the aim's
    */
-  _flick(f, stamp) {
-    const up = f.y0 - f.y;
-    if (f.flicked !== undefined) {
-      const n = Math.trunc((f.flicked - f.y) / FLICK.step);
-      if (n) { f.flicked -= n * FLICK.step; this._change(n); }
-      return true;
+  _swipe(f, stamp) {
+    if (!this._many) return false;
+    const now = stamp > 0 && f.t0 > 0 ? (stamp - f.t0) / 1000 : f.clock;
+    const across = Math.abs(f.x - f.ax);
+    const up = f.ay - f.y;
+    if (f.off === undefined) {
+      if (Math.hypot(across, up) < SWIPE.still) return f.spent;
+      const ready = now - f.since >= (f.slid ? SWIPE.again : SWIPE.rest);
+      if (!ready || Math.abs(up) < SWIPE.steep * across) {
+        // Rested, and off sideways: aiming again.
+        if (ready) f.spent = false;
+        this._settle(f, now);
+        return f.spent;
+      }
+      f.off = now;
+      f.spent = false;
     }
-    if (f.age === undefined) return false;
-    const since = stamp > 0 && f.t0 > 0 ? (stamp - f.t0) / 1000 : f.age;
-    if (since > FLICK.within) return false;
-    if (Math.abs(up) < FLICK.far + Math.max(0, since - FLICK.quick) * FLICK.more || Math.abs(up) < FLICK.steep * Math.abs(f.x - f.x0)) return false;
-    f.flicked = f.y;
-    // It may have got one off. It does not get another.
-    this.reader.release('fire');
-    this._change(Math.sign(up));
+    const took = now - f.off;
+    if (Math.abs(up) >= SWIPE.far && Math.abs(up) >= SWIPE.steep * across) {
+      // It has been firing. It stops, and what comes next is a new press.
+      this.reader.release('fire').tap(up > 0 ? 'weaponPrev' : 'weaponNext');
+      globalThis.navigator?.vibrate?.(12);
+      f.spent = true;
+      f.slid = false;
+    } else if (took <= SWIPE.within && Math.abs(up) >= took * SWIPE.least) return true;
+    // Too slow for one: it was the aim after all, and is owed what was held back.
+    else { this.reader.drag(f.x - f.ax, f.y - f.ay); f.slid = true; }
+    f.off = undefined;
+    this._settle(f, now);
     return true;
   }
 
-  /** So many up the list of weapons, or down it. */
-  _change(n) {
-    this.reader.tap(n > 0 ? 'weaponPrev' : 'weaponNext', Math.abs(n));
-    globalThis.navigator?.vibrate?.(10);
+  /** A dash up or down, if that is where the thumb has gone by now. */
+  _throw(f) {
+    const dx = f.x - f.x0;
+    const dy = f.y - f.y0;
+    const way = Math.hypot(dx, dy) < THROWN.far ? 0 : upOrDown(dx, dy);
+    if (!way) return false;
+    f.owes = undefined;
+    // And goes on that way for as long as it is held.
+    f.also = way > 0 ? 'up' : 'down';
+    this.reader.askDash(way).press(f.also);
+    return true;
   }
 
-  /** The round that was waiting to see what the finger was doing. */
+  /** What is waiting on a thumb that has not made up its mind. */
   _waits(dt) {
+    let ready = false;
     for (const f of this.fingers.values()) {
-      if (f.id !== 'fire' || f.age === undefined) continue;
-      // Two looks at it at the least, however long there is between them.
-      const step = Math.min(dt, FLICK.wait * 0.7);
-      const was = f.age;
-      f.age += step;
-      if (f.shot || f.flicked !== undefined) continue;
-      const stirred = Math.abs(f.y - f.y0) > FLICK.stir
-        && Math.abs(f.y - f.y0) > FLICK.steep * Math.abs(f.x - f.x0);
-      if (was + step < (stirred ? FLICK.hold : FLICK.wait)) continue;
-      f.shot = true;
-      this._shoot();
+      if (f.id === 'dash' && f.owes !== undefined) {
+        // More than one look at it, however long there is between them.
+        f.owes += Math.min(dt, THROWN.wait * 0.6);
+        const stirred = Math.hypot(f.x - f.x0, f.y - f.y0) > THROWN.stir;
+        if (f.owes < (stirred ? THROWN.most : THROWN.wait)) continue;
+        f.owes = undefined;
+        f.thrown = true;
+        this.reader.askDash();
+      }
+      if (f.id !== 'fire') continue;
+      f.clock += dt;
+      f.rest += dt;
+      if (this._many && (f.off !== undefined || f.rest >= (f.slid ? SWIPE.again : SWIPE.rest))) ready = true;
     }
+    if (ready !== this._ready) { this._ready = ready; this.el.classList.toggle('ready', ready); }
   }
 
   /** A card between waves, a row of the rack, or the badge by the gauges. */
@@ -383,7 +448,10 @@ export class TouchPad {
     if (f.kind === 'stick') { this._lean(f); return; }
     if (f.kind === 'button') {
       if (!HOLDS[f.id]) return;
-      if (f.id === 'fire' && this._flick(f, e.timeStamp)) return;
+      if (f.id === 'fire' && this._swipe(f, e.timeStamp)) return;
+      // Nothing is aimed with it until it is known which way it is thrown.
+      if (f.owes !== undefined) { this._throw(f); return; }
+      if (f.thrown && !f.also && e.timeStamp - f.t0 < THROWN.late * 1000 && this._throw(f)) return;
       if (!f.slid) {
         if (Math.hypot(f.x - f.x0, f.y - f.y0) < SLIDE) return;
         f.slid = true;
@@ -410,12 +478,14 @@ export class TouchPad {
     this.fingers.delete(e.pointerId);
     if (f.kind === 'stick') { this.reader.push(0, 0); this._restStick(); }
     if (f.kind === 'button') {
-      // Gone before the round was: a tap is a shot, and there and then.
-      if (e.type === 'pointerup' && f.id === 'fire' && f.age !== undefined && !f.shot) {
+      if (e.type === 'pointerup') {
         f.x = e.clientX;
         f.y = e.clientY;
-        if (!this._flick(f, e.timeStamp)) this._shoot();
+        if (f.off !== undefined) this._swipe(f, e.timeStamp);
+        // Gone before the dash was: there and then.
+        if (f.owes !== undefined && !this._throw(f)) this.reader.askDash();
       }
+      if (f.also) this.reader.release(f.also);
       // Two fingers can be on one button, and the first to leave is not the last.
       const still = [...this.fingers.values()].some((o) => o.kind === 'button' && o.id === f.id);
       if (!still) {
@@ -489,7 +559,7 @@ export class TouchPad {
     btn.classList.toggle('lit', says !== 'lock');
     const label = t({ lock: 'ロック', next: '次の敵', drop: '解除' }[says]);
     btn.setAttribute('aria-label', label);
-    btn.innerHTML = face(this._pieces.get('target'), says, label);
+    btn.innerHTML = face(this._pieces.get('target'), 'target', says, label);
   }
 
   /** What the first of them does for this machine: some have only the boost. */
@@ -502,7 +572,7 @@ export class TouchPad {
     const label = t(says === 'boost' ? 'ブースト' : 'ダッシュ');
     btn.classList.toggle('off', says === 'none');
     btn.setAttribute('aria-label', label);
-    btn.innerHTML = face(this._pieces.get('dash'), 'dash', label);
+    btn.innerHTML = face(this._pieces.get('dash'), 'dash', 'dash', label);
   }
 
   /** What is in hand, and how much there is of it, on the trigger. */

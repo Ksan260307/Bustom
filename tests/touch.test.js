@@ -84,6 +84,8 @@ describe('what two thumbs say', () => {
     r.poll(DT);
     expect(r.dash, 'once').toBe(null);
     // Going up with the stick let go of, it is up.
+    r.push(-1, 0).askDash(-1).poll(DT);
+    expect(r.dash, 'told which').toEqual([0, -1, 0]);
     r.push(0, 0).press('up').askDash().poll(DT);
     expect(r.dash).toEqual([0, 1, 0]);
     r.push(0, -1).askDash().poll(DT);
@@ -190,11 +192,11 @@ describe('what it is being played on', () => {
   it('asked for bigger buttons, gives as big as there is room for', () => {
     expect(buttonScale(1.4, { phone: true, tall: true, w: 430, h: 932 })).toBeGreaterThan(1.15);
     // Two thumbs across: the wheel and the stick have the width to share.
-    expect(buttonScale(1, { phone: true, tall: true, w: 320, h: 568 })).toBeCloseTo(0.9, 1);
+    expect(buttonScale(1, { phone: true, tall: true, w: 320, h: 568 })).toBeCloseTo(0.99, 1);
     expect(buttonScale(1.4, { phone: true, tall: false, h: 375 })).toBeLessThan(1.2);
     // And sideways on the shortest there is, under the last of five weapons
     // and clear of the gauges, but never so small a thumb is on two of them.
-    expect(buttonScale(1.4, { phone: true, tall: false, w: 568, h: 320 })).toBeCloseTo(0.87, 2);
+    expect(buttonScale(1.4, { phone: true, tall: false, w: 568, h: 320 })).toBeCloseTo(0.8, 1);
     expect(buttonScale(1.4, { phone: true, tall: false, w: 480, h: 260 })).toBe(0.8);
     const notch = { phone: true, tall: false, w: 700, h: 390 };
     expect(buttonScale(1.4, { ...notch, safe: { l: 59 } })).toBeLessThan(buttonScale(1.4, notch));
@@ -263,6 +265,17 @@ describe('the buttons', () => {
       expect(((a.to - a.from) * Math.PI / 180) * mid, a.id).toBeGreaterThan(44);
       expect(a.out - a.in, a.id).toBeGreaterThanOrEqual(43);
     }
+  });
+
+  it('down, dash and up over one another, then the weapon and the lock, all of a size', () => {
+    expect(FAN.map((b) => b.id)).toEqual(['down', 'dash', 'up', 'arm', 'target']);
+    FAN.forEach((b, i) => {
+      if (i) expect(b.from, b.id).toBe(FAN[i - 1].to);
+      expect([b.to - b.from, b.in, b.out], b.id).toEqual([FAN[0].to - FAN[0].from, FAN[0].in, FAN[0].out]);
+      // And all of it on the glass.
+      const [, x, y] = /--x:(-?[\d.]+);--y:(-?[\d.]+)/.exec(pad.buttons.get(b.id).getAttribute('style'));
+      expect(Math.min(+x, +y), b.id).toBeGreaterThan(0);
+    });
   });
 
   it('the ring stays where it is, wherever the thumb comes down', () => {
@@ -368,70 +381,116 @@ describe('the buttons', () => {
     expect(reader.isDown('fire'), 'the system took the finger away').toBe(false);
   });
 
-  describe('flicked up or down, the trigger', () => {
+  /** Everything pressed over the next few steps. */
+  const heard = (steps = 12) => {
+    const out = [];
+    for (let i = 0; i < steps; i++) {
+      pad.tick(DT);
+      reader.poll(DT);
+      out.push(...[...reader.pressed].filter((a) => a !== 'lock'));
+    }
+    return out;
+  };
+  /** A finger going down a list of places, a step of the fight for each. */
+  const trace = (id, pts) => {
+    for (const [x, y] of pts) { ev('pointermove', id, x, y); pad.tick(DT); reader.poll(DT); }
+  };
+  const along = (from, to, n) => Array.from({ length: n }, (_, i) => [
+    from[0] + ((to[0] - from[0]) * (i + 1)) / n, from[1] + ((to[1] - from[1]) * (i + 1)) / n,
+  ]);
+
+  describe('held still and then swiped, the trigger', () => {
     const arm = (n) => {
       app.field.player = { weapons: { slots: new Array(n).fill({}), inHand: () => null, readout: () => [] } };
       pad.tick(0);
     };
-    /** Everything pressed over the next few steps, and whether it is firing. */
-    const heard = (steps = 12) => {
-      const out = [];
-      for (let i = 0; i < steps; i++) {
-        pad.tick(DT);
-        reader.poll(DT);
-        out.push(...[...reader.pressed].filter((a) => a !== 'lock'));
-      }
-      return out;
-    };
-    const flick = (ys) => {
+    const REST = 24;
+    /** Down, still for a while, and then `by` pixels up the glass in so many steps. */
+    const swipe = (by, { rest = REST, n = 5 } = {}) => {
       ev('pointerdown', 3, 780, 330, 'fire');
-      for (const y of ys) {
-        pad.tick(DT);
-        reader.poll(DT);
-        expect(reader.isDown('fire'), 'and no shot of the last one').toBe(false);
-        ev('pointermove', 3, 781, y);
-      }
+      const first = heard(rest);
+      for (const [x, y] of along([780, 330], [781, 330 - by], n)) { ev('pointermove', 3, x, y); first.push(...heard(1)); }
+      first.push(...heard(6));
+      ev('pointerup', 3, 781, 330 - by);
+      return [...first, ...heard(4)];
     };
 
     beforeEach(() => arm(3));
 
     it('changes weapon: up is the one before, down is the next', () => {
-      flick([322, 312]);
-      expect(heard()).toEqual(['weaponPrev']);
-      ev('pointerup', 3, 781, 312);
-      expect(heard()).toEqual([]);
-      flick([338, 348]);
-      expect(heard()).toEqual(['weaponNext']);
+      expect(swipe(50)).toEqual(['fire', 'weaponPrev']);
+      expect(swipe(-50)).toEqual(['fire', 'weaponNext']);
     });
 
-    it('goes on to the one after that, and turns nothing', () => {
-      flick([338, 348]);
-      for (let y = 348; y <= 348 + 92; y += 8) ev('pointermove', 3, 781, y);
-      expect(heard(1)).toHaveLength(1);
-      expect(reader.look.pitch).toBeCloseTo(0);
-      expect(heard()).toHaveLength(2);
-    });
-
-    it('is a shot for anybody who only pressed it, and at once for a tap', () => {
+    it('one swipe is one weapon, however far it goes, and it turns nothing', () => {
       ev('pointerdown', 3, 780, 330, 'fire');
-      expect(heard(5)).toEqual(['fire']);
+      heard(REST);
+      const got = [];
+      for (const [x, y] of along([780, 330], [781, 210], 10)) {
+        ev('pointermove', 3, x, y);
+        got.push(...heard(1));
+        expect(reader.look.pitch).toBeCloseTo(0);
+      }
+      expect(got).toEqual(['weaponPrev']);
+      expect(reader.isDown('fire'), 'the new one is not let off with the same press').toBe(false);
+    });
+
+    it('and not for a thumb that has not rested, however quick it is', () => {
+      for (const rest of [0, 4, 12]) expect(swipe(60, { rest }), `${rest} steps`).toEqual(['fire']);
+    });
+
+    it('nor for one that is aiming: slow, or across, or straight after aiming', () => {
+      expect(swipe(60, { n: 50 }), 'slow').toEqual(['fire']);
+      ev('pointerdown', 3, 780, 330, 'fire');
+      heard(REST);
+      trace(3, along([780, 330], [720, 310], 5));
+      expect(Math.abs(reader.look.yaw), 'and it aims').toBeGreaterThan(0);
+      heard(REST);
+      trace(3, along([720, 310], [720, 260], 5));
+      expect(heard(), 'it takes a longer rest after that').toEqual([]);
+      expect(reader.isDown('fire')).toBe(true);
+    });
+
+    it('what was held back while it was deciding is given to the aim', () => {
+      const turned = (rest) => {
+        ev('pointerdown', 3, 780, 330, 'fire');
+        heard(rest);
+        let all = 0;
+        for (const [x, y] of along([780, 330], [780, 270], 60)) {
+          ev('pointermove', 3, x, y); pad.tick(DT); reader.poll(DT); all += reader.look.pitch * DT;
+        }
+        for (let i = 0; i < 20; i++) { reader.poll(DT); all += reader.look.pitch * DT; }
+        ev('pointerup', 3, 780, 270);
+        heard(4);
+        return all;
+      };
+      const plain = turned(1);
+      expect(Math.abs(plain)).toBeGreaterThan(0.2);
+      expect(Math.abs(turned(REST) - plain) / Math.abs(plain)).toBeLessThan(0.2);
+    });
+
+    it('fires the moment it is touched, held or tapped', () => {
+      ev('pointerdown', 3, 780, 330, 'fire');
+      expect(heard(1)).toEqual(['fire']);
       expect(reader.isDown('fire'), 'held').toBe(true);
       ev('pointerup', 3, 780, 330);
+      heard(2);
       ev('pointerdown', 3, 780, 330, 'fire');
       ev('pointerup', 3, 780, 330);
       reader.poll(DT);
       expect(reader.wasPressed('fire')).toBe(true);
     });
 
-    it('is still aimed with: across, or up once it has been held', () => {
+    it('says when it may be swiped, on the button next to it', () => {
+      const lit = () => pad.el.classList.contains('ready');
       ev('pointerdown', 3, 780, 330, 'fire');
-      for (let x = 780; x > 740; x -= 8) { pad.tick(DT); ev('pointermove', 3, x, 330); }
-      expect(heard(8)).toEqual(['fire']);
-      for (let y = 330; y > 250; y -= 16) { pad.tick(DT); ev('pointermove', 3, 740, y); }
-      reader.poll(DT);
-      expect(reader.isDown('fire')).toBe(true);
-      expect(Math.abs(reader.look.pitch)).toBeGreaterThan(0);
-      expect(heard()).toEqual([]);
+      heard(10);
+      expect(lit()).toBe(false);
+      heard(14);
+      expect(lit()).toBe(true);
+      ev('pointerup', 3, 780, 330);
+      heard(1);
+      expect(lit()).toBe(false);
     });
 
     it('with one weapon is only a trigger', () => {
@@ -442,6 +501,64 @@ describe('the buttons', () => {
       ev('pointermove', 3, 780, 300);
       ev('pointermove', 3, 780, 290);
       expect(heard()).toEqual([]);
+    });
+  });
+
+  describe('the dash', () => {
+    const dashes = (steps = 14) => {
+      const out = [];
+      for (let i = 0; i < steps; i++) { pad.tick(DT); reader.poll(DT); if (reader.dash) out.push(reader.dash); }
+      return out;
+    };
+    const go = (to, { wait = 0, n = 3 } = {}) => {
+      ev('pointerdown', 4, 690, 320, 'dash');
+      const out = dashes(wait);
+      for (const [x, y] of along([690, 320], [690 + to[0], 320 + to[1]], n)) { ev('pointermove', 4, x, y); out.push(...dashes(1)); }
+      out.push(...dashes());
+      return out;
+    };
+    const done = () => { ev('pointerup', 4, 690, 320); reader.poll(DT); reader.poll(DT); };
+
+    it('goes the way the stick does: at once for a tap, and as good as for a hold', () => {
+      reader.push(-1, 0);
+      ev('pointerdown', 4, 690, 320, 'dash');
+      ev('pointerup', 4, 690, 320);
+      expect(dashes()).toEqual([[-1, 0, 0]]);
+      ev('pointerdown', 4, 690, 320, 'dash');
+      expect(dashes(5), 'within five steps').toEqual([[-1, 0, 0]]);
+      expect(dashes(), 'and once').toEqual([]);
+      expect(reader.isDown('boost')).toBe(true);
+      done();
+    });
+
+    it('goes up if it is swiped at the one for up, and down at the one for down', () => {
+      reader.push(-1, 0);
+      const mid = (id) => {
+        const b = FAN.find((o) => o.id === id);
+        const a = ((b.from + b.to) / 2) * (Math.PI / 180);
+        const r = (b.in + b.out) / 2;
+        return [-Math.cos(a) * r, -Math.sin(a) * r];
+      };
+      const from = mid('dash');
+      for (const [id, way] of [['up', 1], ['down', -1]]) {
+        const to = mid(id).map((v, i) => v - from[i]);
+        expect(go(to), id).toEqual([[0, way, 0]]);
+        expect(reader.isDown(id), 'and on that way for as long as it is held').toBe(true);
+        expect(reader.isDown('boost')).toBe(true);
+        done();
+        expect(reader.isDown(id)).toBe(false);
+      }
+      expect(go([0, 40]), 'straight down is down as well').toEqual([[0, -1, 0]]);
+      done();
+    });
+
+    it('held a while it is a button to look from, like the others', () => {
+      reader.push(0, -1);
+      expect(go([0, -60], { wait: 12 })).toEqual([[0, 0, 1]]);
+      expect(reader.isDown('up')).toBe(false);
+      done();
+      expect(go([60, 0]), 'nor is off to the side up or down').toEqual([[0, 0, 1]]);
+      done();
     });
   });
 

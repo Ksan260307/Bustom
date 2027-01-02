@@ -355,19 +355,34 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
 .tpb svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .tpface { fill: rgba(3, 14, 19, 0.5); stroke: rgba(150, 236, 224, 0.34); stroke-width: 1; }
 .tprim { fill: none; stroke: #5ff0dc; stroke-width: 2.4; stroke-linecap: butt; opacity: 0.85; }
+
+/* What each of them is for, by colour: getting about, what is in hand, and
+   whoever is being fought. The dash is the one that is pressed all the time,
+   and is lit as if it were. */
+:is(.tpb-down, .tpb-dash, .tpb-up) { --c: #45e6d0; --deep: 0.3; }
+.tpb-dash { --deep: 0.62; }
+.tpb-arm { --c: #ffae3d; --deep: 0.34; }
+.tpb-target { --c: #ff5c78; --deep: 0.34; }
+.tpback { fill: rgba(3, 11, 16, 0.58); }
+.tpb .tpback + .tpface { fill: revert-layer; stroke: var(--c); stroke-width: 0.9; stroke-opacity: 0.5; }
+.tpb stop { stop-color: var(--c); }
+.tpb stop.in { stop-opacity: 0.02; }
+.tpb stop.out { stop-opacity: var(--deep); }
+.tpb .tpback ~ .tprim { stroke: var(--c); stroke-width: 4; opacity: 1; }
+.tpseam { fill: none; stroke: var(--c); stroke-width: 1; opacity: 0.45; }
+.tpback ~ .tpmark { stroke: #fff; stroke-width: 2.1; }
 .tpmark { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: miter; }
 .tpb text {
   fill: currentColor; font-size: 9.5px; text-anchor: middle; letter-spacing: 0;
   paint-order: stroke; stroke: rgba(0, 0, 0, 0.75); stroke-width: 2.4px; stroke-linejoin: round;
 }
-/* What is asked for now and then stands back a little. */
-.tpb.far .tprim { stroke-width: 1.4; opacity: 0.5; }
-.tpb.far .tpface { fill: rgba(3, 14, 19, 0.38); stroke: rgba(150, 236, 224, 0.24); }
 .tpb.off { opacity: 0.35; }
-.tpb.lit { color: #ffd166; }
-.tpb.lit .tprim { stroke: #ffd166; opacity: 1; }
-.tpb.down { color: #fff; }
-.tpb.down .tpface { fill: rgba(95, 240, 220, 0.5); stroke: #fff; }
+/* Somebody is being held, so it goes on to the next. */
+.tpb.lit { --deep: 0.85; }
+.tpb.lit stop.in { stop-opacity: 0.25; }
+.tpb.down { color: #fff; --deep: 1; }
+.tpb.down stop.in { stop-opacity: 0.6; }
+.tpb.down .tpface { stroke: #fff; stroke-opacity: 1; }
 .tpb.down .tprim { stroke: #fff; opacity: 1; }
 
 /* The trigger: the weapon's own colour, and what is left in it round the edge. */
@@ -433,10 +448,14 @@ input, textarea, .vs-ip { -webkit-user-select: text; }
 .tptip.spent { opacity: 0; }
 .tptip span { display: none; }
 .many .tptip span { display: block; }
-/* There is something above it and something below. */
-.tpflick { display: none; fill: none; stroke: var(--wl); stroke-width: 1.8; opacity: 0.9; }
+/* There is something above it and something below: once the thumb has rested,
+   and there is a thumb on top of it, so the one next to it says so as well. */
+.tpflick { display: none; fill: none; stroke: var(--wl); stroke-width: 1.8; opacity: 0.5; }
 .many .tpflick { display: inline; }
-.tpb-fire.down .tpflick { stroke: #fff; }
+.ready .tpflick { stroke: #ffae3d; stroke-width: 3; opacity: 1; }
+.ready .tpb-arm { --deep: 1; }
+.ready .tpb-arm stop.in { stop-opacity: 0.7; }
+.ready .tpb-arm .tprim { stroke: #fff; }
 :root[data-tall] .tptip { bottom: calc(max(var(--sb), 6px) + 80px + 232 * var(--k)); }
 #touchpad.choosing .tptip { display: none; }
 #touchpad.bare > :not(.tpb-pause) { display: none; }

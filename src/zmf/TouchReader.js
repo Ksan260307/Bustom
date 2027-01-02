@@ -128,8 +128,11 @@ export class TouchReader {
   /** Two fingers apart, in pixels. Apart is closer. */
   pinch(d) { this._pinch += d; return this; }
 
-  /** Thrown the way the stick is leaning, or straight ahead, or up or down. */
-  askDash() { this._dash = true; return this; }
+  /**
+   * Thrown the way the stick is leaning, or straight ahead, or up or down.
+   * Told which of the last two, that one, whatever the stick is doing.
+   */
+  askDash(way = 0) { this._dash = way || true; return this; }
 
   // ---------------------------------------------------------- read
 
@@ -171,7 +174,9 @@ export class TouchReader {
 
     if (this._dash) {
       // Up or down, if that is what is held and the stick is not.
-      const way = this.move.y && mag <= STICK_REST ? [0, this.move.y, 0] : dashWay(x, y);
+      const told = this._dash === true ? 0 : this._dash;
+      const up = told || (mag <= STICK_REST ? this.move.y : 0);
+      const way = up ? [0, up, 0] : dashWay(x, y);
       this.dash = [way[0] * sign, way[1], way[2]];
       this._dash = false;
     }

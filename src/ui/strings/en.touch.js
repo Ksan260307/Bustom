@@ -9,7 +9,7 @@ export const TOUCH = {
   // ---- the fight
   一時停止: 'Pause',
   'なぞると向きが変わります': 'Drag to look',
-  '撃つボタンを上下にはじくと武器切替': 'Flick the fire button up or down to change weapon',
+  '撃つを長押し、上下にスワイプで武器切替': 'Hold Fire, then swipe up or down to change weapon',
   上昇: 'Up',
   次の敵: 'Next',
   ロック: 'Lock',
